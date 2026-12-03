@@ -1,0 +1,2555 @@
+/**
+ * メインアプリケーション＆UIコントローラー
+ * ロビー / ジョブ別育成 / 難易度選択 / 全絵文字ピッカー / P2Pルーム管理 / CTB固定枠タイムライン / 報酬・リザルト / アコーディオンログを制御
+ */
+
+import {
+  GAME_CONFIG,
+  DIFFICULTIES,
+  JOBS,
+  SKILLS,
+  RELICS,
+  ACHIEVEMENTS,
+  PERMANENT_UPGRADES,
+  QUICK_REACTIONS,
+} from './data.js';
+import {
+  EMOJI_CATEGORIES,
+  ALL_PRESET_EMOJIS,
+  extractSingleEmoji,
+} from './emojis.js';
+import {
+  getSessionClientId,
+  loadSaveData,
+  saveDataToStorage,
+  resetSaveData,
+  recordStatsAndCheckUnlocks,
+  getJobUpgrades,
+  getJobTotalUpgradeLevel,
+  getUpgradeCost,
+  purchaseUpgrade,
+  computePlayerBaseStats,
+  exportSaveString,
+  importSaveString,
+} from './storage.js';
+import {
+  getEffectiveStats,
+  createRunState,
+  predictTimeline,
+  executePlayerAction,
+  executeEnemyTurn,
+  selectPlayerReward,
+} from './battle.js';
+import { NetworkManager, normalizeRoomCode } from './network.js';
+import { sound } from './audio.js';
+
+// ==================== アプリケーション状態 ====================
+const clientId = getSessionClientId();
+let saveData = loadSaveData();
+
+// 同一ブラウザ2窓テスト用パラメータがある場合、見分けやすいようセッション表示名と絵文字を自動調整
+const urlParams = new URLSearchParams(window.location.search);
+const isGuestTestTab = urlParams.get('guest_test') === '1';
+let sessionDisplayName = isGuestTestTab
+  ? `${saveData.playerName.slice(0, 10)}(2P)`
+  : saveData.playerName;
+let sessionAvatar = isGuestTestTab ? '🥷' : saveData.avatar;
+let sessionJobId = isGuestTestTab ? 'chronomancer' : saveData.selectedJobId || 'swordmaster';
+
+const FIXED_TIMELINE_SLOTS = 9;
+
+const appState = {
+  screen: 'lobby', // 'lobby' | 'battle'
+  inWaitingRoom: false,
+  selectedDifficulty: saveData.preferredDifficulty || 'normal',
+  upgradeTargetJobId: sessionJobId,
+  roomParticipants: [], // [{ clientId, name, avatar, jobId, unlockedIds, upgrades, isHost, disconnected }]
+  unionUnlockedIds: [...saveData.unlockedIds],
+  unlockOwnersMap: {},
+  gameState: null,
+  selectedEnemyId: null,
+  selectedAllyId: clientId,
+  hoveredSkillId: null,
+  enemyTurnTimer: null,
+  lastProcessedActionSeq: 0,
+  lastObservedFloor: 0,
+  resultProcessedForRun: false,
+  runNewUnlocks: [], // 現在のラン中に達成した実績配列
+  renderedLogIds: new Set(),
+  activeEmojiCatId: EMOJI_CATEGORIES[0].id,
+};
+
+// ==================== P2Pネットワーク初期化 ====================
+const net = new NetworkManager({
+  onStatusChange: (statusText) => {
+    updateConnectionBadge(statusText);
+  },
+  onMessageFromGuest: (senderClientId, msg) => {
+    handleHostReceiveMessage(senderClientId, msg);
+  },
+  onMessageFromHost: (msg) => {
+    handleGuestReceiveMessage(msg);
+  },
+  onGuestDisconnected: (guestClientId) => {
+    handleGuestDisconnect(guestClientId);
+  },
+  onHostDisconnected: () => {
+    showToast('通信終了', 'ホストとの接続が切断されました。拠点へ戻ります。');
+    leaveToTitleLobby();
+  },
+});
+
+// ==================== テーマ管理 (GitHub High Contrast: Dark / Light) ====================
+const THEME_STORAGE_KEY = 'yuru_rogue_hc_theme_v1';
+let currentTheme =
+  localStorage.getItem(THEME_STORAGE_KEY) === 'light-hc' ? 'light-hc' : 'dark-hc';
+document.documentElement.dataset.theme = currentTheme;
+
+function applyTheme(theme) {
+  currentTheme = theme === 'light-hc' ? 'light-hc' : 'dark-hc';
+  document.documentElement.dataset.theme = currentTheme;
+  localStorage.setItem(THEME_STORAGE_KEY, currentTheme);
+  const btn = $('btn-theme-toggle');
+  if (btn) {
+    btn.textContent = currentTheme === 'dark-hc' ? '◐ Dark HC' : '◐ Light HC';
+  }
+}
+
+// ==================== DOM要素参照ヘルパー ====================
+const $ = (id) => document.getElementById(id);
+
+// ==================== 初期化処理 ====================
+window.addEventListener('DOMContentLoaded', () => {
+  applyTheme(currentTheme);
+  bindUIEvents();
+  renderQuickReactions();
+  refreshAllLobbyUI();
+  updateMuteButtonUI();
+
+  // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流試行
+  const roomParam = normalizeRoomCode(urlParams.get('room') || '');
+  if (roomParam) {
+    const roomInput = $('input-room-code');
+    if (roomInput) roomInput.value = roomParam;
+    appendFeedItem(`🔗 招待URLを検知しました。ルーム [${roomParam}] への合流を試みます...`, 'system');
+    setTimeout(() => {
+      joinRoomFlow(roomParam);
+    }, 350);
+  }
+});
+
+// ==================== UIイベントバインド ====================
+function bindUIEvents() {
+  // ハイコントラストテーマ（Dark HC / Light HC）切替
+  $('btn-theme-toggle').addEventListener('click', () => {
+    sound.play('click');
+    applyTheme(currentTheme === 'dark-hc' ? 'light-hc' : 'dark-hc');
+  });
+
+  // サウンドミュート切替
+  $('btn-mute').addEventListener('click', () => {
+    sound.toggleMute();
+    updateMuteButtonUI();
+  });
+
+  // 部屋を抜けて拠点トップへ戻る
+  $('btn-leave-room').addEventListener('click', () => {
+    sound.play('click');
+    leaveToTitleLobby();
+  });
+
+  // 全絵文字アイコンピッカー開閉＆操作
+  $('btn-open-emoji-picker').addEventListener('click', () => {
+    sound.play('click');
+    openEmojiPickerModal();
+  });
+
+  $('btn-close-emoji-picker').addEventListener('click', () => {
+    sound.play('click');
+    closeEmojiPickerModal();
+  });
+
+  $('modal-emoji-picker').addEventListener('click', (e) => {
+    if (e.target === $('modal-emoji-picker')) {
+      closeEmojiPickerModal();
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('modal-emoji-picker').classList.contains('hidden')) {
+      closeEmojiPickerModal();
+    }
+  });
+
+  $('btn-apply-custom-emoji').addEventListener('click', () => {
+    const raw = $('input-custom-emoji').value;
+    if (!raw.trim()) {
+      showToast('絵文字入力', '設定したい絵文字を1文字入力してください。');
+      return;
+    }
+    selectMyEmoji(extractSingleEmoji(raw, sessionAvatar));
+    closeEmojiPickerModal();
+  });
+
+  $('input-custom-emoji').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('btn-apply-custom-emoji').click();
+    }
+  });
+
+  $('btn-random-emoji').addEventListener('click', () => {
+    const rand = ALL_PRESET_EMOJIS[Math.floor(Math.random() * ALL_PRESET_EMOJIS.length)];
+    selectMyEmoji(rand);
+    $('input-custom-emoji').value = rand;
+    renderEmojiPickerGrid();
+  });
+
+  // プレイヤー名変更
+  $('input-player-name').addEventListener('change', (e) => {
+    const val = e.target.value.trim().slice(0, 14) || '冒険者';
+    sessionDisplayName = val;
+    if (!isGuestTestTab) {
+      saveData = loadSaveData();
+      saveData.playerName = val;
+      saveData = saveDataToStorage(saveData);
+    }
+    syncLocalProfileChange();
+    refreshAllLobbyUI();
+  });
+
+  // ソロで今すぐ出撃
+  $('btn-start-solo').addEventListener('click', () => {
+    sound.play('click');
+    startSoloRun();
+  });
+
+  // 部屋を作成（ホスト）
+  $('btn-create-room').addEventListener('click', async () => {
+    sound.play('click');
+    await createRoomFlow();
+  });
+
+  // ルームIDで合流（ゲスト）
+  $('btn-join-room').addEventListener('click', async () => {
+    sound.play('click');
+    const code = $('input-room-code').value;
+    await joinRoomFlow(code);
+  });
+
+  $('input-room-code').addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      await joinRoomFlow($('input-room-code').value);
+    }
+  });
+
+  // ルームIDコピー ＆ 招待URLコピー ＆ 別タブ2窓テスト起動
+  $('btn-copy-code').addEventListener('click', () => {
+    copyTextToClipboard(net.roomCode, `ルームID [${net.roomCode}] をコピーしました！`);
+  });
+
+  $('btn-copy-url').addEventListener('click', () => {
+    const inviteUrl = buildInviteUrl(net.roomCode, false);
+    copyTextToClipboard(inviteUrl, '招待URLをクリップボードにコピーしました！');
+  });
+
+  $('btn-open-test-tab').addEventListener('click', () => {
+    sound.play('click');
+    const testUrl = buildInviteUrl(net.roomCode, true);
+    window.open(testUrl, '_blank');
+    showToast('2窓テスト起動', '別タブでゲスト参加画面を開きました！');
+  });
+
+  // マルチ部屋からダンジョン出撃（ホストのみ）
+  $('btn-launch-coop').addEventListener('click', () => {
+    if (net.role !== 'host') return;
+    sound.play('click');
+    launchDungeonFromHost();
+  });
+
+  // 拠点タブ切替（WAI-ARIA & 左右矢印キー対応）
+  const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
+  const activateTab = (btn) => {
+    const targetTab = btn.dataset.tab;
+    tabBtns.forEach((b) => {
+      const isSelected = b === btn;
+      b.classList.toggle('active', isSelected);
+      b.setAttribute('aria-selected', String(isSelected));
+    });
+    document.querySelectorAll('.tab-pane').forEach((pane) => {
+      pane.classList.toggle('active', pane.id === `tab-${targetTab}`);
+    });
+    refreshAllLobbyUI();
+  };
+
+  tabBtns.forEach((btn, idx) => {
+    btn.addEventListener('click', () => {
+      sound.play('click');
+      activateTab(btn);
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const dir = e.key === 'ArrowRight' ? 1 : -1;
+        const nextBtn = tabBtns[(idx + dir + tabBtns.length) % tabBtns.length];
+        nextBtn.focus();
+        activateTab(nextBtn);
+      }
+    });
+  });
+
+  // セーブデータ入出力＆リセット
+  $('btn-export-code').addEventListener('click', () => {
+    const code = exportSaveString('code');
+    $('textarea-save-io').value = code;
+    copyTextToClipboard(code, '引き継ぎコード(YR1:...)を出力＆コピーしました！');
+  });
+
+  $('btn-export-json').addEventListener('click', () => {
+    const json = exportSaveString('json');
+    $('textarea-save-io').value = json;
+    copyTextToClipboard(json, 'セーブJSONを出力＆コピーしました！');
+  });
+
+  $('btn-import-save').addEventListener('click', () => {
+    const raw = $('textarea-save-io').value;
+    try {
+      saveData = importSaveString(raw);
+      sessionDisplayName = saveData.playerName;
+      sessionAvatar = saveData.avatar;
+      sessionJobId = saveData.selectedJobId || 'swordmaster';
+      sound.play('unlock');
+      syncLocalProfileChange();
+      refreshAllLobbyUI();
+      showToast('インポート完了', 'セーブデータを正常に復元しました！');
+    } catch (err) {
+      showToast('インポート失敗', err.message || 'データ形式を確認してください。');
+    }
+  });
+
+  $('btn-reset-save').addEventListener('click', () => {
+    const ok = window.confirm(
+      '本当にセーブデータ（恒久育成・実績・アンロック）を初期状態にリセットしますか？'
+    );
+    if (!ok) return;
+    saveData = resetSaveData();
+    sessionDisplayName = saveData.playerName;
+    sessionAvatar = saveData.avatar;
+    sessionJobId = saveData.selectedJobId || 'swordmaster';
+    $('textarea-save-io').value = '';
+    syncLocalProfileChange();
+    refreshAllLobbyUI();
+    showToast('データ初期化', 'セーブデータを初期状態にリセットしました。');
+  });
+
+  // リザルトからロビーへ帰還
+  $('btn-return-lobby').addEventListener('click', () => {
+    sound.play('click');
+    if (net.role === 'host') {
+      returnPartyToWaitingRoom();
+    } else if (net.role === 'solo') {
+      leaveToTitleLobby();
+    } else {
+      appState.screen = 'lobby';
+      renderScreenVisibility();
+      refreshAllLobbyUI();
+    }
+  });
+
+  // チャット送信
+  $('chat-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('input-chat-text');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    sendChatOrReaction(text);
+  });
+}
+
+// ==================== 全絵文字ピッカー制御 ====================
+function openEmojiPickerModal() {
+  $('modal-emoji-picker').classList.remove('hidden');
+  $('input-custom-emoji').value = sessionAvatar;
+  renderEmojiCategoryTabs();
+  renderEmojiPickerGrid();
+  $('input-custom-emoji').focus();
+}
+
+function closeEmojiPickerModal() {
+  $('modal-emoji-picker').classList.add('hidden');
+  $('btn-open-emoji-picker').focus();
+}
+
+function renderEmojiCategoryTabs() {
+  const tabsWrap = $('emoji-category-tabs');
+  tabsWrap.innerHTML = '';
+
+  for (const cat of EMOJI_CATEGORIES) {
+    const isActive = cat.id === appState.activeEmojiCatId;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'tab';
+    btn.setAttribute('aria-selected', String(isActive));
+    btn.className = `emoji-cat-btn ${isActive ? 'active' : ''}`;
+    btn.textContent = `${cat.icon} ${cat.label}`;
+    btn.addEventListener('click', () => {
+      sound.play('click');
+      appState.activeEmojiCatId = cat.id;
+      renderEmojiCategoryTabs();
+      renderEmojiPickerGrid();
+    });
+    tabsWrap.appendChild(btn);
+  }
+}
+
+function renderEmojiPickerGrid() {
+  const grid = $('emoji-picker-grid');
+  grid.innerHTML = '';
+  const cat =
+    EMOJI_CATEGORIES.find((c) => c.id === appState.activeEmojiCatId) || EMOJI_CATEGORIES[0];
+
+  const frag = document.createDocumentFragment();
+  for (const em of cat.emojis) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `emoji-cell-btn ${em === sessionAvatar ? 'is-current-emoji' : ''}`;
+    btn.textContent = em;
+    btn.title = `${em} を選択`;
+    btn.setAttribute('aria-label', `絵文字 ${em} を選択`);
+    btn.addEventListener('click', () => {
+      selectMyEmoji(em);
+      closeEmojiPickerModal();
+    });
+    frag.appendChild(btn);
+  }
+  grid.appendChild(frag);
+}
+
+function selectMyEmoji(emojiStr) {
+  sound.play('click');
+  sessionAvatar = extractSingleEmoji(emojiStr, '🗡️');
+  if (!isGuestTestTab) {
+    saveData = loadSaveData();
+    saveData.avatar = sessionAvatar;
+    saveData = saveDataToStorage(saveData);
+  }
+  syncLocalProfileChange();
+  refreshAllLobbyUI();
+}
+
+function selectMyJob(jobId) {
+  saveData = loadSaveData();
+  const job = JOBS[jobId];
+  if (!job) return;
+  const isUnlocked = job.initialUnlocked || saveData.unlockedIds.includes(jobId);
+  if (!isUnlocked) return;
+
+  sound.play('click');
+  sessionJobId = jobId;
+  appState.upgradeTargetJobId = jobId; // ジョブを選んだら育成タブの対象ジョブも連動
+  if (!isGuestTestTab) {
+    saveData.selectedJobId = jobId;
+    saveData = saveDataToStorage(saveData);
+  }
+  syncLocalProfileChange();
+  refreshAllLobbyUI();
+}
+
+function selectDifficulty(diffId) {
+  if (!DIFFICULTIES[diffId]) return;
+  if (net.role === 'guest') {
+    showToast('難易度変更不可', 'マルチプレイの難易度はホストが設定します。');
+    return;
+  }
+  sound.play('click');
+  appState.selectedDifficulty = diffId;
+  if (!isGuestTestTab) {
+    saveData = loadSaveData();
+    saveData.preferredDifficulty = diffId;
+    saveData = saveDataToStorage(saveData);
+  }
+  if (net.role === 'host') {
+    broadcastRoomState();
+  }
+  refreshAllLobbyUI();
+}
+
+// ==================== プロフィール構築＆同期 ====================
+function buildMyParticipantProfile(isHostFlag = false) {
+  saveData = loadSaveData();
+  const jobDef = JOBS[sessionJobId];
+  const validJobId =
+    jobDef && (jobDef.initialUnlocked || saveData.unlockedIds.includes(sessionJobId))
+      ? sessionJobId
+      : 'swordmaster';
+
+  return {
+    clientId,
+    name: sessionDisplayName,
+    avatar: sessionAvatar,
+    jobId: validJobId,
+    unlockedIds: [...saveData.unlockedIds],
+    upgrades: getJobUpgrades(saveData, validJobId),
+    isHost: isHostFlag,
+    disconnected: false,
+  };
+}
+
+function syncLocalProfileChange() {
+  if (net.role === 'host') {
+    const idx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
+    if (idx >= 0) {
+      appState.roomParticipants[idx] = buildMyParticipantProfile(true);
+      recomputeHostUnionPool();
+      broadcastRoomState();
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'PROFILE_UPDATE',
+      payload: buildMyParticipantProfile(false),
+    });
+  }
+}
+
+// ==================== マッチング・ルーム管理フロー ====================
+async function createRoomFlow() {
+  const btn = $('btn-create-room');
+  btn.disabled = true;
+  try {
+    const res = await net.createRoom(clientId);
+    appState.inWaitingRoom = true;
+    appState.roomParticipants = [buildMyParticipantProfile(true)];
+    recomputeHostUnionPool();
+
+    const newUrl = buildInviteUrl(res.roomCode, false);
+    window.history.replaceState({}, '', newUrl);
+
+    appendFeedItem(
+      `🏠 ルーム [${res.roomCode}] を作成しました！招待URLを友達に送るか、1人のままでも出撃できます。`,
+      'system'
+    );
+    refreshAllLobbyUI();
+  } catch (err) {
+    showToast('ルーム作成エラー', err.message || '部屋の作成に失敗しました。');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function joinRoomFlow(rawCode) {
+  const clean = normalizeRoomCode(rawCode);
+  if (!clean) {
+    showToast('入力確認', '合流するルームIDを入力してください。');
+    return;
+  }
+  const btn = $('btn-join-room');
+  btn.disabled = true;
+  try {
+    const myProfile = buildMyParticipantProfile(false);
+    await net.joinRoom(clientId, clean, myProfile);
+    appState.inWaitingRoom = true;
+    appendFeedItem(`🤝 ルーム [${clean}] に合流しました！`, 'system');
+    refreshAllLobbyUI();
+  } catch (err) {
+    showToast('合流エラー', err.message || 'ルームに接続できませんでした。');
+    appendFeedItem(`⚠️ ルーム [${clean}] への接続に失敗しました: ${err.message}`, 'danger');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function leaveToTitleLobby() {
+  clearEnemyTurnTimer();
+  net.cleanup();
+  appState.screen = 'lobby';
+  appState.inWaitingRoom = false;
+  appState.selectedDifficulty = saveData.preferredDifficulty || 'normal';
+  appState.roomParticipants = [];
+  appState.gameState = null;
+  appState.renderedLogIds.clear();
+
+  const cleanUrl = window.location.pathname;
+  window.history.replaceState({}, '', cleanUrl);
+
+  updateConnectionBadge('ロビー待機中');
+  renderScreenVisibility();
+  refreshAllLobbyUI();
+}
+
+/** ホスト側：全員の解放済みIDの和集合（Union）と解放者マップを再計算 */
+function recomputeHostUnionPool() {
+  const unionSet = new Set();
+  const ownersMap = {};
+
+  for (const p of appState.roomParticipants) {
+    for (const id of p.unlockedIds || []) {
+      unionSet.add(id);
+      if (!ownersMap[id]) ownersMap[id] = [];
+      if (!ownersMap[id].includes(p.name)) {
+        ownersMap[id].push(p.name);
+      }
+    }
+  }
+
+  appState.unionUnlockedIds = Array.from(unionSet);
+  appState.unlockOwnersMap = ownersMap;
+
+  if (appState.gameState) {
+    appState.gameState.unionUnlockedIds = [...appState.unionUnlockedIds];
+    appState.gameState.unlockOwnersMap = { ...appState.unlockOwnersMap };
+  }
+}
+
+function broadcastRoomState() {
+  if (net.role !== 'host') return;
+  net.broadcastToGuests({
+    type: 'ROOM_STATE',
+    payload: {
+      roomCode: net.roomCode,
+      screen: appState.screen,
+      difficulty: appState.selectedDifficulty,
+      participants: appState.roomParticipants,
+      unionUnlockedIds: appState.unionUnlockedIds,
+      unlockOwnersMap: appState.unlockOwnersMap,
+    },
+  });
+}
+
+function broadcastGameState() {
+  if (net.role !== 'host' || !appState.gameState) return;
+  net.broadcastToGuests({
+    type: 'GAME_STATE',
+    payload: appState.gameState,
+  });
+}
+
+// ==================== P2P受信データのサニタイズヘルパー ====================
+const VALID_UNLOCK_ID_SET = new Set([
+  ...Object.keys(JOBS),
+  ...Object.keys(RELICS),
+  ...Object.keys(SKILLS),
+]);
+
+function sanitizeGuestUnlockedIds(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  for (const id of rawList.slice(0, 64)) {
+    if (typeof id === 'string' && VALID_UNLOCK_ID_SET.has(id) && !out.includes(id)) {
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function sanitizeGuestUpgrades(rawUpgrades) {
+  const clean = { hp: 0, atk: 0, spd: 0, luck: 0 };
+  if (!rawUpgrades || typeof rawUpgrades !== 'object') return clean;
+  for (const def of PERMANENT_UPGRADES) {
+    const val = Math.floor(Number(rawUpgrades[def.id]) || 0);
+    clean[def.id] = Math.max(0, Math.min(def.maxLevel, val));
+  }
+  return clean;
+}
+
+// ==================== P2Pメッセージ受信ハンドラ ====================
+function handleHostReceiveMessage(senderClientId, msg) {
+  if (!msg || typeof msg !== 'object' || !senderClientId) return;
+  const { type, payload } = msg;
+
+  switch (type) {
+    case 'JOIN_REQUEST': {
+      // ホスト自身のIDなりすまし防止＆コネクション紐づけID(senderClientId)を強制採用
+      if (!payload || senderClientId === clientId) return;
+      const existingIdx = appState.roomParticipants.findIndex(
+        (p) => p.clientId === senderClientId
+      );
+
+      // 戦闘開始後の見知らぬ新規クライアント乱入は拒否（再接続のみ許可）
+      if (existingIdx < 0 && appState.screen === 'battle') {
+        net.sendToGuest(senderClientId, {
+          type: 'SYSTEM_FEED',
+          payload: { text: '⚠️ 現在ダンジョン探索中のため新規参加できません。' },
+        });
+        return;
+      }
+
+      const guestEntry = {
+        clientId: senderClientId,
+        name: String(payload.name || 'ゲスト').trim().slice(0, 14) || 'ゲスト',
+        avatar: extractSingleEmoji(payload.avatar, '🗡️'),
+        jobId: JOBS[payload.jobId] ? payload.jobId : 'swordmaster',
+        unlockedIds: sanitizeGuestUnlockedIds(payload.unlockedIds),
+        upgrades: sanitizeGuestUpgrades(payload.upgrades),
+        isHost: false,
+        disconnected: false,
+      };
+
+      if (existingIdx >= 0) {
+        appState.roomParticipants[existingIdx] = guestEntry;
+      } else if (appState.roomParticipants.length < 4) {
+        appState.roomParticipants.push(guestEntry);
+        sound.play('chat');
+        appendFeedItem(`🎉 ${guestEntry.name} さんがルームに参加しました！`, 'system');
+        net.broadcastToGuests({
+          type: 'SYSTEM_FEED',
+          payload: { text: `🎉 ${guestEntry.name} さんがルームに参加しました！` },
+        });
+      } else {
+        net.sendToGuest(senderClientId, {
+          type: 'SYSTEM_FEED',
+          payload: { text: '⚠️ パーティ定員（4名）に達しているため観戦モードになります。' },
+        });
+      }
+
+      recomputeHostUnionPool();
+      broadcastRoomState();
+      if (appState.screen === 'battle' && appState.gameState) {
+        net.sendToGuest(senderClientId, {
+          type: 'GAME_STATE',
+          payload: appState.gameState,
+        });
+      }
+      refreshAllLobbyUI();
+      break;
+    }
+
+    case 'PROFILE_UPDATE': {
+      if (!payload || typeof payload !== 'object') return;
+      const idx = appState.roomParticipants.findIndex((p) => p.clientId === senderClientId);
+      if (idx >= 0) {
+        appState.roomParticipants[idx] = {
+          ...appState.roomParticipants[idx],
+          name: String(payload.name || 'ゲスト').trim().slice(0, 14) || 'ゲスト',
+          avatar: extractSingleEmoji(payload.avatar, '🗡️'),
+          jobId: JOBS[payload.jobId] ? payload.jobId : 'swordmaster',
+          unlockedIds: sanitizeGuestUnlockedIds(payload.unlockedIds),
+          upgrades: sanitizeGuestUpgrades(payload.upgrades),
+        };
+        recomputeHostUnionPool();
+        broadcastRoomState();
+        refreshAllLobbyUI();
+      }
+      break;
+    }
+
+    case 'BATTLE_ACTION': {
+      if (!appState.gameState || !payload) return;
+      // 他プレイヤーのターンを勝手に操作できないよう必ず送信元 senderClientId を渡す
+      const res = executePlayerAction(
+        appState.gameState,
+        senderClientId,
+        typeof payload.skillId === 'string' ? payload.skillId : '',
+        typeof payload.targetId === 'string' ? payload.targetId : ''
+      );
+      if (res.ok) {
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
+    case 'REWARD_SELECT': {
+      if (!appState.gameState || !payload) return;
+      const res = selectPlayerReward(
+        appState.gameState,
+        senderClientId,
+        Number(payload.optionIndex)
+      );
+      if (res.ok) {
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
+    case 'CHAT_MESSAGE': {
+      const senderEntry = appState.roomParticipants.find((p) => p.clientId === senderClientId);
+      const chatObj = {
+        clientId: senderClientId,
+        name: senderEntry?.name || String(payload?.name || '仲間').trim().slice(0, 14) || '仲間',
+        text: String(payload?.text || '').trim().slice(0, 80),
+      };
+      if (!chatObj.text) return;
+      deliverChatLocally(chatObj);
+      net.broadcastToGuests({
+        type: 'CHAT_BROADCAST',
+        payload: chatObj,
+      });
+      break;
+    }
+
+    case 'ACHIEVEMENT_UNLOCKED': {
+      if (!payload || typeof payload !== 'object') return;
+      const matchedAch = ACHIEVEMENTS.find((a) => a.unlockId === payload.unlockId);
+      if (!matchedAch) return; // 実在する実績・アンロックIDのみ受理
+
+      const pEntry = appState.roomParticipants.find((p) => p.clientId === senderClientId);
+      if (!pEntry) return;
+      if (!pEntry.unlockedIds.includes(matchedAch.unlockId)) {
+        pEntry.unlockedIds.push(matchedAch.unlockId);
+      }
+      recomputeHostUnionPool();
+      broadcastRoomState();
+
+      const verifiedPayload = {
+        clientId: senderClientId,
+        name: pEntry.name,
+        title: matchedAch.title,
+        description: matchedAch.description,
+        unlockId: matchedAch.unlockId,
+        unlockName: matchedAch.unlockName,
+        unlockEffectDesc: matchedAch.unlockEffectDesc || '',
+        rewardGems: matchedAch.rewardGems,
+      };
+
+      appendUnlockAccordion({
+        actorClientId: verifiedPayload.clientId,
+        actorName: verifiedPayload.name,
+        isSelf: false,
+        title: verifiedPayload.title,
+        reason: verifiedPayload.description,
+        unlockName: verifiedPayload.unlockName,
+        effectDesc: verifiedPayload.unlockEffectDesc,
+        rewardGems: verifiedPayload.rewardGems,
+      });
+
+      net.broadcastToGuests({
+        type: 'UNLOCK_ACCORDION_BROADCAST',
+        payload: verifiedPayload,
+      });
+      break;
+    }
+
+    default:
+      break;
+  }
+}
+
+function handleGuestReceiveMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  const { type, payload } = msg;
+
+  switch (type) {
+    case 'ROOM_STATE': {
+      appState.inWaitingRoom = true;
+      if (payload.difficulty && DIFFICULTIES[payload.difficulty]) {
+        appState.selectedDifficulty = payload.difficulty;
+      }
+      appState.roomParticipants = payload.participants || [];
+      appState.unionUnlockedIds = payload.unionUnlockedIds || [];
+      appState.unlockOwnersMap = payload.unlockOwnersMap || {};
+
+      if (payload.screen === 'lobby' && appState.screen !== 'lobby') {
+        appState.screen = 'lobby';
+        appState.gameState = null;
+        renderScreenVisibility();
+      }
+      refreshAllLobbyUI();
+      break;
+    }
+
+    case 'GAME_STATE': {
+      const isNewRun = !appState.gameState && payload.floor === 1 && payload.turnCount <= 1;
+      if (isNewRun) {
+        resetPerRunTracking();
+      }
+      appState.gameState = payload;
+      if (appState.screen !== 'battle') {
+        appState.screen = 'battle';
+        renderScreenVisibility();
+      }
+      processIncomingGameState(payload);
+      break;
+    }
+
+    case 'CHAT_BROADCAST': {
+      deliverChatLocally(payload);
+      break;
+    }
+
+    case 'UNLOCK_ACCORDION_BROADCAST': {
+      // 自分自身の発火分はローカルで既にアコーディオン追加済みのためスキップ
+      if (payload?.clientId === clientId) return;
+      appendUnlockAccordion({
+        actorClientId: payload.clientId,
+        actorName: payload.name,
+        isSelf: false,
+        title: payload.title,
+        reason: payload.description,
+        unlockName: payload.unlockName,
+        effectDesc: payload.unlockEffectDesc,
+        rewardGems: payload.rewardGems,
+      });
+      break;
+    }
+
+    case 'SYSTEM_FEED': {
+      appendFeedItem(payload.text, payload.style || 'system');
+      break;
+    }
+
+    default:
+      break;
+  }
+}
+
+function handleGuestDisconnect(guestClientId) {
+  const idx = appState.roomParticipants.findIndex((p) => p.clientId === guestClientId);
+  if (idx < 0) return;
+  const leaver = appState.roomParticipants[idx];
+  appendFeedItem(`👋 ${leaver.name} さんが退室・切断しました。`, 'system');
+  net.broadcastToGuests({
+    type: 'SYSTEM_FEED',
+    payload: { text: `👋 ${leaver.name} さんが退室・切断しました。` },
+  });
+
+  if (appState.screen === 'lobby') {
+    appState.roomParticipants.splice(idx, 1);
+  } else {
+    leaver.disconnected = true;
+    if (
+      appState.gameState?.phase === 'reward' &&
+      !appState.gameState.rewardSelections[guestClientId]
+    ) {
+      selectPlayerReward(appState.gameState, guestClientId, 0);
+      onHostGameStateUpdated();
+    } else if (appState.gameState) {
+      renderBattleUI();
+    }
+  }
+
+  recomputeHostUnionPool();
+  broadcastRoomState();
+  refreshAllLobbyUI();
+}
+
+// ==================== ダンジョン出撃＆戦闘進行 ====================
+function resetPerRunTracking() {
+  clearEnemyTurnTimer();
+  appState.lastProcessedActionSeq = 0;
+  appState.lastObservedFloor = 0;
+  appState.resultProcessedForRun = false;
+  appState.runNewUnlocks = [];
+  appState.selectedEnemyId = null;
+  appState.selectedAllyId = clientId;
+  appState.hoveredSkillId = null;
+  appState.renderedLogIds.clear();
+}
+
+function startSoloRun() {
+  net.startSolo(clientId);
+  const soloParticipant = buildMyParticipantProfile(true);
+  appState.roomParticipants = [soloParticipant];
+  recomputeHostUnionPool();
+
+  resetPerRunTracking();
+  appState.gameState = createRunState(
+    appState.roomParticipants,
+    appState.unionUnlockedIds,
+    appState.unlockOwnersMap,
+    appState.selectedDifficulty
+  );
+  appState.screen = 'battle';
+  renderScreenVisibility();
+  onHostGameStateUpdated();
+}
+
+function launchDungeonFromHost() {
+  if (net.role !== 'host') return;
+  const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
+  if (meIdx >= 0) {
+    appState.roomParticipants[meIdx] = buildMyParticipantProfile(true);
+  }
+  const activeMembers = appState.roomParticipants.filter((p) => !p.disconnected);
+  if (activeMembers.length === 0) return;
+
+  recomputeHostUnionPool();
+  resetPerRunTracking();
+
+  appState.gameState = createRunState(
+    activeMembers,
+    appState.unionUnlockedIds,
+    appState.unlockOwnersMap,
+    appState.selectedDifficulty
+  );
+  appState.screen = 'battle';
+  renderScreenVisibility();
+  broadcastRoomState();
+  onHostGameStateUpdated();
+}
+
+function returnPartyToWaitingRoom() {
+  clearEnemyTurnTimer();
+  appState.screen = 'lobby';
+  appState.gameState = null;
+  appState.roomParticipants = appState.roomParticipants.filter((p) => !p.disconnected);
+  const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
+  if (meIdx >= 0) {
+    appState.roomParticipants[meIdx] = buildMyParticipantProfile(true);
+  }
+  recomputeHostUnionPool();
+  renderScreenVisibility();
+  broadcastRoomState();
+  refreshAllLobbyUI();
+}
+
+function onHostGameStateUpdated() {
+  if (!appState.gameState) return;
+  broadcastGameState();
+  processIncomingGameState(appState.gameState);
+  scheduleEnemyTurnIfNeeded();
+}
+
+function clearEnemyTurnTimer() {
+  if (appState.enemyTurnTimer) {
+    clearTimeout(appState.enemyTurnTimer);
+    appState.enemyTurnTimer = null;
+  }
+}
+
+function scheduleEnemyTurnIfNeeded() {
+  clearEnemyTurnTimer();
+  if (net.role !== 'host' && net.role !== 'solo') return;
+  const st = appState.gameState;
+  if (!st || st.phase !== 'battle' || !st.activeUnitId) return;
+
+  const isEnemyTurn = st.enemies.some((e) => e.id === st.activeUnitId && e.alive);
+  if (!isEnemyTurn) return;
+
+  appState.enemyTurnTimer = setTimeout(() => {
+    if (!appState.gameState || appState.gameState.phase !== 'battle') return;
+    executeEnemyTurn(appState.gameState);
+    onHostGameStateUpdated();
+  }, 700);
+}
+
+/**
+ * ホスト・ゲスト共通：最新の gameState を受け取ってログ・エフェクト・実績・画面描画を更新
+ */
+function processIncomingGameState(state) {
+  if (!state) return;
+
+  for (const logItem of state.logs || []) {
+    if (!appState.renderedLogIds.has(logItem.id)) {
+      appState.renderedLogIds.add(logItem.id);
+      appendFeedItem(logItem.text, logItem.logType);
+    }
+  }
+
+  if (state.floor !== appState.lastObservedFloor) {
+    appState.lastObservedFloor = state.floor;
+    handleStatProgress({ floor: state.floor });
+  }
+
+  const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
+  if (!aliveEnemies.some((e) => e.id === appState.selectedEnemyId)) {
+    appState.selectedEnemyId = aliveEnemies[0]?.id || null;
+  }
+  const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+  if (!alivePlayers.some((p) => p.id === appState.selectedAllyId)) {
+    appState.selectedAllyId =
+      alivePlayers.find((p) => p.clientId === clientId)?.id || alivePlayers[0]?.id || null;
+  }
+
+  renderBattleUI();
+
+  if (
+    state.lastActionEvent &&
+    state.lastActionEvent.seq > appState.lastProcessedActionSeq
+  ) {
+    appState.lastProcessedActionSeq = state.lastActionEvent.seq;
+    playActionVisuals(state.lastActionEvent);
+
+    const delta = state.lastActionEvent.statsDelta;
+    if (delta) {
+      const myStatUpdate = {};
+      if (delta.partyKills > 0) myStatUpdate.kills = delta.partyKills;
+      if (delta.actorClientId === clientId) {
+        if (delta.damage > 0) myStatUpdate.damage = delta.damage;
+        if (delta.skillUsed > 0) myStatUpdate.skillsUsed = delta.skillUsed;
+      }
+      if (Object.keys(myStatUpdate).length > 0) {
+        handleStatProgress(myStatUpdate);
+      }
+    }
+  }
+
+  if (state.phase === 'result' && state.resultSummary && !appState.resultProcessedForRun) {
+    appState.resultProcessedForRun = true;
+    const myUnit = state.players.find((p) => p.clientId === clientId);
+    const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
+    const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
+
+    sound.play(state.resultSummary.victory ? 'victory' : 'defeat');
+    handleStatProgress({
+      runs: 1,
+      clears: state.resultSummary.victory ? 1 : 0,
+      floor: state.resultSummary.reachedFloor,
+      gems: earnedGems,
+    });
+
+    renderResultOverlay(state, earnedGems);
+    updateHeaderGems();
+    syncLocalProfileChange();
+  }
+}
+
+/**
+ * 統計値を保存し、新規アンロックがあれば「なぜ解放されたか」つきのトースト＆アコーディオンログを出す
+ */
+function handleStatProgress(statDeltas) {
+  const { save, newlyUnlocked } = recordStatsAndCheckUnlocks(statDeltas);
+  saveData = save;
+  updateHeaderGems();
+
+  for (const ach of newlyUnlocked) {
+    appState.runNewUnlocks.push(ach);
+    sound.play('unlock');
+
+    // トースト通知にも「なぜ解放されたか（達成条件）」を明記
+    showToast(
+      `★ アンロック：${ach.unlockName}`,
+      `解放理由：${ach.description}（実績「${ach.title}」達成 ／ +◆${ach.rewardGems}）`,
+      true
+    );
+
+    // 自分のログに開閉自在なアコーディオン詳細を追加
+    appendUnlockAccordion({
+      actorClientId: clientId,
+      actorName: sessionDisplayName,
+      isSelf: true,
+      title: ach.title,
+      reason: ach.description,
+      unlockName: ach.unlockName,
+      effectDesc: ach.unlockEffectDesc || '',
+      rewardGems: ach.rewardGems,
+    });
+
+    const unlockPayload = {
+      clientId,
+      name: sessionDisplayName,
+      title: ach.title,
+      description: ach.description,
+      unlockId: ach.unlockId,
+      unlockName: ach.unlockName,
+      unlockEffectDesc: ach.unlockEffectDesc || '',
+      rewardGems: ach.rewardGems,
+    };
+
+    if (net.role === 'host') {
+      const me = appState.roomParticipants.find((p) => p.clientId === clientId);
+      if (me && ach.unlockId && !me.unlockedIds.includes(ach.unlockId)) {
+        me.unlockedIds.push(ach.unlockId);
+      }
+      recomputeHostUnionPool();
+      broadcastRoomState();
+      net.broadcastToGuests({
+        type: 'UNLOCK_ACCORDION_BROADCAST',
+        payload: unlockPayload,
+      });
+    } else if (net.role === 'guest') {
+      net.sendToHost({
+        type: 'ACHIEVEMENT_UNLOCKED',
+        payload: unlockPayload,
+      });
+    }
+
+    if (appState.screen === 'lobby') {
+      refreshAllLobbyUI();
+    }
+  }
+}
+
+// ==================== プレイヤー入力送信（スキル発動・報酬選択） ====================
+function triggerSkillCommand(skillId) {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'battle') return;
+
+  const activePlayer = getControllableActivePlayer(state);
+  if (!activePlayer) return;
+
+  const skill = SKILLS[skillId];
+  if (!skill) return;
+
+  let targetId = null;
+  if (skill.targetType === 'enemy_single') {
+    targetId = appState.selectedEnemyId;
+  } else if (skill.targetType === 'ally_single') {
+    targetId = appState.selectedAllyId || activePlayer.id;
+  } else {
+    targetId = activePlayer.id;
+  }
+
+  appState.hoveredSkillId = null;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = executePlayerAction(state, activePlayer.clientId, skillId, targetId);
+    if (res.ok) {
+      onHostGameStateUpdated();
+    } else if (res.reason) {
+      showToast('行動不可', res.reason);
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'BATTLE_ACTION',
+      payload: {
+        actorClientId: clientId,
+        skillId,
+        targetId,
+      },
+    });
+  }
+}
+
+function triggerRewardChoice(optionIndex) {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'reward') return;
+  sound.play('buff');
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = selectPlayerReward(state, clientId, optionIndex);
+    if (res.ok) {
+      onHostGameStateUpdated();
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'REWARD_SELECT',
+      payload: {
+        clientId,
+        optionIndex,
+      },
+    });
+  }
+}
+
+function getControllableActivePlayer(state) {
+  if (!state || state.phase !== 'battle' || !state.activeUnitId) return null;
+  const activePlayer = state.players.find((p) => p.id === state.activeUnitId && p.alive);
+  if (!activePlayer) return null;
+  if (activePlayer.clientId === clientId) return activePlayer;
+
+  if (net.role === 'host') {
+    const memberInfo = appState.roomParticipants.find(
+      (m) => m.clientId === activePlayer.clientId
+    );
+    if (!memberInfo || memberInfo.disconnected) {
+      return activePlayer;
+    }
+  }
+  return null;
+}
+
+// ==================== コミュニケーション＆アコーディオンログ ====================
+function renderQuickReactions() {
+  const bar = $('quick-reactions-bar');
+  bar.innerHTML = '';
+  for (const r of QUICK_REACTIONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stamp-btn';
+    btn.textContent = r.emoji;
+    btn.title = r.aria;
+    btn.setAttribute('aria-label', `${r.aria}リアクションを送信`);
+    btn.addEventListener('click', () => {
+      sendChatOrReaction(r.emoji);
+    });
+    bar.appendChild(btn);
+  }
+}
+
+function sendChatOrReaction(text) {
+  const chatObj = {
+    clientId,
+    name: sessionDisplayName,
+    text,
+  };
+
+  if (net.role === 'host') {
+    deliverChatLocally(chatObj);
+    net.broadcastToGuests({
+      type: 'CHAT_BROADCAST',
+      payload: chatObj,
+    });
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'CHAT_MESSAGE',
+      payload: chatObj,
+    });
+  } else {
+    deliverChatLocally(chatObj);
+  }
+}
+
+function deliverChatLocally(chatObj) {
+  sound.play('chat');
+  const feed = $('comm-feed');
+  const div = document.createElement('div');
+  div.className = 'feed-item feed-chat';
+
+  const authorSpan = document.createElement('span');
+  authorSpan.className = 'feed-chat-author';
+  authorSpan.textContent = `${chatObj.name}:`;
+
+  const msgSpan = document.createElement('span');
+  msgSpan.textContent = chatObj.text;
+
+  div.append(authorSpan, msgSpan);
+  feed.appendChild(div);
+  trimAndScrollFeed(feed);
+
+  showUnitSpeechBubble(chatObj.clientId, chatObj.text);
+}
+
+function appendFeedItem(text, style = 'normal') {
+  const feed = $('comm-feed');
+  const div = document.createElement('div');
+  const styleClass =
+    style === 'system'
+      ? 'feed-system'
+      : style === 'crit' || style === 'kill'
+      ? 'feed-kill'
+      : style === 'danger' || style === 'enemy'
+      ? 'feed-danger'
+      : style === 'heal' || style === 'buff'
+      ? 'feed-heal'
+      : '';
+  div.className = `feed-item ${styleClass}`;
+  div.textContent = text;
+  feed.appendChild(div);
+  trimAndScrollFeed(feed);
+}
+
+/**
+ * アンロック発生時に「なぜ解放されたか・どんな効果か」を開閉確認できるアコーディオンをログに追加
+ */
+function appendUnlockAccordion({
+  actorName,
+  isSelf,
+  title,
+  reason,
+  unlockName,
+  effectDesc,
+  rewardGems,
+}) {
+  const feed = $('comm-feed');
+  const details = document.createElement('details');
+  details.className = 'feed-item feed-accordion';
+
+  const prefix = isSelf ? '[新規アンロック]' : `[${actorName}が解放]`;
+  details.innerHTML = `
+    <summary class="accordion-summary">
+      <span>🎊 ${escapeHtml(prefix)} ${escapeHtml(unlockName)}（理由・詳細）</span>
+      <span class="accordion-chevron" aria-hidden="true">▶</span>
+    </summary>
+    <div class="accordion-body">
+      <div class="accordion-reason-line">解放理由：${escapeHtml(reason)}（実績『${escapeHtml(title)}』）</div>
+      ${
+        effectDesc
+          ? `<div class="accordion-effect-line">性能・効果：${escapeHtml(effectDesc)}</div>`
+          : ''
+      }
+      ${
+        isSelf && rewardGems
+          ? `<div class="accordion-effect-line">達成ボーナス：+◆${rewardGems} 魔石を獲得</div>`
+          : ''
+      }
+    </div>
+  `;
+
+  feed.appendChild(details);
+  trimAndScrollFeed(feed);
+}
+
+function trimAndScrollFeed(feed) {
+  while (feed.children.length > 80) {
+    feed.removeChild(feed.firstChild);
+  }
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function showUnitSpeechBubble(targetClientId, text) {
+  const safeId = escapeSelector(targetClientId);
+  const card = document.querySelector(`[data-client-card="${safeId}"]`);
+  if (!card) return;
+  const old = card.querySelector('.speech-bubble');
+  if (old) old.remove();
+
+  const bubble = document.createElement('div');
+  bubble.className = 'speech-bubble';
+  bubble.textContent = text;
+  card.appendChild(bubble);
+  setTimeout(() => {
+    bubble.remove();
+  }, 2800);
+}
+
+// ==================== 画面レンダリング（ロビー・ジョブ選択・拠点） ====================
+function renderScreenVisibility() {
+  $('screen-lobby').classList.toggle('active', appState.screen === 'lobby');
+  $('screen-battle').classList.toggle('active', appState.screen === 'battle');
+  const showLeaveBtn = appState.inWaitingRoom || appState.screen === 'battle';
+  $('btn-leave-room').classList.toggle('hidden', !showLeaveBtn);
+}
+
+function updateHeaderGems() {
+  saveData = loadSaveData();
+  $('header-gems').textContent = saveData.gems.toLocaleString();
+}
+
+function updateMuteButtonUI() {
+  const muteBtn = $('btn-mute');
+  muteBtn.textContent = sound.muted ? '🔇' : '🔊';
+  muteBtn.setAttribute('aria-pressed', String(sound.muted));
+}
+
+function updateConnectionBadge(text) {
+  const badge = $('connection-badge');
+  $('connection-text').textContent = text;
+  badge.classList.remove('conn-idle', 'conn-online', 'conn-solo');
+  if (net.role === 'host' || net.role === 'guest') {
+    badge.classList.add('conn-online');
+  } else if (net.role === 'solo') {
+    badge.classList.add('conn-solo');
+  } else {
+    badge.classList.add('conn-idle');
+  }
+}
+
+function refreshAllLobbyUI() {
+  saveData = loadSaveData();
+  updateHeaderGems();
+  renderScreenVisibility();
+
+  // アイコン・プレイヤー名
+  $('btn-open-emoji-picker').textContent = sessionAvatar || '🗡️';
+  if (document.activeElement !== $('input-player-name')) {
+    $('input-player-name').value = sessionDisplayName;
+  }
+
+  // ジョブ補正＋ジョブ別育成込みの初期ステータス表示
+  const currentJob = JOBS[sessionJobId] || JOBS.swordmaster;
+  const currentJobUpgrades = getJobUpgrades(saveData, currentJob.id);
+  const baseStats = computePlayerBaseStats(currentJobUpgrades, currentJob.id);
+  $('lobby-base-stats').innerHTML = `
+    <span class="stat-pill">JOB<strong>${currentJob.icon} ${escapeHtml(currentJob.name)}</strong></span>
+    <span class="stat-pill">HP<strong>${baseStats.maxHp}</strong></span>
+    <span class="stat-pill">ATK<strong>${baseStats.atk}</strong></span>
+    <span class="stat-pill">SPD<strong>${baseStats.spd}</strong></span>
+    <span class="stat-pill">会心<strong>${Math.round(baseStats.critRate * 100)}%</strong></span>
+  `;
+
+  renderJobSelector();
+  renderDifficultySelector();
+
+  // 入室前パネル vs ルーム待機室パネル切替
+  $('lobby-entry-panel').classList.toggle('hidden', appState.inWaitingRoom);
+  $('lobby-room-panel').classList.toggle('hidden', !appState.inWaitingRoom);
+
+  if (appState.inWaitingRoom) {
+    renderWaitingRoomPanel();
+  }
+
+  renderUpgradesTab();
+  renderAchievementsAndCodexTab();
+}
+
+/** ロビーのジョブ（職業）選択グリッド＆詳細バーを描画 */
+function renderJobSelector() {
+  const grid = $('lobby-jobs-grid');
+  const detailBar = $('selected-job-detail');
+  grid.innerHTML = '';
+
+  const unlockedSet = new Set(saveData.unlockedIds);
+
+  for (const job of Object.values(JOBS)) {
+    const isUnlocked = job.initialUnlocked || unlockedSet.has(job.id);
+    const isSelected = job.id === sessionJobId;
+    const totalLv = getJobTotalUpgradeLevel(saveData, job.id);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', String(isSelected));
+    btn.className = [
+      'job-card',
+      isSelected ? 'is-selected' : '',
+      !isUnlocked ? 'is-locked' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    btn.disabled = !isUnlocked;
+
+    btn.innerHTML = `
+      <div>
+        <div class="job-card-head">
+          <span class="job-card-title">
+            <span aria-hidden="true">${isUnlocked ? job.icon : '🔒'}</span>
+            <span>${escapeHtml(job.name)}</span>
+          </span>
+          ${
+            isSelected
+              ? '<span class="role-tag">SELECTED</span>'
+              : isUnlocked && totalLv > 0
+              ? `<span class="you-tag">育成+${totalLv}</span>`
+              : ''
+          }
+        </div>
+        <div class="job-role-sub">${escapeHtml(job.roleLabel)}</div>
+      </div>
+      ${
+        isUnlocked
+          ? `<div class="job-role-sub">特性: ${escapeHtml(job.passiveName)}</div>`
+          : `<div class="job-unlock-cond">${escapeHtml(job.unlockHint || '実績達成で解放')}</div>`
+      }
+    `;
+
+    if (isUnlocked) {
+      btn.addEventListener('click', () => {
+        selectMyJob(job.id);
+      });
+    }
+    grid.appendChild(btn);
+  }
+
+  const selJob = JOBS[sessionJobId] || JOBS.swordmaster;
+  const skillPillsHtml = selJob.starterSkills
+    .map((skId) => {
+      const sk = SKILLS[skId];
+      if (!sk) return '';
+      return `<span class="pool-chip" title="${escapeHtml(sk.description)}">${sk.icon} ${escapeHtml(
+        sk.name
+      )}</span>`;
+    })
+    .join('');
+
+  detailBar.innerHTML = `
+    <div>
+      <strong>${selJob.icon} ${escapeHtml(selJob.name)}</strong> — ${escapeHtml(selJob.description)}
+    </div>
+    <div>
+      <span class="role-tag">固有パッシブ：${escapeHtml(selJob.passiveName)}</span>
+      <span style="margin-left: 0.35rem;">${escapeHtml(selJob.passiveDesc)}</span>
+    </div>
+    <div class="job-detail-skills">
+      <span class="hint-text" style="align-self: center;">初期スキル:</span>
+      ${skillPillsHtml}
+    </div>
+  `;
+}
+
+/** ロビーのダンジョン難易度選択セクションを描画 */
+function renderDifficultySelector() {
+  const grid = $('difficulty-options-grid');
+  const detailBar = $('difficulty-detail-bar');
+  const hostHint = $('difficulty-host-hint');
+  grid.innerHTML = '';
+
+  const isGuest = net.role === 'guest';
+  hostHint.textContent = isGuest
+    ? 'マルチプレイの難易度はホストが決定します'
+    : '高難易度ほど階層数・敵ステータス・獲得魔石が増加します';
+
+  for (const diff of Object.values(DIFFICULTIES)) {
+    const isSelected = diff.id === appState.selectedDifficulty;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', String(isSelected));
+    btn.className = `diff-card ${isSelected ? 'is-selected' : ''}`;
+    btn.disabled = isGuest;
+
+    btn.innerHTML = `
+      <div class="diff-card-top">
+        <span>${diff.label}</span>
+        <span>${diff.floors}階層</span>
+      </div>
+      <div class="diff-card-sub">${escapeHtml(diff.nameJa)} ・ 魔石 ×${diff.gemMul.toFixed(1)}</div>
+    `;
+
+    if (!isGuest) {
+      btn.addEventListener('click', () => {
+        selectDifficulty(diff.id);
+      });
+    }
+    grid.appendChild(btn);
+  }
+
+  const curDiff = DIFFICULTIES[appState.selectedDifficulty] || DIFFICULTIES.normal;
+  detailBar.innerHTML = `<strong>[${curDiff.label}] ${escapeHtml(curDiff.nameJa)}</strong>：${escapeHtml(
+    curDiff.description
+  )}`;
+
+  // 待機室の出撃ボタンテキストにも難易度と階層数を反映
+  const launchBtn = $('btn-launch-coop');
+  if (launchBtn) {
+    launchBtn.textContent = `このメンバーでダンジョンへ出撃！（${curDiff.label}・全${curDiff.floors}階層） →`;
+  }
+}
+
+function renderWaitingRoomPanel() {
+  $('display-room-code').textContent = net.roomCode || '------';
+  $('display-transport-mode').textContent =
+    net.transportType === 'local-bc' ? 'ローカルタブ間P2P' : 'WebRTC P2P';
+
+  const activeList = appState.roomParticipants.filter((p) => !p.disconnected);
+  $('member-count').textContent = String(activeList.length);
+
+  const memberGrid = $('room-member-list');
+  memberGrid.innerHTML = '';
+  for (const m of activeList) {
+    const mJob = JOBS[m.jobId] || JOBS.swordmaster;
+    const mStats = computePlayerBaseStats(m.upgrades, mJob.id);
+    const card = document.createElement('div');
+    card.className = `member-card ${m.clientId === clientId ? 'is-me' : ''}`;
+    card.dataset.clientCard = m.clientId;
+    const avatar = extractSingleEmoji(m.avatar, mJob.icon);
+    card.innerHTML = `
+      <div class="member-avatar" aria-hidden="true">${escapeHtml(avatar)}</div>
+      <div class="member-info">
+        <div class="member-name-row">
+          <span>${escapeHtml(m.name)}</span>
+          ${m.isHost ? '<span class="role-tag">HOST</span>' : ''}
+          ${m.clientId === clientId ? '<span class="you-tag">YOU</span>' : ''}
+        </div>
+        <div class="member-sub">
+          [${escapeHtml(mJob.icon)}${escapeHtml(mJob.name)}] HP:${mStats.maxHp} / ATK:${mStats.atk} / SPD:${mStats.spd}
+        </div>
+      </div>
+    `;
+    memberGrid.appendChild(card);
+  }
+
+  // 合算アンロックプール（Union：ダンジョン報酬に出るレリック・報酬スキル）描画
+  const unionSet = new Set(appState.unionUnlockedIds);
+  const allPoolItems = [
+    ...Object.values(RELICS).map((r) => ({ ...r, kind: 'relic' })),
+    ...Object.values(SKILLS)
+      .filter((s) => s.rewardPool)
+      .map((s) => ({ ...s, kind: 'skill' })),
+  ];
+  const unlockedCount = allPoolItems.filter(
+    (item) => item.initialUnlocked || unionSet.has(item.id)
+  ).length;
+  $('union-pool-count').textContent = `${unlockedCount} / ${allPoolItems.length} 種解放済み`;
+
+  const poolRow = $('union-pool-icons');
+  poolRow.innerHTML = '';
+  for (const item of allPoolItems) {
+    const isOpen = item.initialUnlocked || unionSet.has(item.id);
+    const owners = appState.unlockOwnersMap?.[item.id] || [];
+    const chip = document.createElement('span');
+    chip.className = `pool-chip ${
+      !isOpen ? 'locked' : !item.initialUnlocked ? 'unlocked-special' : ''
+    }`;
+    chip.title = isOpen
+      ? `${item.name}：${item.description}${
+          !item.initialUnlocked && owners.length ? `（解放者: ${owners.join(', ')}）` : ''
+        }`
+      : `未解放（${item.unlockHint || '実績で解放'}）`;
+    chip.textContent = isOpen ? `${item.icon} ${item.name}` : `🔒 ???`;
+    poolRow.appendChild(chip);
+  }
+
+  const isHost = net.role === 'host';
+  $('btn-launch-coop').classList.toggle('hidden', !isHost);
+  $('guest-wait-msg').classList.toggle('hidden', isHost);
+}
+
+function renderUpgradesTab() {
+  const tabsWrap = $('upgrade-job-tabs');
+  const summaryBar = $('upgrade-job-summary');
+  const grid = $('upgrades-grid');
+  tabsWrap.innerHTML = '';
+  grid.innerHTML = '';
+
+  const unlockedSet = new Set(saveData.unlockedIds);
+
+  // 育成対象ジョブが未解放なら選択中ジョブに戻す
+  const targetJobCandidate = JOBS[appState.upgradeTargetJobId];
+  if (
+    !targetJobCandidate ||
+    (!targetJobCandidate.initialUnlocked && !unlockedSet.has(targetJobCandidate.id))
+  ) {
+    appState.upgradeTargetJobId = sessionJobId;
+  }
+
+  for (const job of Object.values(JOBS)) {
+    const isUnlocked = job.initialUnlocked || unlockedSet.has(job.id);
+    const isCurrentTarget = job.id === appState.upgradeTargetJobId;
+    const totalLv = getJobTotalUpgradeLevel(saveData, job.id);
+
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `upgrade-job-pill ${isCurrentTarget ? 'active' : ''}`;
+    pill.disabled = !isUnlocked;
+    pill.textContent = isUnlocked
+      ? `${job.icon} ${job.name}${totalLv > 0 ? ` (+${totalLv})` : ''}`
+      : `🔒 ${job.name}`;
+    if (isUnlocked) {
+      pill.addEventListener('click', () => {
+        sound.play('click');
+        appState.upgradeTargetJobId = job.id;
+        renderUpgradesTab();
+      });
+    }
+    tabsWrap.appendChild(pill);
+  }
+
+  const targetJob = JOBS[appState.upgradeTargetJobId] || JOBS.swordmaster;
+  const targetUpgrades = getJobUpgrades(saveData, targetJob.id);
+  const targetStats = computePlayerBaseStats(targetUpgrades, targetJob.id);
+
+  summaryBar.innerHTML = `
+    <div>
+      <strong>${targetJob.icon} ${escapeHtml(targetJob.name)}</strong> の個別強化中
+    </div>
+    <div class="mini-stats-pills">
+      <span class="stat-pill">HP<strong>${targetStats.maxHp}</strong></span>
+      <span class="stat-pill">ATK<strong>${targetStats.atk}</strong></span>
+      <span class="stat-pill">SPD<strong>${targetStats.spd}</strong></span>
+      <span class="stat-pill">会心<strong>${Math.round(targetStats.critRate * 100)}%</strong></span>
+    </div>
+  `;
+
+  for (const def of PERMANENT_UPGRADES) {
+    const lv = targetUpgrades[def.id] || 0;
+    const isMax = lv >= def.maxLevel;
+    const cost = getUpgradeCost(def, lv);
+    const canBuy = !isMax && saveData.gems >= cost;
+
+    const card = document.createElement('div');
+    card.className = 'upgrade-card';
+    card.innerHTML = `
+      <div>
+        <div class="upgrade-top">
+          <span class="upgrade-icon" aria-hidden="true">${def.icon}</span>
+          <div>
+            <strong>${def.name}</strong>
+            <div class="upgrade-lv">Lv. ${lv} / ${def.maxLevel} （現在 +${lv * def.perLevel} ${def.unitLabel}）</div>
+          </div>
+        </div>
+        <p class="upgrade-desc">${def.description}</p>
+      </div>
+      <button class="btn ${canBuy ? 'btn-primary' : 'btn-secondary'} btn-sm full-width" ${
+      canBuy ? '' : 'disabled'
+    }>
+        ${isMax ? 'MAX強化済み' : `◆ ${cost} 魔石で強化する`}
+      </button>
+    `;
+
+    const btn = card.querySelector('button');
+    btn.addEventListener('click', () => {
+      const res = purchaseUpgrade(targetJob.id, def.id);
+      if (res.ok) {
+        saveData = res.save;
+        sound.play('buff');
+        syncLocalProfileChange();
+        refreshAllLobbyUI();
+      }
+    });
+
+    grid.appendChild(card);
+  }
+}
+
+function renderAchievementsAndCodexTab() {
+  const s = saveData.stats;
+  $('lifetime-stats-bar').innerHTML = `
+    <span class="stat-pill">累計撃破数<strong>${s.totalKills}体</strong></span>
+    <span class="stat-pill">最高到達階層<strong>Floor ${s.maxFloor}</strong></span>
+    <span class="stat-pill">特殊スキル使用<strong>${s.totalSkillsUsed}回</strong></span>
+    <span class="stat-pill">累計与ダメージ<strong>${s.totalDamage}</strong></span>
+    <span class="stat-pill">踏破クリア回数<strong>${s.totalClears}回</strong></span>
+  `;
+
+  // 実績リスト
+  const achList = $('achievements-list');
+  achList.innerHTML = '';
+  for (const ach of ACHIEVEMENTS) {
+    const done = saveData.completedAchievements.includes(ach.id);
+    const curVal = s[ach.statKey] || 0;
+    const pct = Math.min(100, Math.round((curVal / ach.targetValue) * 100));
+
+    const div = document.createElement('div');
+    div.className = `ach-card ${done ? 'completed' : ''}`;
+    div.innerHTML = `
+      <div class="ach-header">
+        <span>${done ? '✓' : '🔒'} ${ach.title}</span>
+        <span class="ach-progress-text">
+          ${Math.min(curVal, ach.targetValue)} / ${ach.targetValue}
+        </span>
+      </div>
+      <div class="ach-desc">条件：${escapeHtml(ach.description)}</div>
+      <div class="ach-unlock-reward">解放報酬: ${escapeHtml(ach.unlockName)} ＋ ◆${ach.rewardGems}</div>
+      <div
+        class="ach-progress-bar"
+        role="progressbar"
+        aria-label="${escapeHtml(ach.title)}の進捗"
+        aria-valuenow="${Math.min(curVal, ach.targetValue)}"
+        aria-valuemin="0"
+        aria-valuemax="${ach.targetValue}"
+      >
+        <div class="ach-progress-fill" style="width: ${pct}%;"></div>
+      </div>
+    `;
+    achList.appendChild(div);
+  }
+
+  // 図鑑リスト（ジョブ・レリック・報酬スキル ＋ 解放理由表示）
+  const codexGrid = $('codex-grid');
+  codexGrid.innerHTML = '';
+  const unlockedSet = new Set(saveData.unlockedIds);
+
+  const findUnlockReasonText = (targetId, initialFlag, fallbackHint) => {
+    if (initialFlag) return '初期解放済み';
+    const matchedAch = ACHIEVEMENTS.find((a) => a.unlockId === targetId);
+    return matchedAch ? `解放条件：${matchedAch.description}` : fallbackHint || '実績で解放';
+  };
+
+  for (const job of Object.values(JOBS)) {
+    const open = job.initialUnlocked || unlockedSet.has(job.id);
+    const reasonLabel = findUnlockReasonText(job.id, job.initialUnlocked, job.unlockHint);
+    const item = document.createElement('div');
+    item.className = `codex-item ${open ? '' : 'locked'}`;
+    item.innerHTML = `
+      <div class="codex-title">
+        ${open ? `${job.icon} [ジョブ] ${escapeHtml(job.name)}` : `🔒 未解放ジョブ`}
+      </div>
+      <div class="codex-desc">
+        ${open ? `${escapeHtml(job.passiveName)}：${escapeHtml(job.passiveDesc)}` : ''}
+      </div>
+      <div class="ach-unlock-reward">${escapeHtml(reasonLabel)}</div>
+    `;
+    codexGrid.appendChild(item);
+  }
+
+  for (const relic of Object.values(RELICS)) {
+    const open = relic.initialUnlocked || unlockedSet.has(relic.id);
+    const reasonLabel = findUnlockReasonText(relic.id, relic.initialUnlocked, relic.unlockHint);
+    const item = document.createElement('div');
+    item.className = `codex-item ${open ? '' : 'locked'}`;
+    item.innerHTML = `
+      <div class="codex-title">
+        ${open ? `${relic.icon} [レリック] ${escapeHtml(relic.name)}` : `🔒 未解放レリック`}
+      </div>
+      <div class="codex-desc">
+        ${open ? escapeHtml(relic.description) : ''}
+      </div>
+      <div class="ach-unlock-reward">${escapeHtml(reasonLabel)}</div>
+    `;
+    codexGrid.appendChild(item);
+  }
+
+  for (const sk of Object.values(SKILLS)) {
+    if (!sk.rewardPool) continue;
+    const open = sk.initialUnlocked || unlockedSet.has(sk.id);
+    const reasonLabel = findUnlockReasonText(
+      sk.id,
+      sk.initialUnlocked,
+      '実績『累計与ダメージ 800 を達成する』'
+    );
+    const item = document.createElement('div');
+    item.className = `codex-item ${open ? '' : 'locked'}`;
+    item.innerHTML = `
+      <div class="codex-title">
+        ${open ? `${sk.icon} [報酬スキル] ${escapeHtml(sk.name)}` : `🔒 未解放スキル`}
+      </div>
+      <div class="codex-desc">
+        ${open ? escapeHtml(sk.description) : ''}
+      </div>
+      <div class="ach-unlock-reward">${escapeHtml(reasonLabel)}</div>
+    `;
+    codexGrid.appendChild(item);
+  }
+}
+
+// ==================== 画面レンダリング（ダンジョン戦闘・報酬・リザルト） ====================
+function renderBattleUI() {
+  const state = appState.gameState;
+  if (!state) return;
+
+  // 1. 難易度・階層・ターン表示
+  const diffBadge = $('battle-difficulty-badge');
+  if (diffBadge) {
+    diffBadge.textContent = state.difficultyLabel || 'NORMAL';
+  }
+  const floorBadge = $('battle-floor-badge');
+  const isBossFloor = state.floor === state.maxFloors;
+  floorBadge.textContent = isBossFloor
+    ? `BOSS FLOOR ${state.floor} / ${state.maxFloors}`
+    : `FLOOR ${state.floor} / ${state.maxFloors}`;
+  floorBadge.classList.toggle('is-boss-floor', isBossFloor);
+  $('battle-turn-badge').textContent = `Turn ${state.turnCount}`;
+
+  // レリック＋報酬スキルのみのプール種別数をカウント表示
+  const unionSet = new Set(state.unionUnlockedIds || []);
+  const activePoolCount =
+    Object.values(RELICS).filter((r) => r.initialUnlocked || unionSet.has(r.id)).length +
+    Object.values(SKILLS).filter((s) => s.rewardPool && (s.initialUnlocked || unionSet.has(s.id)))
+      .length;
+  $('battle-pool-pill').textContent = `共有プール: ${activePoolCount}種`;
+
+  // 2. 先読み行動順タイムライン描画（固定9枠）
+  renderTimelineTrack(state);
+
+  // 3. 敵ユニットカード描画
+  const enemiesGrid = $('battle-enemies-grid');
+  enemiesGrid.innerHTML = '';
+  for (const enemy of state.enemies) {
+    const eff = getEffectiveStats(enemy);
+    const hpPct = Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100)));
+    const ctPct = Math.max(0, Math.min(100, Math.round(enemy.gauge)));
+    const isSelected = enemy.alive && enemy.id === appState.selectedEnemyId;
+    const isActive = state.activeUnitId === enemy.id;
+
+    const card = document.createElement('div');
+    card.className = [
+      'unit-card',
+      'enemy-unit',
+      enemy.isBoss ? 'boss-unit' : '',
+      !enemy.alive ? 'dead' : '',
+      isSelected ? 'selected-target' : '',
+      isActive ? 'active-turn' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    card.dataset.unitId = enemy.id;
+
+    card.innerHTML = `
+      <div class="unit-header">
+        <div class="unit-avatar" aria-hidden="true">${escapeHtml(enemy.icon)}</div>
+        <div class="unit-title-wrap">
+          <div class="unit-name">
+            <span>${escapeHtml(enemy.name)}</span>
+            ${enemy.isBoss ? '<span class="role-tag">BOSS</span>' : ''}
+            ${isSelected ? '<span class="target-reticle">TARGET</span>' : ''}
+          </div>
+          <div class="unit-spd-meta">ATK ${Number(eff.atk) || 0} / SPD ${Number(eff.spd) || 0}</div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-label-row">
+          <span>HP</span>
+          <span>${Number(enemy.hp) || 0} / ${Number(enemy.maxHp) || 1}</span>
+        </div>
+        <div
+          class="bar-track"
+          role="progressbar"
+          aria-label="${escapeHtml(enemy.name)}のHP"
+          aria-valuenow="${Number(enemy.hp) || 0}"
+          aria-valuemin="0"
+          aria-valuemax="${Number(enemy.maxHp) || 1}"
+        >
+          <div class="hp-fill" style="width: ${hpPct}%;"></div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-label-row">
+          <span>CTゲージ</span>
+          <span>${ctPct}%</span>
+        </div>
+        <div
+          class="bar-track ct-track"
+          role="progressbar"
+          aria-label="${escapeHtml(enemy.name)}の行動ゲージ"
+          aria-valuenow="${ctPct}"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="ct-fill" style="width: ${ctPct}%;"></div>
+        </div>
+      </div>
+
+      <div class="unit-badges-row">
+        ${
+          enemy.isCharging
+            ? '<span class="charge-warning-chip">⚠ CHARGE: 次ターン強撃 (遅延特効)</span>'
+            : ''
+        }
+      </div>
+    `;
+
+    if (enemy.alive) {
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-pressed', String(isSelected));
+      card.setAttribute(
+        'aria-label',
+        `${enemy.name} HP ${enemy.hp}/${enemy.maxHp} 攻撃対象として選択`
+      );
+      const selectThisEnemy = () => {
+        sound.play('click');
+        appState.selectedEnemyId = enemy.id;
+        renderBattleUI();
+      };
+      card.addEventListener('click', selectThisEnemy);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectThisEnemy();
+        }
+      });
+    }
+    enemiesGrid.appendChild(card);
+  }
+
+  // 4. 味方パーティカード描画
+  const playersGrid = $('battle-players-grid');
+  playersGrid.innerHTML = '';
+  for (const p of state.players) {
+    const eff = getEffectiveStats(p);
+    const hpPct = Math.max(0, Math.min(100, Math.round((p.hp / eff.maxHp) * 100)));
+    const ctPct = Math.max(0, Math.min(100, Math.round(p.gauge)));
+    const isActive = state.activeUnitId === p.id;
+    const isMe = p.clientId === clientId;
+    const isAllyTarget = p.alive && p.id === appState.selectedAllyId;
+    const jobLabel = p.jobName || JOBS[p.jobId]?.name || '冒険者';
+
+    const relicEntries = Object.entries(p.relics || {}).filter(([, cnt]) => Number(cnt) > 0);
+    const relicsHtml = relicEntries
+      .map(([rId, cnt]) => {
+        const def = RELICS[rId];
+        if (!def) return '';
+        const safeCnt = Math.max(1, Math.floor(Number(cnt) || 1));
+        return `<span class="relic-mini" title="${escapeHtml(def.name)}: ${escapeHtml(
+          def.description
+        )}">${escapeHtml(def.icon)}${safeCnt > 1 ? `×${safeCnt}` : ''}</span>`;
+      })
+      .join('');
+
+    const buffsHtml = (p.buffs || [])
+      .map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`)
+      .join('');
+
+    const card = document.createElement('div');
+    card.className = [
+      'unit-card',
+      'ally-unit',
+      !p.alive ? 'dead' : '',
+      isActive ? 'active-turn' : '',
+      isAllyTarget ? 'selected-ally-target' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    card.dataset.unitId = p.id;
+    card.dataset.clientCard = p.clientId;
+
+    card.innerHTML = `
+      <div class="unit-header">
+        <div class="unit-avatar" aria-hidden="true">${escapeHtml(p.icon)}</div>
+        <div class="unit-title-wrap">
+          <div class="unit-name">
+            <span>${escapeHtml(p.name)}</span>
+            ${isMe ? '<span class="you-tag">YOU</span>' : ''}
+            ${isActive ? '<span class="role-tag">TURN</span>' : ''}
+          </div>
+          <div class="unit-spd-meta">${escapeHtml(jobLabel)} / ATK ${Number(eff.atk) || 0} / SPD ${
+      Number(eff.spd) || 0
+    }</div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-label-row">
+          <span>HP</span>
+          <span>${Number(p.hp) || 0} / ${Number(eff.maxHp) || 1}</span>
+        </div>
+        <div
+          class="bar-track"
+          role="progressbar"
+          aria-label="${escapeHtml(p.name)}のHP"
+          aria-valuenow="${Number(p.hp) || 0}"
+          aria-valuemin="0"
+          aria-valuemax="${Number(eff.maxHp) || 1}"
+        >
+          <div class="hp-fill" style="width: ${hpPct}%;"></div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-label-row">
+          <span>CTゲージ</span>
+          <span>${ctPct}%</span>
+        </div>
+        <div
+          class="bar-track ct-track"
+          role="progressbar"
+          aria-label="${escapeHtml(p.name)}の行動ゲージ"
+          aria-valuenow="${ctPct}"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="ct-fill" style="width: ${ctPct}%;"></div>
+        </div>
+      </div>
+
+      <div class="unit-badges-row">${buffsHtml}</div>
+      ${relicsHtml ? `<div class="unit-relics-strip">${relicsHtml}</div>` : ''}
+    `;
+
+    if (p.alive) {
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-pressed', String(isAllyTarget));
+      card.setAttribute(
+        'aria-label',
+        `${p.name} (${jobLabel}) HP ${p.hp}/${eff.maxHp} 支援対象として選択`
+      );
+      const selectThisAlly = () => {
+        appState.selectedAllyId = p.id;
+        renderBattleUI();
+      };
+      card.addEventListener('click', selectThisAlly);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectThisAlly();
+        }
+      });
+    }
+    playersGrid.appendChild(card);
+  }
+
+  // 5. スキルコマンドパネル描画
+  renderCommandPanel(state);
+
+  // 6. 報酬選択モーダル ＆ リザルトモーダル表示制御
+  $('overlay-reward').classList.toggle('hidden', state.phase !== 'reward');
+  if (state.phase === 'reward') {
+    renderRewardOverlay(state);
+  }
+
+  $('overlay-result').classList.toggle('hidden', state.phase !== 'result');
+  if (state.phase === 'result' && appState.resultProcessedForRun) {
+    const myUnit = state.players.find((p) => p.clientId === clientId);
+    const earned = Math.round(
+      (state.resultSummary?.baseGems || 0) * (1 + (myUnit?.gemBonusRatio || 0))
+    );
+    renderResultOverlay(state, earned);
+  }
+}
+
+/**
+ * 先読み行動順タイムラインの描画（固定9スロット＆完全固定寸法でカクつきゼロ）
+ */
+function renderTimelineTrack(state) {
+  const track = $('ctb-timeline-track');
+  const indicator = $('timeline-preview-indicator');
+  track.innerHTML = '';
+
+  const controllable = getControllableActivePlayer(state);
+  let timelineItems = state.timeline || [];
+
+  if (controllable && appState.hoveredSkillId) {
+    const sk = SKILLS[appState.hoveredSkillId];
+    if (sk) {
+      const targetId =
+        sk.targetType === 'enemy_single'
+          ? appState.selectedEnemyId
+          : sk.targetType === 'ally_single'
+          ? appState.selectedAllyId
+          : controllable.id;
+      timelineItems = predictTimeline(
+        state,
+        {
+          actorId: controllable.id,
+          skillId: sk.id,
+          targetId,
+        },
+        FIXED_TIMELINE_SLOTS
+      );
+      indicator.classList.add('is-previewing');
+      indicator.textContent = `▶ 予測プレビュー: ${sk.name}`;
+    }
+  } else {
+    indicator.classList.remove('is-previewing');
+    indicator.textContent = '表示中: 現在の行動順';
+  }
+
+  const frag = document.createDocumentFragment();
+  for (let idx = 0; idx < FIXED_TIMELINE_SLOTS; idx++) {
+    if (idx > 0) {
+      const arrow = document.createElement('span');
+      arrow.className = 'tl-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '›';
+      frag.appendChild(arrow);
+    }
+
+    const item = timelineItems[idx];
+    const node = document.createElement('div');
+
+    if (!item) {
+      node.className = 'tl-node tl-empty';
+      node.setAttribute('aria-hidden', 'true');
+      node.innerHTML = `
+        <span class="tl-order">--</span>
+        <span class="tl-icon">·</span>
+        <span class="tl-name">-</span>
+      `;
+      frag.appendChild(node);
+      continue;
+    }
+
+    node.className = [
+      'tl-node',
+      `side-${item.side}`,
+      item.isCurrent ? 'is-current' : '',
+      item.isBonusTurn ? 'is-bonus' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    node.title = `${idx + 1}番手: ${item.name}`;
+
+    const orderLabel = item.isCurrent
+      ? 'NOW'
+      : item.isBonusTurn
+      ? '連続!'
+      : idx === 1
+      ? 'NEXT'
+      : `#${idx + 1}`;
+
+    node.innerHTML = `
+      ${item.isCharging ? '<span class="tl-charge-dot" title="強撃チャージ中">⚠</span>' : ''}
+      <span class="tl-order">${orderLabel}</span>
+      <span class="tl-icon" aria-hidden="true">${escapeHtml(item.icon)}</span>
+      <span class="tl-name">${escapeHtml(item.name)}</span>
+    `;
+    frag.appendChild(node);
+  }
+  track.appendChild(frag);
+}
+
+function renderCommandPanel(state) {
+  const banner = $('turn-status-banner');
+  const grid = $('skills-command-grid');
+  grid.innerHTML = '';
+
+  const controllable = getControllableActivePlayer(state);
+  const myPlayer = state.players.find((p) => p.clientId === clientId) || state.players[0];
+  const displayPlayer = controllable || myPlayer;
+
+  if (state.phase !== 'battle') {
+    banner.className = 'turn-banner';
+    banner.textContent = '次のフェーズを準備中...';
+    return;
+  }
+
+  if (controllable) {
+    const enemyTarget = state.enemies.find((e) => e.id === appState.selectedEnemyId);
+    const allyTarget = state.players.find((p) => p.id === appState.selectedAllyId);
+    const isProxy = controllable.clientId !== clientId;
+
+    banner.className = 'turn-banner my-turn';
+    banner.innerHTML = `
+      <span>▶ ${
+        isProxy
+          ? `${escapeHtml(controllable.name)}（切断代理操作）のターン`
+          : 'あなたのターン：コマンドを選択してください'
+      }</span>
+      <span class="turn-banner-sub">
+        攻撃対象: <strong>${escapeHtml(enemyTarget?.name || '自動')}</strong> ／ 支援対象: <strong>${escapeHtml(
+      allyTarget?.name || controllable.name
+    )}</strong>
+      </span>
+    `;
+  } else {
+    const activeUnit =
+      state.players.find((p) => p.id === state.activeUnitId) ||
+      state.enemies.find((e) => e.id === state.activeUnitId);
+    banner.className = 'turn-banner';
+    banner.innerHTML = `
+      <span>待機中：現在は <strong>${escapeHtml(activeUnit?.name || '...')}</strong> の手番です</span>
+      <span class="turn-banner-sub">タイムラインを見ながらチャットで作戦相談しよう</span>
+    `;
+  }
+
+  if (!displayPlayer) return;
+
+  for (const skId of displayPlayer.skills) {
+    const sk = SKILLS[skId];
+    if (!sk) continue;
+    const cd = displayPlayer.cooldowns?.[skId] || 0;
+    const usable = Boolean(controllable) && cd <= 0;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'skill-btn';
+    btn.disabled = !usable;
+    btn.innerHTML = `
+      <div class="skill-top-row">
+        <span class="skill-title">${sk.icon} ${sk.name}</span>
+        ${
+          cd > 0
+            ? `<span class="skill-cd-tag">CT:${cd}T</span>`
+            : `<span class="skill-cat-tag">${sk.category}</span>`
+        }
+      </div>
+      <div class="skill-desc">${sk.description}</div>
+    `;
+
+    const showPreview = () => {
+      if (!usable) return;
+      appState.hoveredSkillId = skId;
+      renderTimelineTrack(state);
+    };
+    const clearPreview = () => {
+      if (appState.hoveredSkillId === skId) {
+        appState.hoveredSkillId = null;
+        renderTimelineTrack(state);
+      }
+    };
+
+    btn.addEventListener('mouseenter', showPreview);
+    btn.addEventListener('mouseleave', clearPreview);
+    btn.addEventListener('focus', showPreview);
+    btn.addEventListener('blur', clearPreview);
+
+    btn.addEventListener('click', () => {
+      triggerSkillCommand(skId);
+    });
+
+    grid.appendChild(btn);
+  }
+}
+
+/** 報酬選択オーバーレイ描画 */
+function renderRewardOverlay(state) {
+  $('reward-title').textContent = `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
+
+  const myOptions = state.rewardChoices?.[clientId] || [];
+  const myPicked = state.rewardSelections?.[clientId] || null;
+  const myLocalUnlocked = new Set(saveData.unlockedIds);
+
+  const cardsGrid = $('reward-cards-grid');
+  cardsGrid.innerHTML = '';
+
+  myOptions.forEach((opt, idx) => {
+    const isChosen = myPicked && myPicked.id === opt.id;
+    const sharedByFriend =
+      opt.isSpecialUnlock && !myLocalUnlocked.has(opt.id) && opt.owners?.length > 0;
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = [
+      'reward-card',
+      `rarity-${opt.rarity || 'common'}`,
+      isChosen ? 'chosen' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    card.disabled = Boolean(myPicked);
+
+    const curStacks = Math.max(0, Math.floor(Number(opt.currentStacks) || 0));
+    card.innerHTML = `
+      <div>
+        <div class="reward-card-head">
+          <span class="reward-icon-big" aria-hidden="true">${escapeHtml(opt.icon)}</span>
+          ${
+            sharedByFriend
+              ? `<span class="reward-shared-tag">${escapeHtml(opt.owners[0])}さんの解放枠</span>`
+              : opt.isSpecialUnlock
+              ? `<span class="reward-shared-tag">アンロック枠</span>`
+              : ''
+          }
+        </div>
+        <h3 class="reward-card-title">${escapeHtml(opt.name)}</h3>
+        <p class="reward-card-desc">${escapeHtml(opt.description)}</p>
+      </div>
+      <div class="reward-card-foot">
+        ${
+          isChosen
+            ? '✓ 選択完了'
+            : opt.kind === 'relic'
+            ? `所持スタック: ${curStacks} → ${curStacks + 1}`
+            : '+ 新スキルをコマンドに追加'
+        }
+      </div>
+    `;
+
+    card.addEventListener('click', () => {
+      triggerRewardChoice(idx);
+    });
+    cardsGrid.appendChild(card);
+  });
+
+  const statusRow = $('reward-party-status');
+  statusRow.innerHTML = '';
+  for (const p of state.players) {
+    const picked = state.rewardSelections?.[p.clientId];
+    const pill = document.createElement('span');
+    pill.className = 'stat-pill';
+    pill.innerHTML = picked
+      ? `✓ ${escapeHtml(p.name)}: <strong>${escapeHtml(picked.icon)} ${escapeHtml(picked.name)}</strong>`
+      : `… ${escapeHtml(p.name)}: 選択中`;
+    statusRow.appendChild(pill);
+  }
+}
+
+/** リザルト画面オーバーレイ描画（新規アンロックは達成理由つきのアコーディオンで表示） */
+function renderResultOverlay(state, earnedGems) {
+  const sum = state.resultSummary;
+  if (!sum) return;
+
+  $('result-header').innerHTML = sum.victory
+    ? `<h2>DUNGEON CLEARED</h2>
+       <p>最深部の古竜を打ち倒し、見事ダンジョンを踏破しました。</p>`
+    : `<h2>PARTY DEFEATED</h2>
+       <p>力尽きましたが、持ち帰った魔石で恒久育成して再挑戦できます。</p>`;
+
+  $('result-stats-grid').innerHTML = `
+    <div class="result-stat-box">
+      <span>難易度</span>
+      <strong>${escapeHtml(sum.difficultyLabel || 'NORMAL')}</strong>
+    </div>
+    <div class="result-stat-box">
+      <span>到達階層</span>
+      <strong>Floor ${sum.reachedFloor}</strong>
+    </div>
+    <div class="result-stat-box">
+      <span>撃破エネミー数</span>
+      <strong>${sum.totalKills} 体</strong>
+    </div>
+    <div class="result-stat-box">
+      <span>獲得した魔石 (×${(sum.gemMul || 1).toFixed(1)})</span>
+      <strong>+◆${earnedGems}</strong>
+    </div>
+  `;
+
+  const unlockBox = $('result-unlocks-box');
+  const unlockList = $('result-unlocks-list');
+  if (appState.runNewUnlocks.length > 0) {
+    unlockBox.classList.remove('hidden');
+    unlockList.innerHTML = appState.runNewUnlocks
+      .map(
+        (ach) => `
+          <details class="result-unlock-accordion" open>
+            <summary class="accordion-summary">
+              <span>✓ ${escapeHtml(ach.unlockName)} をアンロック！</span>
+              <span class="accordion-chevron" aria-hidden="true">▶</span>
+            </summary>
+            <div class="accordion-body">
+              <div class="accordion-reason-line">解放理由：${escapeHtml(
+                ach.description
+              )}（実績『${escapeHtml(ach.title)}』達成）</div>
+              ${
+                ach.unlockEffectDesc
+                  ? `<div class="accordion-effect-line">性能・効果：${escapeHtml(
+                      ach.unlockEffectDesc
+                    )}</div>`
+                  : ''
+              }
+              <div class="accordion-effect-line">達成ボーナス：+◆${ach.rewardGems} 魔石</div>
+            </div>
+          </details>
+        `
+      )
+      .join('');
+  } else {
+    unlockBox.classList.add('hidden');
+  }
+}
+
+// ==================== アクション演出エフェクト再生 ====================
+function playActionVisuals(ev) {
+  if (!ev) return;
+  if (ev.sfx) {
+    sound.play(ev.sfx);
+  }
+
+  for (const imp of ev.impacts || []) {
+    const safeId = escapeSelector(imp.targetId);
+    const unitEl = document.querySelector(`[data-unit-id="${safeId}"]`);
+    if (!unitEl) continue;
+
+    if (imp.damage > 0) {
+      unitEl.classList.remove('unit-hit-shake');
+      void unitEl.offsetWidth;
+      unitEl.classList.add('unit-hit-shake');
+
+      const txt = imp.isCrit
+        ? `CRIT! -${imp.damage}`
+        : imp.guarded
+        ? `軽減 -${imp.damage}`
+        : `-${imp.damage}`;
+      spawnFloatingText(unitEl, txt, imp.isCrit ? 'pop-crit' : 'pop-dmg');
+    }
+
+    if (imp.heal > 0) {
+      spawnFloatingText(unitEl, `+${imp.heal} HP`, 'pop-heal');
+    }
+
+    if (imp.delay > 0) {
+      spawnFloatingText(unitEl, `-${imp.delay} CT`, 'pop-delay');
+    } else if (imp.haste > 0) {
+      spawnFloatingText(unitEl, `+${imp.haste} CT`, 'pop-delay');
+    } else if (imp.buffName && !imp.damage && !imp.heal) {
+      spawnFloatingText(unitEl, imp.buffName, 'pop-heal');
+    }
+  }
+}
+
+function spawnFloatingText(containerEl, text, className) {
+  const pop = document.createElement('div');
+  pop.className = `floating-pop ${className}`;
+  pop.textContent = text;
+  containerEl.appendChild(pop);
+  setTimeout(() => {
+    pop.remove();
+  }, 1100);
+}
+
+// ==================== ユーティリティ ====================
+function buildInviteUrl(roomCode, forTestTab = false) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', roomCode);
+  if (forTestTab) {
+    url.searchParams.set('guest_test', '1');
+  } else {
+    url.searchParams.delete('guest_test');
+  }
+  return url.toString();
+}
+
+async function copyTextToClipboard(text, successMsg) {
+  sound.play('click');
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('コピー完了', successMsg);
+  } catch (_) {
+    showToast('コピー案内', `手動でコピーしてください: ${text.slice(0, 32)}...`);
+  }
+}
+
+function showToast(title, body, isUnlock = false) {
+  const container = $('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast ${isUnlock ? 'toast-unlock' : ''}`;
+  toast.innerHTML = `
+    <div class="toast-title">${escapeHtml(title)}</div>
+    <div class="toast-body">${escapeHtml(body)}</div>
+  `;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, isUnlock ? 6000 : 3200);
+}
+
+function escapeSelector(str) {
+  const s = String(str ?? '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(s);
+  }
+  return s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}

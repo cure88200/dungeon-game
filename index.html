@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark-hc">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dungeon</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
+  <script
+    src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
+    integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR"
+    crossorigin="anonymous"
+    defer
+  ></script>
+</head>
+<body>
+  <!-- キーボード操作向けスキップリンク -->
+  <a href="#main-stage" class="skip-link">メイン画面へスキップ</a>
+  <a href="#input-chat-text" class="skip-link">チャット入力へスキップ</a>
+
+  <!-- 上部グローバルヘッダー（タイトル無しのミニマル構成） -->
+  <header class="app-header" role="banner">
+    <div id="connection-badge" class="conn-badge conn-idle" role="status" aria-live="polite">
+      <span class="conn-dot" aria-hidden="true"></span>
+      <span id="connection-text">ロビー待機中</span>
+    </div>
+
+    <div class="header-controls">
+      <div class="gem-counter" title="ジョブごとの恒久育成に使えるメタ通貨" aria-label="所持している星屑の魔石">
+        <span class="gem-icon" aria-hidden="true">◆</span>
+        <span class="gem-label">魔石</span>
+        <strong id="header-gems">0</strong>
+      </div>
+
+      <button
+        id="btn-theme-toggle"
+        class="btn btn-secondary btn-sm"
+        type="button"
+        title="GitHub Dark High Contrast / Light High Contrast を切り替え"
+        aria-label="ハイコントラストテーマの明暗切り替え"
+      >
+        ◐ Dark HC
+      </button>
+
+      <button
+        id="btn-mute"
+        class="icon-btn"
+        type="button"
+        title="効果音のON/OFF切替"
+        aria-label="効果音のミュート切り替え"
+        aria-pressed="false"
+      >
+        🔊
+      </button>
+
+      <button id="btn-leave-room" class="btn btn-secondary btn-sm hidden" type="button">
+        ← 拠点トップへ
+      </button>
+    </div>
+  </header>
+
+  <!-- メイン2カラムレイアウト（左：ゲーム画面 / 右：常設チャット＆リアルタイムログ） -->
+  <main class="app-layout">
+    <!-- 左カラム：ロビー / 戦闘画面 -->
+    <section id="main-stage" class="stage-column" aria-label="メインゲーム領域">
+
+      <!-- ==================== 1. ロビー＆拠点画面 ==================== -->
+      <div id="screen-lobby" class="screen active">
+        <!-- プロフィール・ジョブ選択・難易度設定・出撃カード -->
+        <div class="card lobby-hero-card">
+          <div class="profile-bar">
+            <div class="avatar-picker">
+              <button
+                id="btn-open-emoji-picker"
+                class="avatar-btn"
+                type="button"
+                title="クリックして全絵文字からアイコンを選択"
+                aria-label="プレイヤーアイコンを絵文字から選択"
+                aria-haspopup="dialog"
+              >
+                🗡️
+              </button>
+              <span class="avatar-hint">絵文字変更</span>
+            </div>
+            <div class="profile-name-wrap">
+              <label for="input-player-name" class="field-label">プレイヤー名</label>
+              <input
+                id="input-player-name"
+                class="text-input"
+                type="text"
+                maxlength="14"
+                placeholder="名前を入力..."
+              />
+            </div>
+            <div id="lobby-base-stats" class="mini-stats-pills" aria-label="現在のジョブ補正・育成込み初期ステータス">
+              <!-- JSで JOB / HP / ATK / SPD 表示 -->
+            </div>
+          </div>
+
+          <!-- ジョブ（職業）選択セクション -->
+          <div class="job-selector-section">
+            <div class="section-heading-row">
+              <h2>ジョブ選択</h2>
+              <span class="hint-text">育成レベルはジョブごとに個別に保存されます</span>
+            </div>
+            <div id="lobby-jobs-grid" class="jobs-grid" role="radiogroup" aria-label="ジョブ選択">
+              <!-- JSで全7ジョブの選択カード描画 -->
+            </div>
+            <div id="selected-job-detail" class="job-detail-bar" aria-live="polite">
+              <!-- JSで選択中ジョブのパッシブ・初期スキル詳細を表示 -->
+            </div>
+          </div>
+
+          <!-- ダンジョン難易度設定セクション -->
+          <div id="difficulty-selector-section" class="difficulty-section">
+            <div class="section-heading-row">
+              <h2>ダンジョン難易度</h2>
+              <span id="difficulty-host-hint" class="hint-text">高難易度ほど階層数・敵ステータス・獲得魔石が増加します</span>
+            </div>
+            <div id="difficulty-options-grid" class="difficulty-grid" role="radiogroup" aria-label="ダンジョン難易度">
+              <!-- JSで CASUAL / NORMAL / HARD / INFERNO 描画 -->
+            </div>
+            <div id="difficulty-detail-bar" class="difficulty-detail-bar" aria-live="polite">
+              <!-- JSで選択中難易度の詳細を表示 -->
+            </div>
+          </div>
+
+          <!-- A. 未入室モード（ソロ出撃 / 部屋作成 / ルーム参加） -->
+          <div id="lobby-entry-panel" class="entry-grid">
+            <div class="entry-box entry-solo">
+              <div class="entry-badge">SOLO PLAY</div>
+              <h2>⚡ ソロで即ダンジョン出撃</h2>
+              <p>通信なしで今すぐ行動ゲージバトル＆ジョブ育成を試せます。</p>
+              <button id="btn-start-solo" class="btn btn-primary btn-lg full-width" type="button">
+                ソロで今すぐ出撃する →
+              </button>
+            </div>
+
+            <div class="entry-box entry-multi">
+              <div class="entry-badge badge-coop">CO-OP P2P</div>
+              <h2>🤝 ルーム作成 ／ 合流</h2>
+              <p>部屋を立てて招待URLを送るだけで合流。ホスト1人での出撃も可能です。</p>
+              <div class="multi-actions">
+                <button id="btn-create-room" class="btn btn-primary full-width" type="button">
+                  ＋ 新しく部屋を作る（ホスト）
+                </button>
+                <div class="join-row">
+                  <label for="input-room-code" class="sr-only">ルームID</label>
+                  <input
+                    id="input-room-code"
+                    class="text-input mono-input"
+                    type="text"
+                    maxlength="16"
+                    placeholder="ルームID (例: A7K9P2)"
+                  />
+                  <button id="btn-join-room" class="btn btn-secondary" type="button">
+                    合流する
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- B. ルーム待機室モード（部屋作成後・合流後） -->
+          <div id="lobby-room-panel" class="room-waiting-panel hidden">
+            <div class="room-header-banner">
+              <div class="room-code-box">
+                <span class="room-code-label">ROOM ID</span>
+                <strong id="display-room-code" class="room-code-value">------</strong>
+                <span id="display-transport-mode" class="transport-pill">WebRTC P2P</span>
+              </div>
+              <div class="room-share-btns">
+                <button id="btn-copy-code" class="btn btn-secondary btn-sm" type="button">
+                  IDコピー
+                </button>
+                <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">
+                  招待URLコピー
+                </button>
+                <button
+                  id="btn-open-test-tab"
+                  class="btn btn-secondary btn-sm"
+                  type="button"
+                  title="別タブでゲスト参加画面を開いてP2P同期をすぐ試せます"
+                >
+                  別タブで2窓テスト ↗
+                </button>
+              </div>
+            </div>
+
+            <div class="room-members-section">
+              <div class="section-heading-row">
+                <h3>パーティメンバー (<span id="member-count">1</span>/4)</h3>
+                <span class="hint-text">上のジョブ選択を変えるとリアルタイムにパーティ編成へ反映されます</span>
+              </div>
+              <div id="room-member-list" class="member-cards-grid">
+                <!-- JSで参加者カード描画 -->
+              </div>
+            </div>
+
+            <!-- 参加者全員のアンロック和集合（Union）ドロッププール表示 -->
+            <div class="union-pool-box">
+              <div class="section-heading-row">
+                <h3>共有ドロッププール（全員の解放アイテム合算）</h3>
+                <span id="union-pool-count" class="pool-count-badge">0 / 0 解放済み</span>
+              </div>
+              <div id="union-pool-icons" class="union-icons-row">
+                <!-- JSで解放済みレリック・スキルアイコンを並べる -->
+              </div>
+            </div>
+
+            <div class="room-launch-bar">
+              <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
+                このメンバーでダンジョンへ出撃！ →
+              </button>
+              <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
+                ホストが出撃ボタンを押すのを待っています…（ジョブ変更や下のタブでの育成・チャットが可能です）
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 拠点メニュータブ（ジョブ別育成 / 実績＆図鑑 / セーブ入出力） -->
+        <div class="card hub-tabs-card">
+          <div class="tabs-nav" role="tablist" aria-label="拠点メニュー">
+            <button
+              id="tab-btn-upgrades"
+              class="tab-btn active"
+              data-tab="upgrades"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-upgrades"
+              type="button"
+            >
+              ◆ ジョブ別育成
+            </button>
+            <button
+              id="tab-btn-achievements"
+              class="tab-btn"
+              data-tab="achievements"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-achievements"
+              type="button"
+            >
+              ★ 実績＆アンロック図鑑
+            </button>
+            <button
+              id="tab-btn-savedata"
+              class="tab-btn"
+              data-tab="savedata"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-savedata"
+              type="button"
+            >
+              💾 セーブ入出力・保険
+            </button>
+          </div>
+
+          <!-- タブ1: ジョブ別恒久育成 -->
+          <div
+            id="tab-upgrades"
+            class="tab-pane active"
+            role="tabpanel"
+            aria-labelledby="tab-btn-upgrades"
+          >
+            <div class="pane-intro">
+              <p>持ち帰った <strong>◆ 星屑の魔石</strong> で、<strong>各ジョブごと</strong>に基礎ステータスを永久強化できます（全滅しても失われません）。</p>
+            </div>
+            <div id="upgrade-job-tabs" class="upgrade-job-tabs" role="group" aria-label="育成するジョブを選択">
+              <!-- JSで解放済みジョブ切替ピルを描画 -->
+            </div>
+            <div id="upgrade-job-summary" class="upgrade-job-summary">
+              <!-- JSで対象ジョブの現在強化値・初期ステータスを表示 -->
+            </div>
+            <div id="upgrades-grid" class="upgrades-grid">
+              <!-- JSで恒久育成カード描画 -->
+            </div>
+          </div>
+
+          <!-- タブ2: 実績＆アンロック図鑑 -->
+          <div
+            id="tab-achievements"
+            class="tab-pane"
+            role="tabpanel"
+            aria-labelledby="tab-btn-achievements"
+          >
+            <div class="pane-intro stats-summary-bar" id="lifetime-stats-bar">
+              <!-- JSで累計統計表示 -->
+            </div>
+            <h3 class="sub-heading">実績アンロック条件（達成で新ジョブ・レリック・スキル解放）</h3>
+            <div id="achievements-list" class="achievements-list">
+              <!-- JSで実績一覧描画 -->
+            </div>
+            <h3 class="sub-heading section-spacer">ジョブ・レリック・追加スキル図鑑</h3>
+            <div id="codex-grid" class="codex-grid">
+              <!-- JSでアイテム図鑑描画 -->
+            </div>
+          </div>
+
+          <!-- タブ3: セーブデータ入出力＆リセット -->
+          <div
+            id="tab-savedata"
+            class="tab-pane"
+            role="tabpanel"
+            aria-labelledby="tab-btn-savedata"
+          >
+            <div class="pane-intro">
+              <p>セーブデータはブラウザ（<code>localStorage</code>）に自動保存されます。別端末への引き継ぎやバックアップには以下のコード／JSONをご利用ください。</p>
+            </div>
+            <div class="save-actions-row">
+              <button id="btn-export-code" class="btn btn-primary btn-sm" type="button">
+                引き継ぎコード(圧縮)をコピー
+              </button>
+              <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">
+                JSON形式で出力・コピー
+              </button>
+            </div>
+            <label for="textarea-save-io" class="sr-only">セーブデータ入出力テキスト</label>
+            <textarea
+              id="textarea-save-io"
+              class="save-textarea"
+              rows="5"
+              placeholder="ここに引き継ぎコード（YR1:...）またはセーブJSONを貼り付けてインポートできます"
+            ></textarea>
+            <div class="save-bottom-row">
+              <button id="btn-import-save" class="btn btn-primary btn-sm" type="button">
+                貼り付けたデータをインポート（復元）
+              </button>
+              <button id="btn-reset-save" class="btn btn-danger btn-sm" type="button">
+                デバッグ用：データ完全リセット
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 2. ダンジョン戦闘画面 ==================== -->
+      <div id="screen-battle" class="screen">
+        <!-- バトル上部：階層・難易度＆CTB先読みタイムライン（固定枠レイアウト） -->
+        <div class="card timeline-card">
+          <div class="battle-top-meta">
+            <div class="floor-pill">
+              <span id="battle-difficulty-badge" class="diff-badge">NORMAL</span>
+              <span id="battle-floor-badge" class="floor-number">FLOOR 1 / 5</span>
+              <span id="battle-turn-badge" class="turn-number">Turn 1</span>
+            </div>
+            <div id="timeline-preview-indicator" class="preview-indicator" role="status" aria-live="polite">
+              表示中: 現在の行動順
+            </div>
+            <div id="battle-pool-pill" class="pool-mini-pill" title="このランで出現する解放済みアイテム数">
+              共有プール: 0種
+            </div>
+          </div>
+
+          <div class="timeline-wrapper" role="region" aria-label="先読み行動順タイムライン">
+            <div class="timeline-label">行動順<br />予測</div>
+            <div id="ctb-timeline-track" class="timeline-track">
+              <!-- JSで全9スロット固定サイズの行動順タイムライン描画 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- バトルアリーナ（敵エリア ＆ 味方エリア） -->
+        <div class="card arena-card">
+          <div class="arena-section enemies-section">
+            <div class="arena-label-row">
+              <span class="arena-side-tag enemy-tag">ENEMIES（クリックまたはEnterで攻撃対象を選択）</span>
+            </div>
+            <div id="battle-enemies-grid" class="units-grid enemies-grid">
+              <!-- JSで敵ユニットカード描画 -->
+            </div>
+          </div>
+
+          <div class="arena-divider" aria-hidden="true">
+            <span>VS</span>
+          </div>
+
+          <div class="arena-section players-section">
+            <div class="arena-label-row">
+              <span class="arena-side-tag ally-tag">PARTY（味方ユニット・クリックで単体支援対象を選択）</span>
+            </div>
+            <div id="battle-players-grid" class="units-grid players-grid">
+              <!-- JSで味方ユニットカード描画 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- コマンド選択パネル -->
+        <div class="card command-card">
+          <div id="turn-status-banner" class="turn-banner" role="status" aria-live="polite">
+            <!-- JSで現在誰のターンか＆選択中ターゲットを表示 -->
+          </div>
+          <div id="skills-command-grid" class="skills-grid" role="group" aria-label="バトルスキルコマンド">
+            <!-- JSでスキルコマンドボタン描画 -->
+          </div>
+        </div>
+
+        <!-- 報酬選択オーバーレイ（戦闘勝利ごとに表示） -->
+        <div
+          id="overlay-reward"
+          class="battle-overlay hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reward-title"
+        >
+          <div class="overlay-box reward-box">
+            <div class="reward-header">
+              <span class="reward-kicker">BATTLE CLEAR</span>
+              <h2 id="reward-title">戦利品を1つ選んでビルドを強化しよう</h2>
+              <p>全員が選択を完了すると次の階層へ進みます（右のチャットで相談もできます）</p>
+            </div>
+            <div id="reward-cards-grid" class="reward-cards-grid">
+              <!-- JSで3択レリック/スキルカード描画 -->
+            </div>
+            <div id="reward-party-status" class="reward-party-status" aria-live="polite">
+              <!-- JSで誰が選択完了したかリアルタイム表示 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- リザルトオーバーレイ（全滅 または 最深部ボス撃破時） -->
+        <div
+          id="overlay-result"
+          class="battle-overlay hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ダンジョン探索リザルト"
+        >
+          <div class="overlay-box result-box">
+            <div id="result-header" class="result-header">
+              <!-- VICTORY or DEFEAT -->
+            </div>
+            <div id="result-stats-grid" class="result-stats-grid">
+              <!-- 到達階層 / 撃破数 / 獲得魔石内訳 -->
+            </div>
+            <div id="result-unlocks-box" class="result-unlocks-box hidden">
+              <h3>このランで達成した実績＆新規アンロック（達成理由つき）</h3>
+              <div id="result-unlocks-list" class="result-unlocks-list"></div>
+            </div>
+            <div class="result-actions">
+              <button id="btn-return-lobby" class="btn btn-primary btn-lg" type="button">
+                拠点（ロビー）へ帰還して育成する →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 右カラム：常設リアルタイムチャット＆絵文字リアクション＆戦闘ログ -->
+    <aside class="comm-column card" aria-label="作戦チャットおよび戦闘ログ">
+      <div class="comm-header">
+        <h2>作戦チャット ＆ 戦闘ログ</h2>
+        <span class="live-pill">LIVE</span>
+      </div>
+
+      <!-- ログストリーム -->
+      <div id="comm-feed" class="comm-feed" role="log" aria-live="polite" aria-relevant="additions">
+        <div class="feed-item feed-system">
+          準備完了。ジョブ・難易度を選んで出撃できます。
+        </div>
+      </div>
+
+      <!-- ワンタップリアクション（絵文字のみ） -->
+      <div class="quick-stamps-area">
+        <div id="quick-reactions-bar" class="stamps-grid" role="group" aria-label="絵文字リアクション">
+          <!-- JSで絵文字リアクションボタン描画 -->
+        </div>
+      </div>
+
+      <!-- 自由入力チャットフォーム -->
+      <form id="chat-form" class="chat-input-row">
+        <label for="input-chat-text" class="sr-only">チャットメッセージ</label>
+        <input
+          id="input-chat-text"
+          class="text-input"
+          type="text"
+          maxlength="80"
+          placeholder="メッセージを入力してEnter..."
+          autocomplete="off"
+        />
+        <button class="btn btn-primary btn-sm" type="submit">送信</button>
+      </form>
+    </aside>
+  </main>
+
+  <!-- 全絵文字アイコンピッカーモーダル -->
+  <div
+    id="modal-emoji-picker"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="emoji-modal-title"
+  >
+    <div class="emoji-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="emoji-modal-title">アイコン絵文字を選択</h2>
+        <button id="btn-close-emoji-picker" class="btn btn-secondary btn-sm" type="button">
+          ✕ 閉じる
+        </button>
+      </div>
+
+      <div class="emoji-custom-bar">
+        <div class="emoji-custom-help">
+          下のリストから選ぶか、OSの絵文字入力（Mac: <code>Ctrl+Cmd+Space</code> / Win: <code>Win+.</code>）で<strong>任意の全絵文字</strong>を直接入力できます：
+        </div>
+        <div class="emoji-custom-controls">
+          <label for="input-custom-emoji" class="sr-only">好きな絵文字を1文字入力</label>
+          <input
+            id="input-custom-emoji"
+            class="text-input emoji-direct-input"
+            type="text"
+            placeholder="任意の絵文字を入力..."
+          />
+          <button id="btn-apply-custom-emoji" class="btn btn-primary btn-sm" type="button">
+            この絵文字にする
+          </button>
+          <button id="btn-random-emoji" class="btn btn-secondary btn-sm" type="button">
+            🎲 ランダム
+          </button>
+        </div>
+      </div>
+
+      <div id="emoji-category-tabs" class="emoji-cat-tabs" role="tablist" aria-label="絵文字カテゴリ">
+        <!-- JSでカテゴリタブ描画 -->
+      </div>
+
+      <div id="emoji-picker-grid" class="emoji-picker-grid" role="listbox" aria-label="絵文字一覧">
+        <!-- JSで大量の絵文字ボタン描画 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知領域 -->
+  <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

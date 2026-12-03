@@ -1,0 +1,350 @@
+/**
+ * セーブデータ管理・実績アンロック・ジョブ別恒久育成モジュール (localStorage)
+ */
+
+import {
+  GAME_CONFIG,
+  DIFFICULTIES,
+  JOBS,
+  ACHIEVEMENTS,
+  PERMANENT_UPGRADES,
+  getInitialUnlockedIds,
+} from './data.js';
+import { extractSingleEmoji } from './emojis.js';
+
+const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
+const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
+
+/** ランダムな短いIDを生成 */
+function randomId(len = 8) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+/** タブ（セッション）固有のクライアントIDを取得（同一ブラウザ別タブでのマルチテスト対応） */
+export function getSessionClientId() {
+  let cid = sessionStorage.getItem(SESSION_CLIENT_KEY);
+  if (!cid) {
+    cid = 'P-' + randomId(8);
+    sessionStorage.setItem(SESSION_CLIENT_KEY, cid);
+  }
+  return cid;
+}
+
+function createEmptyUpgrades() {
+  return { hp: 0, atk: 0, spd: 0, luck: 0 };
+}
+
+function sanitizeUpgradeObj(obj) {
+  return {
+    hp: Math.max(0, Math.floor(Number(obj?.hp) || 0)),
+    atk: Math.max(0, Math.floor(Number(obj?.atk) || 0)),
+    spd: Math.max(0, Math.floor(Number(obj?.spd) || 0)),
+    luck: Math.max(0, Math.floor(Number(obj?.luck) || 0)),
+  };
+}
+
+/** デフォルトのセーブデータを生成 */
+export function createDefaultSave() {
+  const randNum = Math.floor(100 + Math.random() * 900);
+  const initialAvatar =
+    GAME_CONFIG.AVATARS[Math.floor(Math.random() * GAME_CONFIG.AVATARS.length)];
+
+  const jobUpgrades = {};
+  for (const jobId of Object.keys(JOBS)) {
+    jobUpgrades[jobId] = createEmptyUpgrades();
+  }
+
+  return {
+    version: 3,
+    playerName: `冒険者${randNum}`,
+    avatar: initialAvatar,
+    selectedJobId: 'swordmaster',
+    preferredDifficulty: 'normal',
+    gems: 20, // 初回から少し育成を試せるよう初期魔石を20付与
+    jobUpgrades,
+    stats: {
+      totalKills: 0,
+      maxFloor: 0,
+      totalSkillsUsed: 0,
+      totalDamage: 0,
+      totalClears: 0,
+      totalRuns: 0,
+    },
+    unlockedIds: getInitialUnlockedIds(),
+    completedAchievements: [],
+    updatedAt: Date.now(),
+  };
+}
+
+/** セーブデータの正規化・欠損補完（v1/v2セーブの後方互換含む） */
+export function normalizeSaveData(raw) {
+  const def = createDefaultSave();
+  if (!raw || typeof raw !== 'object') return def;
+
+  const initialIds = getInitialUnlockedIds();
+  const mergedUnlocks = Array.from(
+    new Set([...initialIds, ...(Array.isArray(raw.unlockedIds) ? raw.unlockedIds : [])])
+  );
+  const mergedAch = Array.from(
+    new Set(Array.isArray(raw.completedAchievements) ? raw.completedAchievements : [])
+  );
+
+  // 絵文字アイコンの復元
+  let resolvedAvatar = def.avatar;
+  if (typeof raw.avatar === 'string' && raw.avatar.trim()) {
+    resolvedAvatar = extractSingleEmoji(raw.avatar, def.avatar);
+  } else if (
+    typeof raw.avatarIdx === 'number' &&
+    raw.avatarIdx >= 0 &&
+    raw.avatarIdx < GAME_CONFIG.AVATARS.length
+  ) {
+    resolvedAvatar = GAME_CONFIG.AVATARS[raw.avatarIdx];
+  }
+
+  // ジョブIDの検証
+  const candidateJob = typeof raw.selectedJobId === 'string' ? raw.selectedJobId : 'swordmaster';
+  const jobDef = JOBS[candidateJob];
+  const validJobId =
+    jobDef && (jobDef.initialUnlocked || mergedUnlocks.includes(candidateJob))
+      ? candidateJob
+      : 'swordmaster';
+
+  // 難易度の検証
+  const validDifficulty = DIFFICULTIES[raw.preferredDifficulty]
+    ? raw.preferredDifficulty
+    : 'normal';
+
+  // ジョブ別育成データの構築（旧共通 upgrades からの移行もサポート）
+  const normalizedJobUpgrades = {};
+  for (const jId of Object.keys(JOBS)) {
+    normalizedJobUpgrades[jId] = sanitizeUpgradeObj(raw.jobUpgrades?.[jId]);
+  }
+  if (!raw.jobUpgrades && raw.upgrades && typeof raw.upgrades === 'object') {
+    normalizedJobUpgrades[validJobId] = sanitizeUpgradeObj(raw.upgrades);
+  }
+
+  return {
+    version: 3,
+    playerName:
+      typeof raw.playerName === 'string' && raw.playerName.trim()
+        ? raw.playerName.trim().slice(0, 14)
+        : def.playerName,
+    avatar: resolvedAvatar,
+    selectedJobId: validJobId,
+    preferredDifficulty: validDifficulty,
+    gems: Math.max(0, Math.floor(Number(raw.gems ?? def.gems) || 0)),
+    jobUpgrades: normalizedJobUpgrades,
+    stats: {
+      totalKills: Math.max(0, Math.floor(Number(raw.stats?.totalKills) || 0)),
+      maxFloor: Math.max(0, Math.floor(Number(raw.stats?.maxFloor) || 0)),
+      totalSkillsUsed: Math.max(0, Math.floor(Number(raw.stats?.totalSkillsUsed) || 0)),
+      totalDamage: Math.max(0, Math.floor(Number(raw.stats?.totalDamage) || 0)),
+      totalClears: Math.max(0, Math.floor(Number(raw.stats?.totalClears) || 0)),
+      totalRuns: Math.max(0, Math.floor(Number(raw.stats?.totalRuns) || 0)),
+    },
+    unlockedIds: mergedUnlocks,
+    completedAchievements: mergedAch,
+    updatedAt: Date.now(),
+  };
+}
+
+/** 指定ジョブの強化レベルオブジェクトを取得する */
+export function getJobUpgrades(save, jobId = 'swordmaster') {
+  return sanitizeUpgradeObj(save?.jobUpgrades?.[jobId]);
+}
+
+/** 指定ジョブの合計強化レベルを取得する */
+export function getJobTotalUpgradeLevel(save, jobId = 'swordmaster') {
+  const u = getJobUpgrades(save, jobId);
+  return u.hp + u.atk + u.spd + u.luck;
+}
+
+/** localStorage からセーブデータを読み込む */
+export function loadSaveData() {
+  try {
+    const rawStr = localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!rawStr) {
+      const fresh = createDefaultSave();
+      saveDataToStorage(fresh);
+      return fresh;
+    }
+    const parsed = JSON.parse(rawStr);
+    return normalizeSaveData(parsed);
+  } catch (err) {
+    console.warn('セーブデータの読み込みに失敗したため初期化します:', err);
+    const fresh = createDefaultSave();
+    saveDataToStorage(fresh);
+    return fresh;
+  }
+}
+
+/** localStorage へセーブデータを保存する */
+export function saveDataToStorage(saveObj) {
+  const normalized = normalizeSaveData(saveObj);
+  localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(normalized));
+  return normalized;
+}
+
+/** セーブデータを完全リセットする（デバッグ・初期化用） */
+export function resetSaveData() {
+  const fresh = createDefaultSave();
+  localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(fresh));
+  return fresh;
+}
+
+/**
+ * 統計値を加算・更新し、実績アンロック判定を行う
+ */
+export function recordStatsAndCheckUnlocks(statDeltas = {}) {
+  const save = loadSaveData();
+
+  if (statDeltas.kills) save.stats.totalKills += statDeltas.kills;
+  if (statDeltas.skillsUsed) save.stats.totalSkillsUsed += statDeltas.skillsUsed;
+  if (statDeltas.damage) save.stats.totalDamage += Math.round(statDeltas.damage);
+  if (statDeltas.clears) save.stats.totalClears += statDeltas.clears;
+  if (statDeltas.runs) save.stats.totalRuns += statDeltas.runs;
+  if (statDeltas.floor && statDeltas.floor > save.stats.maxFloor) {
+    save.stats.maxFloor = statDeltas.floor;
+  }
+  if (statDeltas.gems) {
+    save.gems += Math.round(statDeltas.gems);
+  }
+
+  const newlyUnlocked = [];
+  for (const ach of ACHIEVEMENTS) {
+    if (save.completedAchievements.includes(ach.id)) continue;
+    const currentVal = save.stats[ach.statKey] || 0;
+    if (currentVal >= ach.targetValue) {
+      save.completedAchievements.push(ach.id);
+      if (ach.unlockId && !save.unlockedIds.includes(ach.unlockId)) {
+        save.unlockedIds.push(ach.unlockId);
+      }
+      if (ach.rewardGems) {
+        save.gems += ach.rewardGems;
+      }
+      newlyUnlocked.push({
+        ...ach,
+        achievedValue: currentVal,
+      });
+    }
+  }
+
+  const saved = saveDataToStorage(save);
+  return { save: saved, newlyUnlocked };
+}
+
+/** 恒久育成のコスト計算 */
+export function getUpgradeCost(upgradeDef, currentLevel) {
+  return upgradeDef.baseCost + upgradeDef.costStep * currentLevel;
+}
+
+/** 指定ジョブの恒久育成を1段階購入する */
+export function purchaseUpgrade(jobId, upgradeId) {
+  const save = loadSaveData();
+  if (!JOBS[jobId]) {
+    return { ok: false, reason: '不明なジョブです', save };
+  }
+  const def = PERMANENT_UPGRADES.find((u) => u.id === upgradeId);
+  if (!def) return { ok: false, reason: '不明な強化項目です', save };
+
+  if (!save.jobUpgrades[jobId]) {
+    save.jobUpgrades[jobId] = createEmptyUpgrades();
+  }
+
+  const curLv = save.jobUpgrades[jobId][upgradeId] || 0;
+  if (curLv >= def.maxLevel) {
+    return { ok: false, reason: '最大レベルに達しています', save };
+  }
+
+  const cost = getUpgradeCost(def, curLv);
+  if (save.gems < cost) {
+    return { ok: false, reason: '星屑の魔石が足りません', save };
+  }
+
+  save.gems -= cost;
+  save.jobUpgrades[jobId][upgradeId] = curLv + 1;
+  const saved = saveDataToStorage(save);
+  return { ok: true, save: saved, newLevel: curLv + 1 };
+}
+
+/** そのジョブの恒久育成＋ジョブ補正を反映したプレイヤー初期戦闘ステータスを算出 */
+export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
+  const base = GAME_CONFIG.BASE_PLAYER_STATS;
+  const job = JOBS[jobId] || JOBS.swordmaster;
+  const mods = job.statMods || { hpMul: 1, atkMul: 1, spdMul: 1, critAdd: 0 };
+
+  const hpLv = Number(upgrades?.hp) || 0;
+  const atkLv = Number(upgrades?.atk) || 0;
+  const spdLv = Number(upgrades?.spd) || 0;
+  const luckLv = Number(upgrades?.luck) || 0;
+
+  const rawHp = (base.maxHp + hpLv * 15) * mods.hpMul;
+  const rawAtk = (base.atk + atkLv * 3) * mods.atkMul;
+  const rawSpd = (base.spd + spdLv * 2) * mods.spdMul;
+
+  return {
+    maxHp: Math.max(10, Math.round(rawHp)),
+    atk: Math.max(1, Math.round(rawAtk)),
+    spd: Math.max(5, Math.round(rawSpd)),
+    critRate: Math.min(0.85, base.critRate + luckLv * 0.03 + (mods.critAdd || 0)),
+    critDmg: base.critDmg + (jobId === 'trickster' ? 0.35 : 0),
+    gemBonusRatio: luckLv * 0.1,
+  };
+}
+
+/**
+ * セーブデータのエクスポート
+ */
+export function exportSaveString(mode = 'json') {
+  const save = loadSaveData();
+  const jsonStr = JSON.stringify(save, null, mode === 'json' ? 2 : 0);
+  if (mode === 'code') {
+    const utf8Bytes = new TextEncoder().encode(jsonStr);
+    let binary = '';
+    utf8Bytes.forEach((b) => {
+      binary += String.fromCharCode(b);
+    });
+    return 'YR1:' + btoa(binary);
+  }
+  return jsonStr;
+}
+
+/**
+ * セーブデータのインポート（JSON文字列・Base64引き継ぎコード自動判別）
+ */
+export function importSaveString(inputText) {
+  const trimmed = (inputText || '').trim();
+  if (!trimmed) {
+    throw new Error('セーブデータが空です。');
+  }
+
+  let jsonText = trimmed;
+  if (trimmed.startsWith('YR1:')) {
+    const b64 = trimmed.slice(4).trim();
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    jsonText = new TextDecoder().decode(bytes);
+  } else if (!trimmed.startsWith('{')) {
+    const binary = atob(trimmed);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    jsonText = new TextDecoder().decode(bytes);
+  }
+
+  const parsed = JSON.parse(jsonText);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('不正なデータ形式です。');
+  }
+
+  return saveDataToStorage(parsed);
+}
