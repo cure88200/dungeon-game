@@ -71,7 +71,7 @@ export const DIFFICULTIES = {
 export const JOBS = {
   swordmaster: {
     id: 'swordmaster',
-    name: 'ソードマスター',
+    name: '剣士',
     icon: '🗡️',
     roleLabel: '連撃アタッカー',
     initialUnlocked: true,
@@ -83,50 +83,50 @@ export const JOBS = {
   },
   shadowrunner: {
     id: 'shadowrunner',
-    name: 'シャドウランナー',
+    name: 'アサシン',
     icon: '🥷',
     roleLabel: '超高速・高回避',
     initialUnlocked: true,
     statMods: { hpMul: 0.84, atkMul: 0.96, spdMul: 1.32, critAdd: 0.16, evadeRate: 0.25 },
     passiveName: '疾駆の残影',
     passiveDesc: '回避率25%＆超高速SPDを持ち、基本技『迅雷連刃』のゲージ消費が 75 で済む（25残る）。',
-    description: '高い回避率と圧倒的SPDで攻撃をかわしながら、タイムラインを駆け抜ける俊足職。',
+    description: '高い回避率と圧倒的SPDで攻撃をかわしながら、タイムラインを駆け抜ける俊足のアサシン。',
     starterSkills: ['twin_fang', 'shadow_stitch', 'double_act', 'heavy_smash', 'smoke_guard'],
   },
   aegisknight: {
     id: 'aegisknight',
-    name: 'イージスナイト',
+    name: 'ナイト',
     icon: '🛡️',
     roleLabel: '重装タンク・守護',
     initialUnlocked: true,
     statMods: { hpMul: 1.42, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0, evadeRate: 0.03 },
     passiveName: '不落の盾',
     passiveDesc: '回避率は低い(3%)が常時被ダメージを 15% 軽減し、敵の単体攻撃を引きつけやすい。',
-    description: 'パーティ全員に防御シールドを張ることができ、受けた傷を力に変える守護騎士。',
+    description: 'パーティ全員に防御シールドを張ることができ、受けた傷を力に変える重装ナイト。',
     starterSkills: ['shield_bash', 'fortress', 'revenge_smash', 'delay_strike', 'guard'],
   },
   chronomancer: {
     id: 'chronomancer',
-    name: 'クロノマンサー',
+    name: '魔術師',
     icon: '⏳',
     roleLabel: '時間操作・戦術',
     initialUnlocked: true,
     statMods: { hpMul: 0.88, atkMul: 0.96, spdMul: 1.14, critAdd: 0.05, evadeRate: 0.12 },
     passiveName: '時間干渉',
     passiveDesc: 'すべての敵ゲージ遅延スキルの遅延量 +15 ＆ 味方加速スキルの加速量 +15。',
-    description: '敵全体の行動順を押し戻し、仲間のターンを強制的に引き寄せるタイムラインの支配者。',
+    description: '敵全体の行動順を押し戻し、仲間のターンを強制的に引き寄せる時空魔術師。',
     starterSkills: ['chrono_bolt', 'gravity_slow', 'quick_shift', 'delay_strike', 'guard'],
   },
   saintpriest: {
     id: 'saintpriest',
-    name: 'セイントプリースト',
+    name: 'プリースト',
     icon: '🌿',
     roleLabel: '回復・全体支援',
     initialUnlocked: true,
     statMods: { hpMul: 1.12, atkMul: 0.92, spdMul: 1.04, critAdd: 0.05, evadeRate: 0.08 },
     passiveName: '聖なる祈り',
     passiveDesc: '自分の手番が回ってくるたび、最もHP割合が低い味方のHPを最大HPの 8% 自動回復する。',
-    description: '全体ヒールやパーティ全体への攻撃＆加速支援で継戦能力を大きく高める聖職者。',
+    description: '全体ヒールやパーティ全体への攻撃＆加速支援で継戦能力を大きく高めるプリースト。',
     starterSkills: ['holy_ray', 'heal_pulse', 'bless_order', 'judgment', 'guard'],
   },
   summoner: {
@@ -138,7 +138,7 @@ export const JOBS = {
     statMods: { hpMul: 0.94, atkMul: 0.96, spdMul: 1.04, critAdd: 0.05, evadeRate: 0.13 },
     passiveName: '精霊契約',
     passiveDesc: '各バトル開始時に相棒『🦊カーバンクル』を自動召喚（同時最大2体）。召喚獣もタイムラインで自律共闘する！',
-    description: '炎霊イフリートや疾風フェンリルを召喚し、号令で召喚獣の行動を加速させて戦う召喚士。',
+    description: '重いHP＆硬直代償で強力な炎霊イフリートや疾風フェンリルを呼び出し共闘させる召喚士。',
     starterSkills: ['spirit_shot', 'summon_ifrit', 'summon_fenrir', 'summon_order', 'guard'],
   },
   berserker: {
@@ -156,7 +156,7 @@ export const JOBS = {
   },
   trickster: {
     id: 'trickster',
-    name: 'アルカナトリックスター',
+    name: 'アルカナ',
     icon: '🃏',
     roleLabel: '高会心・身軽',
     initialUnlocked: false,
@@ -164,7 +164,7 @@ export const JOBS = {
     statMods: { hpMul: 0.94, atkMul: 1.06, spdMul: 1.16, critAdd: 0.22, evadeRate: 0.19 },
     passiveName: '運命のいたずら',
     passiveDesc: '回避率19%＆クリティカル威力+35%を持ち、行動終了時に22%の確率でゲージが 45 残る。',
-    description: '高い会心率・回避率と、攻撃しながら味方全体を支援する切り札で戦場を翻弄する道化師。',
+    description: '高い会心率・回避率と、攻撃しながら味方全体を支援する切り札で戦場を翻弄するアルカナ使い。',
     starterSkills: ['trick_card', 'destiny_draw', 'double_act', 'delay_strike', 'guard'],
   },
 };
@@ -173,7 +173,7 @@ export const JOBS = {
  * プレイヤー用スキル定義
  */
 export const SKILLS = {
-  // === 共通・ソードマスター系 ===
+  // === 共通・剣士系 ===
   slash: {
     id: 'slash',
     name: 'スラッシュ',
@@ -244,7 +244,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === シャドウランナー専用系 ===
+  // === アサシン専用系 ===
   twin_fang: {
     id: 'twin_fang',
     name: '迅雷連刃',
@@ -288,7 +288,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === イージスナイト専用系 ===
+  // === ナイト専用系 ===
   shield_bash: {
     id: 'shield_bash',
     name: 'シールドバッシュ',
@@ -332,7 +332,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === クロノマンサー専用系 ===
+  // === 魔術師専用系 ===
   chrono_bolt: {
     id: 'chrono_bolt',
     name: 'クロノボルト',
@@ -377,7 +377,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === セイントプリースト専用系 ===
+  // === プリースト専用系 ===
   holy_ray: {
     id: 'holy_ray',
     name: 'ホーリーレイ',
@@ -464,7 +464,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === アルカナトリックスター専用系 ===
+  // === アルカナ専用系 ===
   trick_card: {
     id: 'trick_card',
     name: 'トリックカード',
@@ -501,11 +501,11 @@ export const SKILLS = {
     icon: '🔮',
     category: '通常・召喚加速',
     targetType: 'enemy_single',
-    power: 0.9,
-    summonHasteAmount: 15,
+    power: 0.95,
+    summonHasteAmount: 18,
     cooldown: 0,
     gaugeCost: 100,
-    description: '敵単体に ATK×0.9 ダメージを与え、自分の召喚獣全員の行動ゲージを +15 加速する！',
+    description: '敵単体に ATK×0.95 ダメージを与え、自分の召喚獣全員の行動ゲージを +18 加速する！',
     sfx: 'attack',
     starter: true,
   },
@@ -513,13 +513,14 @@ export const SKILLS = {
     id: 'summon_ifrit',
     name: '召喚：炎霊イフリート',
     icon: '🔥',
-    category: '召喚・全体炎撃',
+    category: '高コスト召喚・全体大炎撃',
     targetType: 'enemy_all',
-    power: 0.85,
+    power: 1.45,
+    selfHpCostRatio: 0.14,
     summonKey: 'ifrit',
-    cooldown: 3,
-    gaugeCost: 100,
-    description: '炎霊イフリート(高火力アタッカー)を召喚し、登場攻撃で敵全体に ATK×0.85 ダメージ！（CT:3）',
+    cooldown: 4,
+    gaugeCost: 135,
+    description: '最大HP14%消費＋重い行動硬直(消費135)を代償に炎霊イフリートを召喚し、敵全体に ATK×1.45 の大炎撃！（CT:4）',
     sfx: 'heavy',
     starter: true,
   },
@@ -527,14 +528,16 @@ export const SKILLS = {
     id: 'summon_fenrir',
     name: '召喚：疾風フェンリル',
     icon: '🐺',
-    category: '召喚・高速遅延',
+    category: '高コスト召喚・高速大遅延',
     targetType: 'enemy_single',
-    power: 0.95,
-    delayAmount: 25,
+    power: 1.55,
+    bonusCritRate: 0.30,
+    delayAmount: 45,
+    selfHpCostRatio: 0.12,
     summonKey: 'fenrir',
-    cooldown: 3,
-    gaugeCost: 100,
-    description: '疾風フェンリル(超高速・遅延攻撃)を召喚し、敵単体に ATK×0.95 ＆ ゲージ-25遅延！（CT:3）',
+    cooldown: 4,
+    gaugeCost: 130,
+    description: '最大HP12%消費＋重い行動硬直(消費130)を代償に疾風フェンリルを召喚し、単体 ATK×1.55(会心+30%)＆ゲージ-45遅延！（CT:4）',
     sfx: 'delay',
     starter: true,
   },
@@ -546,10 +549,10 @@ export const SKILLS = {
     targetType: 'self',
     power: 0,
     summonHasteAmount: 85,
-    summonBuff: { type: 'atk_up', name: '契約共鳴(ATK+40%)', value: 0.4, turns: 2 },
+    summonBuff: { type: 'atk_up', name: '契約共鳴(ATK+45%)', value: 0.45, turns: 2 },
     cooldown: 2,
-    gaugeCost: 90,
-    description: '自分の召喚獣全員のATK+40%(2T)＆行動ゲージ +85 大幅加速！（不在時はカーバンクルを即召喚 / CT:2）',
+    gaugeCost: 95,
+    description: '自分の召喚獣全員のATK+45%(2T)＆行動ゲージ +85 大幅加速！（不在時はカーバンクルを即召喚 / CT:2）',
     sfx: 'buff',
     starter: true,
   },
@@ -705,34 +708,34 @@ export const SUMMONS = {
     id: 'carbuncle',
     name: 'カーバンクル',
     icon: '🦊',
-    hpScale: 0.68,
-    atkScale: 0.68,
-    spd: 25,
-    evadeRate: 0.16,
-    initialGauge: 45,
-    description: '小さな光の使い魔。攻撃しつつ傷ついた味方のHPを回復してくれる。',
+    hpScale: 0.78,
+    atkScale: 0.80,
+    spd: 26,
+    evadeRate: 0.18,
+    initialGauge: 50,
+    description: '小さな光の使い魔。攻撃しつつ傷ついた味方のHPを15%回復してくれる。',
   },
   ifrit: {
     id: 'ifrit',
     name: '炎霊イフリート',
     icon: '🔥',
-    hpScale: 0.85,
-    atkScale: 1.08,
-    spd: 20,
-    evadeRate: 0.08,
-    initialGauge: 60,
-    description: '灼熱の炎霊。手番ごとに敵単体または全体に高威力の炎撃を浴びせる。',
+    hpScale: 1.25,
+    atkScale: 1.55,
+    spd: 22,
+    evadeRate: 0.10,
+    initialGauge: 75,
+    description: '重い代償で呼び出す灼熱の炎霊。高いHPと圧倒的火力で敵単体または全体に絶大な炎撃を浴びせる。',
   },
   fenrir: {
     id: 'fenrir',
     name: '疾風フェンリル',
     icon: '🐺',
-    hpScale: 0.72,
-    atkScale: 0.84,
-    spd: 30,
-    evadeRate: 0.22,
-    initialGauge: 65,
-    description: '超高速の神狼。素早く何度も手番を得て、敵の行動ゲージを -20 押し戻す。',
+    hpScale: 1.00,
+    atkScale: 1.22,
+    spd: 34,
+    evadeRate: 0.28,
+    initialGauge: 80,
+    description: '重い代償で呼び出す超高速の神狼。高い回避と圧倒的な手数で敵の行動ゲージを -32 押し戻す。',
   },
 };
 
@@ -868,8 +871,8 @@ export const ACHIEVEMENTS = [
     targetValue: 6,
     unlockKind: 'job',
     unlockId: 'trickster',
-    unlockName: 'ジョブ『🃏 アルカナトリックスター』',
-    unlockEffectDesc: '回避率19%＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援するトリッキー職。',
+    unlockName: 'ジョブ『🃏 アルカナ』',
+    unlockEffectDesc: '回避率19%＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援するアルカナ使い。',
     rewardGems: 25,
   },
   {

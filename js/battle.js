@@ -70,11 +70,15 @@ export function getEffectiveStats(unit) {
       hasAtkUpBuff = true;
     }
     if (b.type === 'spd_up') spdMul += b.value;
+    if (b.type === 'late_join_debuff') {
+      atkMul += b.atkMulDelta || 0;
+      spdMul += b.spdMulDelta || 0;
+    }
     if (b.type === 'evade_up') evadeAdd += b.value || 0;
     if (b.evadeBonus) evadeAdd += b.evadeBonus;
   }
 
-  // ジョブ固有パッシブ：ソードマスター『剣気集中』（攻撃バフ中さらに+15%）
+  // ジョブ固有パッシブ：剣士『剣気集中』（攻撃バフ中さらに+15%）
   if (unit.jobId === 'swordmaster' && hasAtkUpBuff) {
     atkMul += 0.15;
   }
@@ -85,6 +89,9 @@ export function getEffectiveStats(unit) {
     const missingRatio = 1 - curHp / resolvedMaxHp;
     atkMul += missingRatio * 0.55;
   }
+
+  atkMul = Math.max(0.25, atkMul);
+  spdMul = Math.max(0.35, spdMul);
 
   const isChrono = unit.jobId === 'chronomancer';
   const isKnight = unit.jobId === 'aegisknight';
@@ -111,6 +118,42 @@ export function getEffectiveStats(unit) {
   };
 }
 
+/** 参加者プロフィールからバトル用の人間プレイヤーユニットを構築する */
+function createHumanPlayerObject(p, idx = 0) {
+  const jobId = JOBS[p.jobId] ? p.jobId : 'swordmaster';
+  const jobDef = JOBS[jobId];
+  const base = computePlayerBaseStats(p.upgrades, jobId);
+  const resolvedIcon = p.avatar
+    ? extractSingleEmoji(p.avatar, jobDef.icon)
+    : GAME_CONFIG.AVATARS[p.avatarIdx ?? idx % GAME_CONFIG.AVATARS.length];
+
+  return {
+    id: p.clientId,
+    clientId: p.clientId,
+    name: p.name,
+    icon: resolvedIcon,
+    jobId: jobDef.id,
+    jobName: jobDef.name,
+    side: 'player',
+    hp: base.maxHp,
+    maxHp: base.maxHp,
+    baseMaxHp: base.maxHp,
+    baseAtk: base.atk,
+    baseSpd: base.spd,
+    baseCritRate: base.critRate,
+    baseCritDmg: base.critDmg,
+    baseEvadeRate: base.evadeRate,
+    gemBonusRatio: base.gemBonusRatio || 0,
+    gauge: 0,
+    alive: true,
+    freeTurnActive: false,
+    skills: [...jobDef.starterSkills],
+    cooldowns: {},
+    buffs: [],
+    relics: {},
+  };
+}
+
 /** 新規ダンジョンランの初期ゲーム状態を生成する（ホスト側で実行） */
 export function createRunState(
   participants,
@@ -121,40 +164,7 @@ export function createRunState(
   const diff = DIFFICULTIES[difficultyId] || DIFFICULTIES.normal;
   const bossInterval = diff.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 5;
 
-  const players = participants.map((p, idx) => {
-    const jobId = JOBS[p.jobId] ? p.jobId : 'swordmaster';
-    const jobDef = JOBS[jobId];
-    const base = computePlayerBaseStats(p.upgrades, jobId);
-    const resolvedIcon = p.avatar
-      ? extractSingleEmoji(p.avatar, jobDef.icon)
-      : GAME_CONFIG.AVATARS[p.avatarIdx ?? idx % GAME_CONFIG.AVATARS.length];
-
-    return {
-      id: p.clientId,
-      clientId: p.clientId,
-      name: p.name,
-      icon: resolvedIcon,
-      jobId: jobDef.id,
-      jobName: jobDef.name,
-      side: 'player',
-      hp: base.maxHp,
-      maxHp: base.maxHp,
-      baseMaxHp: base.maxHp,
-      baseAtk: base.atk,
-      baseSpd: base.spd,
-      baseCritRate: base.critRate,
-      baseCritDmg: base.critDmg,
-      baseEvadeRate: base.evadeRate,
-      gemBonusRatio: base.gemBonusRatio || 0,
-      gauge: 0,
-      alive: true,
-      freeTurnActive: false,
-      skills: [...jobDef.starterSkills],
-      cooldowns: {},
-      buffs: [],
-      relics: {},
-    };
-  });
+  const players = participants.map((p, idx) => createHumanPlayerObject(p, idx));
 
   const state = {
     phase: 'battle', // 'battle' | 'reward' | 'continue_choice' | 'result'
@@ -190,6 +200,79 @@ export function createRunState(
   return state;
 }
 
+/** ダンジョン進行中のルームへ途中参加者を合流させる（合流階層に応じたデバフ付与） */
+export function addLateJoinerToRun(state, participant) {
+  if (!state || state.phase === 'result' || !participant?.clientId) {
+    return { ok: false, reason: '現在は途中合流できません。' };
+  }
+
+  const humans = getHumanPlayers(state);
+  if (humans.some((p) => p.clientId === participant.clientId)) {
+    return { ok: false, alreadyInParty: true };
+  }
+
+  const newPlayer = createHumanPlayerObject(participant, humans.length);
+  const floor = Math.max(1, Number(state.floor) || 1);
+  const floorSteps = floor - 1;
+  const hpRatio = floor <= 1 ? 0.9 : Math.max(0.55, Number((1 - floorSteps * 0.07).toFixed(2)));
+
+  newPlayer.hp = Math.max(1, Math.round(newPlayer.maxHp * hpRatio));
+  newPlayer.gauge = 0;
+
+  let atkPenalty = 0;
+  let spdPenalty = 0;
+  if (floor >= 2) {
+    atkPenalty = Math.min(0.32, Number((0.08 + floorSteps * 0.04).toFixed(2)));
+    spdPenalty = Math.min(0.25, Number((0.06 + floorSteps * 0.03).toFixed(2)));
+    newPlayer.buffs.push({
+      type: 'late_join_debuff',
+      name: `深層酔い(F${floor}合流 ATK-${Math.round(atkPenalty * 100)}%/SPD-${Math.round(spdPenalty * 100)}%)`,
+      atkMulDelta: -atkPenalty,
+      spdMulDelta: -spdPenalty,
+      turns: 1,
+      persistentFloor: true,
+    });
+  }
+
+  state.players.push(newPlayer);
+
+  if (newPlayer.jobId === 'summoner' && state.phase === 'battle') {
+    const spawned = spawnSummonForOwner(state, newPlayer, 'carbuncle');
+    if (spawned?.unit) {
+      spawned.unit.hp = Math.max(1, Math.round(spawned.unit.maxHp * hpRatio));
+    }
+  }
+
+  if (state.phase === 'reward') {
+    state.rewardChoices = state.rewardChoices || {};
+    state.rewardChoices[newPlayer.clientId] = buildRewardChoicesForPlayer(
+      state,
+      newPlayer,
+      Boolean(state.lastBossReward)
+    );
+  } else if (state.phase === 'battle') {
+    state.timeline = predictTimeline(state);
+  }
+
+  if (floor >= 2) {
+    appendBattleLog(
+      state,
+      `🚪 ${newPlayer.icon} ${newPlayer.name}が Floor ${floor} に途中参加！（合流デバフ: HP${Math.round(
+        hpRatio * 100
+      )}% / ATK-${Math.round(atkPenalty * 100)}%・SPD-${Math.round(spdPenalty * 100)}% ※次階層で解消）`,
+      'system'
+    );
+  } else {
+    appendBattleLog(
+      state,
+      `🚪 ${newPlayer.icon} ${newPlayer.name}が Floor 1 に途中参加！（HP90%・ゲージ0から合流）`,
+      'system'
+    );
+  }
+
+  return { ok: true, player: newPlayer, hpRatio, atkPenalty, spdPenalty };
+}
+
 /** 召喚ユニットを除いたプレイヤー本体のみを取得する */
 export function getHumanPlayers(state) {
   return (state.players || []).filter((p) => !p.isSummon);
@@ -205,7 +288,7 @@ function spawnSummonForOwner(state, owner, summonKey) {
   const atk = Math.max(8, Math.round(effOwner.atk * def.atkScale));
   const spd = Math.max(12, Math.round(def.spd + Math.max(0, effOwner.spd - 22) * 0.45));
 
-  // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強化＆ゲージ加速
+  // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆大幅ゲージ加速
   const existingSame = state.players.find(
     (p) => p.isSummon && p.ownerId === owner.id && p.summonKey === summonKey && p.alive && p.hp > 0
   );
@@ -216,12 +299,12 @@ function spawnSummonForOwner(state, owner, summonKey) {
     const effSummon = getEffectiveStats(existingSame);
     existingSame.maxHp = effSummon.maxHp;
     existingSame.hp = existingSame.maxHp;
-    existingSame.gauge = Math.min(145, existingSame.gauge + 45);
+    existingSame.gauge = Math.min(150, existingSame.gauge + 70);
     existingSame.buffs = (existingSame.buffs || []).filter((b) => b.type !== 'atk_up');
-    existingSame.buffs.push({ type: 'atk_up', name: '再共鳴(ATK+20%)', value: 0.2, turns: 2 });
+    existingSame.buffs.push({ type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 });
     appendBattleLog(
       state,
-      `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+20%＆ゲージ+45加速！`,
+      `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+35%＆ゲージ+70加速！`,
       'buff'
     );
     return { unit: existingSame, refreshed: true };
@@ -520,7 +603,7 @@ function onUnitTurnStart(state, unit) {
       appendBattleLog(state, `👑 ${unit.name}は覇王冠の力でHPが ${heal} 回復した！`, 'heal');
     }
 
-    // セイントプリースト固有パッシブ『聖なる祈り』：最もHP割合が低い負傷味方を8%回復
+    // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い負傷味方を8%回復
     if (unit.jobId === 'saintpriest') {
       const hurtAllies = state.players.filter((p) => p.alive && p.hp > 0 && p.hp < getEffectiveStats(p).maxHp);
       if (hurtAllies.length > 0) {
@@ -602,7 +685,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         if (skill.hasteAmount && skill.targetType === 'ally_all') {
           nextG += skill.hasteAmount + activeSim.extraSkillHaste;
         }
-        activeSim.gauge = Math.max(-30, nextG);
+        activeSim.gauge = Math.max(-55, nextG);
       }
 
       const targets = resolveSimTargets(simUnits, activeSim, skill, previewAction.targetId);
@@ -746,6 +829,13 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
       targetName: actor.name,
       damage: hpCost,
     });
+    if (skill.summonKey) {
+      appendBattleLog(
+        state,
+        `🩸 ${actor.name}は召喚の代償として HP ${hpCost} を捧げた！`,
+        'danger'
+      );
+    }
   }
 
   // 自傷後に実効ステータスを再評価（バーサーカーの背水パッシブが即座に乗る！）
@@ -759,8 +849,8 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
         targetId: spawned.unit.id,
         targetName: spawned.unit.name,
         heal: spawned.refreshed ? spawned.unit.maxHp : 0,
-        haste: spawned.refreshed ? 45 : 0,
-        buffName: spawned.refreshed ? '再共鳴 ATK+20%' : '✨召喚!',
+        haste: spawned.refreshed ? 70 : 0,
+        buffName: spawned.refreshed ? '再共鳴 ATK+35%' : '✨召喚!',
       });
     }
   }
@@ -768,7 +858,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
   // 1. 攻撃ダメージ・遅延処理
   if (skill.power > 0) {
     let effectivePower = skill.power;
-    // イージスナイトの逆境強撃『リベンジスマッシュ』：減少HP割合に応じて威力加算
+    // ナイトの逆境強撃『リベンジスマッシュ』：減少HP割合に応じて威力加算
     if (skill.missingHpBonusScale && effActor.maxHp > 0) {
       const missingRatio = Math.max(0, 1 - actor.hp / effActor.maxHp);
       effectivePower += missingRatio * skill.missingHpBonusScale;
@@ -832,10 +922,10 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
       }
     }
 
-    // 攻撃後に「集中(atk_up 1T)」バフを消費
+    // 攻撃後に「集中(atk_up 1T)」バフを消費（階層継続デバフはターン経過で減らさない）
     actor.buffs = (actor.buffs || []).filter((b) => !(b.type === 'atk_up' && b.turns <= 1));
     for (const b of actor.buffs) {
-      if (b.turns > 1) b.turns -= 1;
+      if (!b.persistentFloor && b.turns > 1) b.turns -= 1;
     }
 
     // 吸血レリック回復
@@ -851,7 +941,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
       appendBattleLog(state, `🦇 紅月の牙で ${actor.name} のHPが ${vampHeal} 吸収回復！`, 'heal');
     }
 
-    // トリックスター『デスティニードロー』のランダム味方全体支援効果
+    // アルカナ『デスティニードロー』のランダム味方全体支援効果
     if (skill.randomPartyBonus) {
       const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
       if (Math.random() < 0.5) {
@@ -980,12 +1070,12 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     actor.cooldowns[skill.id] = skill.cooldown;
   }
 
-  // 4. 行動後ゲージ処理（二回行動スキル / 双翼のフェザー / トリックスター判定）
+  // 4. 行動後ゲージ処理（二回行動スキル / 双翼のフェザー / アルカナ判定）
   let triggeredFeather = false;
   if (skill.freeTurn) {
     actor.freeTurnActive = true;
   } else {
-    let nextGauge = Math.max(-25, actor.gauge - (skill.gaugeCost ?? 100));
+    let nextGauge = Math.max(-55, actor.gauge - (skill.gaugeCost ?? 100));
     if (skill.hasteAmount && (skill.targetType === 'ally_all' || targetId === actor.id)) {
       nextGauge += skill.hasteAmount + effActor.extraSkillHaste;
     }
@@ -1005,7 +1095,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
         'buff'
       );
     }
-    actor.gauge = Math.min(140, Math.max(0, nextGauge));
+    actor.gauge = Math.min(140, Math.max(-55, nextGauge));
   }
 
   const basicActionIds = new Set([
@@ -1028,6 +1118,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     actorClientId: actor.clientId,
     actorName: actor.name,
     side: 'player',
+    isSummonCall: Boolean(skill.summonKey),
     skillId: skill.id,
     skillName: skill.name,
     sfx: anyCrit ? 'crit' : skill.sfx,
@@ -1295,7 +1386,8 @@ export function executeSummonTurn(state) {
 
   let actionName = 'ルビーフラッシュ';
   let sfx = 'attack';
-  let power = 0.88;
+  let power = 0.95;
+  let bonusCritRate = 0;
   let delayAmount = 0;
   let targets = [];
   let carbuncleHealAlly = false;
@@ -1304,18 +1396,19 @@ export function executeSummonTurn(state) {
     sfx = 'heavy';
     if (Math.random() < 0.5) {
       actionName = '地獄の業火';
-      power = 0.85;
+      power = 1.15;
       targets = aliveEnemies;
     } else {
       actionName = 'クリムゾンフレイム';
-      power = 1.25;
+      power = 1.75;
       targets = [pickRandomTarget(aliveEnemies)];
     }
   } else if (actor.summonKey === 'fenrir') {
     actionName = '疾風連牙';
     sfx = 'delay';
-    power = 0.9;
-    delayAmount = 20;
+    power = 1.28;
+    bonusCritRate = 0.25;
+    delayAmount = 32;
     // 最も行動が近い（ゲージが高い）敵を優先して遅延させる
     const fastestEnemy = aliveEnemies.slice().sort((a, b) => b.gauge - a.gauge)[0];
     targets = fastestEnemy ? [fastestEnemy] : [];
@@ -1324,8 +1417,10 @@ export function executeSummonTurn(state) {
     targets = [pickRandomTarget(aliveEnemies)];
   }
 
+  const totalCritRate = Math.min(0.95, effActor.critRate + bonusCritRate);
+
   for (const target of targets) {
-    const isCrit = Math.random() < effActor.critRate;
+    const isCrit = Math.random() < totalCritRate;
     if (isCrit) anyCrit = true;
 
     const variance = 0.94 + Math.random() * 0.12;
@@ -1373,7 +1468,7 @@ export function executeSummonTurn(state) {
     }
   }
 
-  // カーバンクルは攻撃後に最も傷ついた味方を12%癒やす
+  // カーバンクルは攻撃後に最も傷ついた味方を15%癒やす
   if (carbuncleHealAlly) {
     const hurtAllies = state.players.filter(
       (p) => p.alive && p.hp > 0 && p.hp < getEffectiveStats(p).maxHp
@@ -1383,7 +1478,7 @@ export function executeSummonTurn(state) {
       const ally = hurtAllies[0];
       const effAlly = getEffectiveStats(ally);
       ally.maxHp = effAlly.maxHp;
-      const healAmt = Math.max(1, Math.round(effAlly.maxHp * 0.12));
+      const healAmt = Math.max(1, Math.round(effAlly.maxHp * 0.15));
       ally.hp = Math.min(effAlly.maxHp, ally.hp + healAmt);
       impacts.push({
         targetId: ally.id,
@@ -1400,7 +1495,7 @@ export function executeSummonTurn(state) {
 
   actor.buffs = (actor.buffs || []).filter((b) => !(b.type === 'atk_up' && b.turns <= 1));
   for (const b of actor.buffs) {
-    if (b.turns > 1) b.turns -= 1;
+    if (!b.persistentFloor && b.turns > 1) b.turns -= 1;
   }
 
   actor.gauge = Math.min(140, Math.max(0, actor.gauge - 100));
@@ -1432,7 +1527,7 @@ function pickRandomTarget(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-/** イージスナイトの挑発特性（狙われ率2倍）を考慮したターゲット選出 */
+/** ナイトの挑発特性（狙われ率2倍）を考慮したターゲット選出 */
 function pickWeightedPlayerTarget(alivePlayers) {
   let totalWeight = 0;
   const weights = alivePlayers.map((p) => {
@@ -1532,67 +1627,70 @@ function checkBattleOutcomeOrAdvance(state) {
   advanceToNextTurn(state);
 }
 
+/** 指定プレイヤー1人分の報酬3択リストを構築する（通常報酬・途中参加合流時共用） */
+function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
+  const unionSet = new Set(state.unionUnlockedIds);
+  const pool = [];
+
+  for (const relic of Object.values(RELICS)) {
+    if (relic.initialUnlocked || unionSet.has(relic.id)) {
+      pool.push({
+        kind: 'relic',
+        id: relic.id,
+        name: relic.name,
+        icon: relic.icon,
+        rarity: relic.rarity,
+        description: relic.description,
+        currentStacks: p.relics?.[relic.id] || 0,
+        owners: state.unlockOwnersMap?.[relic.id] || [],
+        isSpecialUnlock: !relic.initialUnlocked,
+        isBossDrop,
+      });
+    }
+  }
+
+  for (const skill of Object.values(SKILLS)) {
+    if (!skill.rewardPool) continue;
+    if (p.skills.includes(skill.id)) continue;
+    if (skill.initialUnlocked || unionSet.has(skill.id)) {
+      pool.push({
+        kind: 'skill',
+        id: skill.id,
+        name: `スキル習得：${skill.name}`,
+        icon: skill.icon,
+        rarity: skill.initialUnlocked ? 'uncommon' : 'rare',
+        description: skill.description,
+        currentStacks: 0,
+        owners: state.unlockOwnersMap?.[skill.id] || [],
+        isSpecialUnlock: !skill.initialUnlocked,
+        isBossDrop,
+      });
+    }
+  }
+
+  if (isBossDrop) {
+    // ボス報酬時は Rare / Legendary / Uncommon を優先的に抽選
+    const rarePool = pool
+      .filter((x) => x.rarity === 'legendary' || x.rarity === 'rare' || x.kind === 'skill')
+      .sort(() => Math.random() - 0.5);
+    const otherPool = pool
+      .filter((x) => x.rarity !== 'legendary' && x.rarity !== 'rare' && x.kind !== 'skill')
+      .sort(() => Math.random() - 0.5);
+    return [...rarePool, ...otherPool].slice(0, 3);
+  }
+  return [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+}
+
 /**
  * 戦闘勝利時の報酬3択を各プレイヤーごとに生成する
  * isBossDrop === true の場合はレア度(rare / legendary)や上位アイテムを優先提示する
  */
 function generateFloorRewards(state, isBossDrop = false) {
-  const unionSet = new Set(state.unionUnlockedIds);
   state.rewardChoices = {};
   state.rewardSelections = {};
 
   for (const p of getHumanPlayers(state)) {
-    const pool = [];
-
-    for (const relic of Object.values(RELICS)) {
-      if (relic.initialUnlocked || unionSet.has(relic.id)) {
-        pool.push({
-          kind: 'relic',
-          id: relic.id,
-          name: relic.name,
-          icon: relic.icon,
-          rarity: relic.rarity,
-          description: relic.description,
-          currentStacks: p.relics?.[relic.id] || 0,
-          owners: state.unlockOwnersMap?.[relic.id] || [],
-          isSpecialUnlock: !relic.initialUnlocked,
-          isBossDrop,
-        });
-      }
-    }
-
-    for (const skill of Object.values(SKILLS)) {
-      if (!skill.rewardPool) continue;
-      if (p.skills.includes(skill.id)) continue;
-      if (skill.initialUnlocked || unionSet.has(skill.id)) {
-        pool.push({
-          kind: 'skill',
-          id: skill.id,
-          name: `スキル習得：${skill.name}`,
-          icon: skill.icon,
-          rarity: skill.initialUnlocked ? 'uncommon' : 'rare',
-          description: skill.description,
-          currentStacks: 0,
-          owners: state.unlockOwnersMap?.[skill.id] || [],
-          isSpecialUnlock: !skill.initialUnlocked,
-          isBossDrop,
-        });
-      }
-    }
-
-    if (isBossDrop) {
-      // ボス報酬時は Rare / Legendary / Uncommon を優先的に抽選
-      const rarePool = pool
-        .filter((x) => x.rarity === 'legendary' || x.rarity === 'rare' || x.kind === 'skill')
-        .sort(() => Math.random() - 0.5);
-      const otherPool = pool
-        .filter((x) => x.rarity !== 'legendary' && x.rarity !== 'rare' && x.kind !== 'skill')
-        .sort(() => Math.random() - 0.5);
-      state.rewardChoices[p.clientId] = [...rarePool, ...otherPool].slice(0, 3);
-    } else {
-      const shuffled = [...pool].sort(() => Math.random() - 0.5);
-      state.rewardChoices[p.clientId] = shuffled.slice(0, 3);
-    }
+    state.rewardChoices[p.clientId] = buildRewardChoicesForPlayer(state, p, isBossDrop);
   }
 }
 

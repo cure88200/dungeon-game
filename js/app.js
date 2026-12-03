@@ -35,6 +35,7 @@ import {
 import {
   getEffectiveStats,
   createRunState,
+  addLateJoinerToRun,
   predictTimeline,
   executePlayerAction,
   executeEnemyTurn,
@@ -263,6 +264,11 @@ function bindUIEvents() {
   $('btn-copy-url').addEventListener('click', () => {
     const inviteUrl = buildInviteUrl(net.roomCode, false);
     copyTextToClipboard(inviteUrl, '招待URLをクリップボードにコピーしました！');
+  });
+
+  $('btn-battle-copy-url').addEventListener('click', () => {
+    const inviteUrl = buildInviteUrl(net.roomCode, false);
+    copyTextToClipboard(inviteUrl, '途中参加用の招待URLをコピーしました！');
   });
 
   $('btn-open-test-tab').addEventListener('click', () => {
@@ -690,15 +696,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
         (p) => p.clientId === senderClientId
       );
 
-      // 戦闘開始後の見知らぬ新規クライアント乱入は拒否（再接続のみ許可）
-      if (existingIdx < 0 && appState.screen === 'battle') {
-        net.sendToGuest(senderClientId, {
-          type: 'SYSTEM_FEED',
-          payload: { text: '⚠️ 現在ダンジョン探索中のため新規参加できません。' },
-        });
-        return;
-      }
-
+      const isInDungeon = appState.screen === 'battle' && appState.gameState;
       const guestEntry = {
         clientId: senderClientId,
         name: String(payload.name || 'ゲスト').trim().slice(0, 14) || 'ゲスト',
@@ -710,15 +708,33 @@ function handleHostReceiveMessage(senderClientId, msg) {
         disconnected: false,
       };
 
+      let joinedAsNewLateJoiner = false;
+
       if (existingIdx >= 0) {
-        appState.roomParticipants[existingIdx] = guestEntry;
-      } else if (appState.roomParticipants.length < 4) {
-        appState.roomParticipants.push(guestEntry);
-        sound.play('chat');
-        appendFeedItem(`🎉 ${guestEntry.name} さんがルームに参加しました！`, 'system');
+        if (isInDungeon) {
+          appState.roomParticipants[existingIdx].disconnected = false;
+          appState.roomParticipants[existingIdx].unlockedIds = guestEntry.unlockedIds;
+        } else {
+          appState.roomParticipants[existingIdx] = guestEntry;
+        }
+        const reName = appState.roomParticipants[existingIdx].name;
+        appendFeedItem(`🔄 ${reName} さんがルームに再接続しました！`, 'system');
         net.broadcastToGuests({
           type: 'SYSTEM_FEED',
-          payload: { text: `🎉 ${guestEntry.name} さんがルームに参加しました！` },
+          payload: { text: `🔄 ${reName} さんがルームに再接続しました！` },
+        });
+      } else if (appState.roomParticipants.length < 4) {
+        appState.roomParticipants.push(guestEntry);
+        joinedAsNewLateJoiner = true;
+        sound.play('chat');
+        const joinText =
+          isInDungeon && appState.gameState.phase !== 'result'
+            ? `🚪 ${guestEntry.name} さんが探索中(Floor ${appState.gameState.floor})のパーティに途中参加しました！`
+            : `🎉 ${guestEntry.name} さんがルームに参加しました！`;
+        appendFeedItem(joinText, 'system');
+        net.broadcastToGuests({
+          type: 'SYSTEM_FEED',
+          payload: { text: joinText },
         });
       } else {
         net.sendToGuest(senderClientId, {
@@ -729,11 +745,25 @@ function handleHostReceiveMessage(senderClientId, msg) {
 
       recomputeHostUnionPool();
       broadcastRoomState();
-      if (appState.screen === 'battle' && appState.gameState) {
-        net.sendToGuest(senderClientId, {
-          type: 'GAME_STATE',
-          payload: appState.gameState,
-        });
+
+      if (isInDungeon) {
+        if (joinedAsNewLateJoiner && appState.gameState.phase !== 'result') {
+          const joinRes = addLateJoinerToRun(appState.gameState, guestEntry);
+          if (joinRes.ok) {
+            onHostGameStateUpdated();
+          } else {
+            net.sendToGuest(senderClientId, {
+              type: 'GAME_STATE',
+              payload: appState.gameState,
+            });
+          }
+        } else {
+          net.sendToGuest(senderClientId, {
+            type: 'GAME_STATE',
+            payload: appState.gameState,
+          });
+          renderBattleUI();
+        }
       }
       refreshAllLobbyUI();
       break;
@@ -884,12 +914,19 @@ function handleGuestReceiveMessage(msg) {
     }
 
     case 'GAME_STATE': {
-      const isNewRun = !appState.gameState && payload.floor === 1 && payload.turnCount <= 1;
-      if (isNewRun) {
+      const wasBattleScreen = appState.screen === 'battle';
+      const isFreshEntry =
+        !appState.gameState ||
+        (payload.floor === 1 && payload.turnCount <= 1 && appState.gameState?.phase === 'result');
+      if (isFreshEntry) {
         resetPerRunTracking();
       }
+      // 途中参加で初めてゲーム画面に入る際、過去ターンのSE・振動が一斉再生されないようスキップ
+      if (!wasBattleScreen && (payload.actionSeq || 0) > appState.lastProcessedActionSeq) {
+        appState.lastProcessedActionSeq = payload.actionSeq || 0;
+      }
       appState.gameState = payload;
-      if (appState.screen !== 'battle') {
+      if (!wasBattleScreen) {
         appState.screen = 'battle';
         renderScreenVisibility();
       }
@@ -1549,6 +1586,14 @@ function renderScreenVisibility() {
   $('screen-battle').classList.toggle('active', appState.screen === 'battle');
   const showLeaveBtn = appState.inWaitingRoom || appState.screen === 'battle';
   $('btn-leave-room').classList.toggle('hidden', !showLeaveBtn);
+  const battleCopyBtn = $('btn-battle-copy-url');
+  if (battleCopyBtn) {
+    const canInviteInBattle =
+      appState.screen === 'battle' &&
+      (net.role === 'host' || net.role === 'guest') &&
+      Boolean(net.roomCode);
+    battleCopyBtn.classList.toggle('hidden', !canInviteInBattle);
+  }
 }
 
 function updateHeaderGems() {
@@ -2257,7 +2302,7 @@ function renderBattleUI() {
       <div class="bar-group">
         <div class="bar-label-row">
           <span>CTゲージ</span>
-          <span>${ctPct}%</span>
+          <span>${p.gauge < 0 ? `硬直 ${Math.round(p.gauge)}%` : `${ctPct}%`}</span>
         </div>
         <div
           class="bar-track ct-track"
@@ -2707,16 +2752,28 @@ function playActionVisuals(ev) {
     sound.play(ev.sfx);
   }
 
-  // 攻撃／スキル発動時のスマホ振動フィードバック
+  // 自分の攻撃・スキル発動時のスマホ振動フィードバック（召喚・遅延・会心・通常攻撃でパターン分け）
   if (ev.side === 'player') {
-    if (ev.sfx === 'crit') {
-      sound.haptic('crit');
-    } else if (ev.sfx === 'heavy') {
-      sound.haptic('heavy');
-    } else if (ev.sfx === 'heal' || ev.sfx === 'buff' || ev.sfx === 'guard' || ev.sfx === 'evade') {
-      sound.haptic('heal');
-    } else {
-      sound.haptic('attack');
+    const isMyAction = !ev.actorClientId || ev.actorClientId === clientId;
+    if (isMyAction) {
+      if (ev.isSummonCall) {
+        sound.haptic('summon');
+      } else if (ev.sfx === 'crit') {
+        sound.haptic('crit');
+      } else if (ev.sfx === 'heavy') {
+        sound.haptic('heavy');
+      } else if (ev.sfx === 'delay') {
+        sound.haptic('delay');
+      } else if (
+        ev.sfx === 'heal' ||
+        ev.sfx === 'buff' ||
+        ev.sfx === 'guard' ||
+        ev.sfx === 'evade'
+      ) {
+        sound.haptic('heal');
+      } else {
+        sound.haptic('attack');
+      }
     }
   }
 
