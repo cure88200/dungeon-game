@@ -12,7 +12,7 @@ export const GAME_CONFIG = {
     critDmg: 1.5,
     evadeRate: 0.10,
   },
-  AVATARS: ['🗡️', '🥷', '🛡️', '⏳', '🌿', '🪓', '🃏', '🌟'],
+  AVATARS: ['🗡️', '🥷', '🛡️', '⏳', '🌿', '🔮', '🪓', '🃏'],
 };
 
 /**
@@ -128,6 +128,18 @@ export const JOBS = {
     passiveDesc: '自分の手番が回ってくるたび、最もHP割合が低い味方のHPを最大HPの 8% 自動回復する。',
     description: '全体ヒールやパーティ全体への攻撃＆加速支援で継戦能力を大きく高める聖職者。',
     starterSkills: ['holy_ray', 'heal_pulse', 'bless_order', 'judgment', 'guard'],
+  },
+  summoner: {
+    id: 'summoner',
+    name: 'サモナー',
+    icon: '🔮',
+    roleLabel: '精霊召喚・共闘',
+    initialUnlocked: true,
+    statMods: { hpMul: 0.94, atkMul: 0.96, spdMul: 1.04, critAdd: 0.05, evadeRate: 0.13 },
+    passiveName: '精霊契約',
+    passiveDesc: '各バトル開始時に相棒『🦊カーバンクル』を自動召喚（同時最大2体）。召喚獣もタイムラインで自律共闘する！',
+    description: '炎霊イフリートや疾風フェンリルを召喚し、号令で召喚獣の行動を加速させて戦う召喚士。',
+    starterSkills: ['spirit_shot', 'summon_ifrit', 'summon_fenrir', 'summon_order', 'guard'],
   },
   berserker: {
     id: 'berserker',
@@ -482,6 +494,66 @@ export const SKILLS = {
     starter: true,
   },
 
+  // === サモナー専用系 ===
+  spirit_shot: {
+    id: 'spirit_shot',
+    name: 'スピリットショット',
+    icon: '🔮',
+    category: '通常・召喚加速',
+    targetType: 'enemy_single',
+    power: 0.9,
+    summonHasteAmount: 15,
+    cooldown: 0,
+    gaugeCost: 100,
+    description: '敵単体に ATK×0.9 ダメージを与え、自分の召喚獣全員の行動ゲージを +15 加速する！',
+    sfx: 'attack',
+    starter: true,
+  },
+  summon_ifrit: {
+    id: 'summon_ifrit',
+    name: '召喚：炎霊イフリート',
+    icon: '🔥',
+    category: '召喚・全体炎撃',
+    targetType: 'enemy_all',
+    power: 0.85,
+    summonKey: 'ifrit',
+    cooldown: 3,
+    gaugeCost: 100,
+    description: '炎霊イフリート(高火力アタッカー)を召喚し、登場攻撃で敵全体に ATK×0.85 ダメージ！（CT:3）',
+    sfx: 'heavy',
+    starter: true,
+  },
+  summon_fenrir: {
+    id: 'summon_fenrir',
+    name: '召喚：疾風フェンリル',
+    icon: '🐺',
+    category: '召喚・高速遅延',
+    targetType: 'enemy_single',
+    power: 0.95,
+    delayAmount: 25,
+    summonKey: 'fenrir',
+    cooldown: 3,
+    gaugeCost: 100,
+    description: '疾風フェンリル(超高速・遅延攻撃)を召喚し、敵単体に ATK×0.95 ＆ ゲージ-25遅延！（CT:3）',
+    sfx: 'delay',
+    starter: true,
+  },
+  summon_order: {
+    id: 'summon_order',
+    name: 'サモンオーダー',
+    icon: '📣',
+    category: '召喚号令・超加速',
+    targetType: 'self',
+    power: 0,
+    summonHasteAmount: 85,
+    summonBuff: { type: 'atk_up', name: '契約共鳴(ATK+40%)', value: 0.4, turns: 2 },
+    cooldown: 2,
+    gaugeCost: 90,
+    description: '自分の召喚獣全員のATK+40%(2T)＆行動ゲージ +85 大幅加速！（不在時はカーバンクルを即召喚 / CT:2）',
+    sfx: 'buff',
+    starter: true,
+  },
+
   // === ラン中の戦闘報酬でどのジョブでも追加習得できる汎用奥義スキル ===
   heal_pulse: {
     id: 'heal_pulse',
@@ -622,6 +694,45 @@ export const RELICS = {
     initialUnlocked: false,
     unlockHint: '実績『ボスを討伐してダンジョンを 1回 クリアする』で解放',
     description: '全ステータス(HP/ATK/SPD) +20% ＆ 自分の手番ごとに最大HPの 10% 自動回復！',
+  },
+};
+
+/**
+ * 召喚獣マスターデータ定義（サモナーが召喚し、タイムラインで自律共闘するユニット）
+ */
+export const SUMMONS = {
+  carbuncle: {
+    id: 'carbuncle',
+    name: 'カーバンクル',
+    icon: '🦊',
+    hpScale: 0.68,
+    atkScale: 0.68,
+    spd: 25,
+    evadeRate: 0.16,
+    initialGauge: 45,
+    description: '小さな光の使い魔。攻撃しつつ傷ついた味方のHPを回復してくれる。',
+  },
+  ifrit: {
+    id: 'ifrit',
+    name: '炎霊イフリート',
+    icon: '🔥',
+    hpScale: 0.85,
+    atkScale: 1.08,
+    spd: 20,
+    evadeRate: 0.08,
+    initialGauge: 60,
+    description: '灼熱の炎霊。手番ごとに敵単体または全体に高威力の炎撃を浴びせる。',
+  },
+  fenrir: {
+    id: 'fenrir',
+    name: '疾風フェンリル',
+    icon: '🐺',
+    hpScale: 0.72,
+    atkScale: 0.84,
+    spd: 30,
+    evadeRate: 0.22,
+    initialGauge: 65,
+    description: '超高速の神狼。素早く何度も手番を得て、敵の行動ゲージを -20 押し戻す。',
   },
 };
 

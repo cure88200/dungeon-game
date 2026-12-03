@@ -9,6 +9,7 @@ import {
   JOBS,
   SKILLS,
   RELICS,
+  SUMMONS,
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
@@ -88,8 +89,9 @@ export function getEffectiveStats(unit) {
   const isChrono = unit.jobId === 'chronomancer';
   const isKnight = unit.jobId === 'aegisknight';
   const isTrickster = unit.jobId === 'trickster';
-  const jobDef = JOBS[unit.jobId];
-  const fallbackEvade = jobDef?.statMods?.evadeRate ?? 0.08;
+  const fallbackEvade = unit.isSummon
+    ? (SUMMONS[unit.summonKey]?.evadeRate ?? 0.1)
+    : (JOBS[unit.jobId]?.statMods?.evadeRate ?? 0.08);
 
   return {
     maxHp: resolvedMaxHp,
@@ -188,6 +190,113 @@ export function createRunState(
   return state;
 }
 
+/** 召喚ユニットを除いたプレイヤー本体のみを取得する */
+export function getHumanPlayers(state) {
+  return (state.players || []).filter((p) => !p.isSummon);
+}
+
+/** サモナーの配下に召喚獣を生成・配置する（同種生存時は再共鳴強化、最大2体まで） */
+function spawnSummonForOwner(state, owner, summonKey) {
+  const def = SUMMONS[summonKey];
+  if (!def || !owner) return null;
+
+  const effOwner = getEffectiveStats(owner);
+  const maxHp = Math.max(20, Math.round(effOwner.maxHp * def.hpScale));
+  const atk = Math.max(8, Math.round(effOwner.atk * def.atkScale));
+  const spd = Math.max(12, Math.round(def.spd + Math.max(0, effOwner.spd - 22) * 0.45));
+
+  // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強化＆ゲージ加速
+  const existingSame = state.players.find(
+    (p) => p.isSummon && p.ownerId === owner.id && p.summonKey === summonKey && p.alive && p.hp > 0
+  );
+  if (existingSame) {
+    existingSame.baseMaxHp = maxHp;
+    existingSame.baseAtk = atk;
+    existingSame.baseSpd = spd;
+    const effSummon = getEffectiveStats(existingSame);
+    existingSame.maxHp = effSummon.maxHp;
+    existingSame.hp = existingSame.maxHp;
+    existingSame.gauge = Math.min(145, existingSame.gauge + 45);
+    existingSame.buffs = (existingSame.buffs || []).filter((b) => b.type !== 'atk_up');
+    existingSame.buffs.push({ type: 'atk_up', name: '再共鳴(ATK+20%)', value: 0.2, turns: 2 });
+    appendBattleLog(
+      state,
+      `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+20%＆ゲージ+45加速！`,
+      'buff'
+    );
+    return { unit: existingSame, refreshed: true };
+  }
+
+  // 戦闘不能の同オーナー召喚を片付ける
+  state.players = state.players.filter(
+    (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
+  );
+
+  // 同オーナーの最大同時召喚数（2体）を超える場合は最も古い召喚を帰還させる
+  const ownerAliveSummons = state.players.filter(
+    (p) => p.isSummon && p.ownerId === owner.id && p.alive && p.hp > 0
+  );
+  if (ownerAliveSummons.length >= 2) {
+    const oldest = ownerAliveSummons[0];
+    state.players = state.players.filter((p) => p.id !== oldest.id);
+    appendBattleLog(
+      state,
+      `${oldest.icon} ${oldest.name} は召喚上限(2体)により入れ替わりで帰還した。`,
+      'system'
+    );
+  }
+
+  state.summonSeq = (state.summonSeq || 0) + 1;
+  const summonUnit = {
+    id: `SUM-${owner.id}-${summonKey}-${state.summonSeq}`,
+    clientId: '',
+    isSummon: true,
+    summonKey: def.id,
+    ownerId: owner.id,
+    ownerClientId: owner.clientId,
+    ownerName: owner.name,
+    name: def.name,
+    icon: def.icon,
+    jobId: 'summon',
+    jobName: '召喚獣',
+    side: 'player',
+    hp: maxHp,
+    maxHp,
+    baseMaxHp: maxHp,
+    baseAtk: atk,
+    baseSpd: spd,
+    baseCritRate: 0.10,
+    baseCritDmg: 1.5,
+    baseEvadeRate: def.evadeRate ?? 0.1,
+    gauge: Math.min(100, def.initialGauge ?? 50),
+    alive: true,
+    freeTurnActive: false,
+    skills: [],
+    cooldowns: {},
+    buffs: [],
+    relics: {},
+  };
+
+  // 召喚主および既存召喚の直後に配置する
+  const ownerIdx = state.players.findIndex((p) => p.id === owner.id);
+  let insertAt = ownerIdx >= 0 ? ownerIdx + 1 : state.players.length;
+  while (
+    insertAt < state.players.length &&
+    state.players[insertAt].isSummon &&
+    state.players[insertAt].ownerId === owner.id
+  ) {
+    insertAt += 1;
+  }
+  state.players.splice(insertAt, 0, summonUnit);
+
+  appendBattleLog(
+    state,
+    `${def.icon} ${owner.name}が『${def.name}』を召喚した！（HP ${maxHp} / ATK ${atk} / SPD ${spd}）`,
+    'buff'
+  );
+  return { unit: summonUnit, refreshed: false };
+}
+
 /** 指定階層のバトルをセットアップする（階層が深くなるほど敵が少しずつ強くなる） */
 export function setupFloorBattle(state, floor) {
   state.floor = floor;
@@ -196,6 +305,7 @@ export function setupFloorBattle(state, floor) {
   state.rewardChoices = {};
   state.rewardSelections = {};
   state.continueVotes = {};
+  state.players = getHumanPlayers(state);
 
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
   const interval = state.bossInterval || 5;
@@ -203,7 +313,8 @@ export function setupFloorBattle(state, floor) {
   const inCycleFloor = ((floor - 1) % interval) + 1;
   const isBossFloor = floor % interval === 0;
 
-  const partySize = Math.max(1, state.players.length);
+  const humanPlayers = getHumanPlayers(state);
+  const partySize = Math.max(1, humanPlayers.length);
   const floorStep = floor - 1;
   // 階層と周回が進むにつれて少しずつ敵のHP・ATK・SPDが上昇していくスケーリング
   const hpScale =
@@ -283,6 +394,13 @@ export function setupFloorBattle(state, floor) {
     p.buffs = [];
     p.cooldowns = {};
   });
+
+  // サモナー固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する
+  for (const p of humanPlayers) {
+    if (p.jobId === 'summoner' && p.alive) {
+      spawnSummonForOwner(state, p, 'carbuncle');
+    }
+  }
 
   const nextBossFloor = (loopIndex + 1) * interval;
   const floorTitle = isBossFloor
@@ -433,6 +551,8 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       name: u.name,
       icon: u.icon,
       side: u.side,
+      isSummon: !!u.isSummon,
+      ownerId: u.ownerId || null,
       isBoss: !!u.isBoss,
       isCharging: !!u.isCharging,
       gauge: u.gauge,
@@ -497,6 +617,13 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         if (skill.hasteAmount && t.side === 'player' && t.id !== activeSim.id) {
           const totalHaste = skill.hasteAmount + activeSim.extraSkillHaste;
           t.gauge = Math.min(150, t.gauge + totalHaste);
+        }
+      }
+      if (skill.summonHasteAmount) {
+        for (const su of simUnits) {
+          if (su.isSummon && su.ownerId === activeSim.id) {
+            su.gauge = Math.min(150, su.gauge + skill.summonHasteAmount);
+          }
         }
       }
     }
@@ -583,7 +710,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     return { ok: false, reason: '現在は戦闘フェーズではありません。' };
   }
 
-  const actor = state.players.find((p) => p.clientId === clientId);
+  const actor = state.players.find((p) => !p.isSummon && p.clientId === clientId);
   if (!actor || !actor.alive) {
     return { ok: false, reason: '行動可能なキャラクターがいません。' };
   }
@@ -623,6 +750,20 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
 
   // 自傷後に実効ステータスを再評価（バーサーカーの背水パッシブが即座に乗る！）
   const effActor = getEffectiveStats(actor);
+
+  // 0.5. 召喚スキルの召喚展開（同種生存時は再共鳴強化）
+  if (skill.summonKey) {
+    const spawned = spawnSummonForOwner(state, actor, skill.summonKey);
+    if (spawned?.unit) {
+      impacts.push({
+        targetId: spawned.unit.id,
+        targetName: spawned.unit.name,
+        heal: spawned.refreshed ? spawned.unit.maxHp : 0,
+        haste: spawned.refreshed ? 45 : 0,
+        buffName: spawned.refreshed ? '再共鳴 ATK+20%' : '✨召喚!',
+      });
+    }
+  }
 
   // 1. 攻撃ダメージ・遅延処理
   if (skill.power > 0) {
@@ -792,6 +933,48 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     }
   }
 
+  // 2.5. 召喚獣への加速・共鳴号令処理
+  if (skill.summonHasteAmount || skill.summonBuff) {
+    let mySummons = state.players.filter(
+      (p) => p.isSummon && p.ownerId === actor.id && p.alive && p.hp > 0
+    );
+    if (mySummons.length === 0 && skill.id === 'summon_order') {
+      const spawned = spawnSummonForOwner(state, actor, 'carbuncle');
+      if (spawned?.unit) {
+        mySummons = [spawned.unit];
+        impacts.push({
+          targetId: spawned.unit.id,
+          targetName: spawned.unit.name,
+          buffName: '✨緊急召喚!',
+        });
+      }
+    }
+    for (const su of mySummons) {
+      let sHaste = 0;
+      if (skill.summonHasteAmount) {
+        sHaste = skill.summonHasteAmount;
+        su.gauge = Math.min(150, su.gauge + sHaste);
+      }
+      if (skill.summonBuff) {
+        su.buffs = (su.buffs || []).filter((b) => b.type !== skill.summonBuff.type);
+        su.buffs.push({ ...skill.summonBuff });
+      }
+      impacts.push({
+        targetId: su.id,
+        targetName: su.name,
+        haste: sHaste,
+        buffName: skill.summonBuff?.name || null,
+      });
+    }
+    if (skill.id === 'summon_order' && mySummons.length > 0) {
+      appendBattleLog(
+        state,
+        `📣 ${actor.name}の『${skill.name}』！ 召喚獣全員のATK+40% ＆ 行動ゲージ +${skill.summonHasteAmount} 加速！`,
+        'buff'
+      );
+    }
+  }
+
   // 3. クールダウン設定
   if (skill.cooldown > 0) {
     actor.cooldowns[skill.id] = skill.cooldown;
@@ -833,6 +1016,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     'holy_ray',
     'wild_swing',
     'trick_card',
+    'spirit_shot',
     'guard',
   ]);
   const isSpecialSkill = !basicActionIds.has(skill.id);
@@ -1089,6 +1273,161 @@ export function executeEnemyTurn(state) {
   return state.lastActionEvent;
 }
 
+/**
+ * 現在手番の召喚獣AI行動を1回実行する（ホスト側でタイマー経由で呼び出し）
+ */
+export function executeSummonTurn(state) {
+  if (state.phase !== 'battle') return null;
+
+  const actor = state.players.find(
+    (p) => p.id === state.activeUnitId && p.isSummon && p.alive && p.hp > 0
+  );
+  if (!actor) return null;
+
+  const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
+  if (aliveEnemies.length === 0) return null;
+
+  const effActor = getEffectiveStats(actor);
+  const impacts = [];
+  let totalDamageDealt = 0;
+  let killsThisAction = 0;
+  let anyCrit = false;
+
+  let actionName = 'ルビーフラッシュ';
+  let sfx = 'attack';
+  let power = 0.88;
+  let delayAmount = 0;
+  let targets = [];
+  let carbuncleHealAlly = false;
+
+  if (actor.summonKey === 'ifrit') {
+    sfx = 'heavy';
+    if (Math.random() < 0.5) {
+      actionName = '地獄の業火';
+      power = 0.85;
+      targets = aliveEnemies;
+    } else {
+      actionName = 'クリムゾンフレイム';
+      power = 1.25;
+      targets = [pickRandomTarget(aliveEnemies)];
+    }
+  } else if (actor.summonKey === 'fenrir') {
+    actionName = '疾風連牙';
+    sfx = 'delay';
+    power = 0.9;
+    delayAmount = 20;
+    // 最も行動が近い（ゲージが高い）敵を優先して遅延させる
+    const fastestEnemy = aliveEnemies.slice().sort((a, b) => b.gauge - a.gauge)[0];
+    targets = fastestEnemy ? [fastestEnemy] : [];
+  } else {
+    carbuncleHealAlly = true;
+    targets = [pickRandomTarget(aliveEnemies)];
+  }
+
+  for (const target of targets) {
+    const isCrit = Math.random() < effActor.critRate;
+    if (isCrit) anyCrit = true;
+
+    const variance = 0.94 + Math.random() * 0.12;
+    let rawDmg = effActor.atk * power * variance;
+    if (isCrit) rawDmg *= effActor.critDmg;
+
+    const dmg = Math.max(1, Math.round(rawDmg));
+    target.hp = Math.max(0, target.hp - dmg);
+    totalDamageDealt += dmg;
+
+    let appliedDelay = 0;
+    if (delayAmount > 0 && target.hp > 0) {
+      appliedDelay = delayAmount;
+      target.gauge = Math.max(0, target.gauge - appliedDelay);
+    }
+
+    let defeated = false;
+    if (target.hp <= 0 && target.alive) {
+      target.alive = false;
+      target.gauge = 0;
+      target.isCharging = false;
+      defeated = true;
+      killsThisAction += 1;
+      state.runStats.kills += 1;
+    }
+
+    impacts.push({
+      targetId: target.id,
+      targetName: target.name,
+      damage: dmg,
+      isCrit,
+      delay: appliedDelay,
+      defeated,
+    });
+
+    const critText = isCrit ? '【CRITICAL!】' : '';
+    const delayText = appliedDelay > 0 ? ` (ゲージ-${appliedDelay})` : '';
+    appendBattleLog(
+      state,
+      `${actor.icon} [召喚] ${actor.name}の『${actionName}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
+      isCrit ? 'crit' : 'player'
+    );
+    if (defeated) {
+      appendBattleLog(state, `✨ ${target.name} を撃破した！`, 'kill');
+    }
+  }
+
+  // カーバンクルは攻撃後に最も傷ついた味方を12%癒やす
+  if (carbuncleHealAlly) {
+    const hurtAllies = state.players.filter(
+      (p) => p.alive && p.hp > 0 && p.hp < getEffectiveStats(p).maxHp
+    );
+    if (hurtAllies.length > 0) {
+      hurtAllies.sort((a, b) => a.hp / getEffectiveStats(a).maxHp - b.hp / getEffectiveStats(b).maxHp);
+      const ally = hurtAllies[0];
+      const effAlly = getEffectiveStats(ally);
+      ally.maxHp = effAlly.maxHp;
+      const healAmt = Math.max(1, Math.round(effAlly.maxHp * 0.12));
+      ally.hp = Math.min(effAlly.maxHp, ally.hp + healAmt);
+      impacts.push({
+        targetId: ally.id,
+        targetName: ally.name,
+        heal: healAmt,
+      });
+      appendBattleLog(
+        state,
+        `🦊 ${actor.name}の癒やしの光！ ${ally.name}のHPが ${healAmt} 回復した！`,
+        'heal'
+      );
+    }
+  }
+
+  actor.buffs = (actor.buffs || []).filter((b) => !(b.type === 'atk_up' && b.turns <= 1));
+  for (const b of actor.buffs) {
+    if (b.turns > 1) b.turns -= 1;
+  }
+
+  actor.gauge = Math.min(140, Math.max(0, actor.gauge - 100));
+
+  state.actionSeq += 1;
+  state.lastActionEvent = {
+    seq: state.actionSeq,
+    actorId: actor.id,
+    actorClientId: actor.ownerClientId || null,
+    actorName: actor.name,
+    side: 'player',
+    isSummonAction: true,
+    skillName: actionName,
+    sfx: anyCrit ? 'crit' : sfx,
+    impacts,
+    statsDelta: {
+      actorClientId: actor.ownerClientId || null,
+      damage: totalDamageDealt,
+      skillUsed: 0,
+      partyKills: killsThisAction,
+    },
+  };
+
+  checkBattleOutcomeOrAdvance(state);
+  return state.lastActionEvent;
+}
+
 function pickRandomTarget(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
@@ -1134,10 +1473,29 @@ function applyDamageToPlayer(player, rawAtk) {
 }
 
 function checkBattleOutcomeOrAdvance(state) {
-  const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+  const humanPlayers = getHumanPlayers(state);
+  const humanById = new Map(humanPlayers.map((p) => [p.id, p]));
+  for (const p of state.players) {
+    if (p.isSummon && p.alive) {
+      const owner = humanById.get(p.ownerId);
+      if (!owner || !owner.alive || owner.hp <= 0) {
+        p.alive = false;
+        p.hp = 0;
+        p.gauge = 0;
+        p.freeTurnActive = false;
+        appendBattleLog(
+          state,
+          `💨 ${owner?.name || '契約者'}の戦闘不能により ${p.icon} ${p.name} は消滅した…`,
+          'system'
+        );
+      }
+    }
+  }
+
+  const aliveHumans = humanPlayers.filter((p) => p.alive && p.hp > 0);
   const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
 
-  if (alivePlayers.length === 0) {
+  if (aliveHumans.length === 0) {
     finalizeRun(state, false);
     return;
   }
@@ -1183,7 +1541,7 @@ function generateFloorRewards(state, isBossDrop = false) {
   state.rewardChoices = {};
   state.rewardSelections = {};
 
-  for (const p of state.players) {
+  for (const p of getHumanPlayers(state)) {
     const pool = [];
 
     for (const relic of Object.values(RELICS)) {
@@ -1246,7 +1604,8 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   const chosen = options[optionIndex];
   if (!chosen) return { ok: false, reason: '無効な選択肢です' };
 
-  const player = state.players.find((p) => p.clientId === clientId);
+  const humanPlayers = getHumanPlayers(state);
+  const player = humanPlayers.find((p) => p.clientId === clientId);
   if (!player) return { ok: false };
 
   if (chosen.kind === 'relic') {
@@ -1269,7 +1628,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   state.rewardSelections[clientId] = chosen;
   appendBattleLog(state, `🎁 ${player.name}は『${chosen.icon} ${chosen.name}』を獲得した！`, 'buff');
 
-  const allSelected = state.players.every((p) => Boolean(state.rewardSelections[p.clientId]));
+  const allSelected = humanPlayers.every((p) => Boolean(state.rewardSelections[p.clientId]));
   if (allSelected) {
     if (state.lastBossReward) {
       // ボスレアドロップ取得後、「クリアして帰還する」か「さらに深層へ潜る」かを選択するフェーズへ
@@ -1298,9 +1657,10 @@ export function chooseContinueOrClear(state, clientId, decision, isHostAuthority
   state.continueVotes = state.continueVotes || {};
   state.continueVotes[clientId] = decision;
 
+  const humanPlayers = getHumanPlayers(state);
   const allSame =
-    state.players.length > 0 &&
-    state.players.every((p) => state.continueVotes[p.clientId] === decision);
+    humanPlayers.length > 0 &&
+    humanPlayers.every((p) => state.continueVotes[p.clientId] === decision);
 
   if (isHostAuthority || allSame) {
     if (decision === 'clear') {

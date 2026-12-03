@@ -38,6 +38,7 @@ import {
   predictTimeline,
   executePlayerAction,
   executeEnemyTurn,
+  executeSummonTurn,
   selectPlayerReward,
   chooseContinueOrClear,
   previewCurrentBaseGems,
@@ -1052,13 +1053,23 @@ function scheduleEnemyTurnIfNeeded() {
   if (!st || st.phase !== 'battle' || !st.activeUnitId) return;
 
   const isEnemyTurn = st.enemies.some((e) => e.id === st.activeUnitId && e.alive);
-  if (!isEnemyTurn) return;
+  const isSummonTurn = st.players.some(
+    (p) => p.id === st.activeUnitId && p.isSummon && p.alive
+  );
+  if (!isEnemyTurn && !isSummonTurn) return;
 
-  appState.enemyTurnTimer = setTimeout(() => {
-    if (!appState.gameState || appState.gameState.phase !== 'battle') return;
-    executeEnemyTurn(appState.gameState);
-    onHostGameStateUpdated();
-  }, 700);
+  appState.enemyTurnTimer = setTimeout(
+    () => {
+      if (!appState.gameState || appState.gameState.phase !== 'battle') return;
+      if (isSummonTurn) {
+        executeSummonTurn(appState.gameState);
+      } else {
+        executeEnemyTurn(appState.gameState);
+      }
+      onHostGameStateUpdated();
+    },
+    isSummonTurn ? 550 : 700
+  );
 }
 
 /**
@@ -1086,7 +1097,9 @@ function processIncomingGameState(state) {
   const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
   if (!alivePlayers.some((p) => p.id === appState.selectedAllyId)) {
     appState.selectedAllyId =
-      alivePlayers.find((p) => p.clientId === clientId)?.id || alivePlayers[0]?.id || null;
+      alivePlayers.find((p) => !p.isSummon && p.clientId === clientId)?.id ||
+      alivePlayers[0]?.id ||
+      null;
   }
 
   renderBattleUI();
@@ -1305,7 +1318,9 @@ function triggerContinueDecision(decision) {
 
 function getControllableActivePlayer(state) {
   if (!state || state.phase !== 'battle' || !state.activeUnitId) return null;
-  const activePlayer = state.players.find((p) => p.id === state.activeUnitId && p.alive);
+  const activePlayer = state.players.find(
+    (p) => !p.isSummon && p.id === state.activeUnitId && p.alive
+  );
   if (!activePlayer) return null;
   if (activePlayer.clientId === clientId) return activePlayer;
 
@@ -2162,9 +2177,13 @@ function renderBattleUI() {
     const hpPct = Math.max(0, Math.min(100, Math.round((p.hp / eff.maxHp) * 100)));
     const ctPct = Math.max(0, Math.min(100, Math.round(p.gauge)));
     const isActive = state.activeUnitId === p.id;
-    const isMe = p.clientId === clientId;
+    const isSummon = Boolean(p.isSummon);
+    const isMe = !isSummon && p.clientId === clientId;
+    const isMySummon = isSummon && p.ownerClientId === clientId;
     const isAllyTarget = p.alive && p.id === appState.selectedAllyId;
-    const jobLabel = p.jobName || JOBS[p.jobId]?.name || '冒険者';
+    const jobLabel = isSummon
+      ? `召喚主: ${p.ownerName || 'サモナー'}`
+      : p.jobName || JOBS[p.jobId]?.name || '冒険者';
 
     const relicEntries = Object.entries(p.relics || {}).filter(([, cnt]) => Number(cnt) > 0);
     const relicsHtml = relicEntries
@@ -2186,6 +2205,7 @@ function renderBattleUI() {
     card.className = [
       'unit-card',
       'ally-unit',
+      isSummon ? 'summon-unit' : '',
       !p.alive ? 'dead' : '',
       isActive ? 'active-turn' : '',
       isAllyTarget ? 'selected-ally-target' : '',
@@ -2193,7 +2213,9 @@ function renderBattleUI() {
       .filter(Boolean)
       .join(' ');
     card.dataset.unitId = p.id;
-    card.dataset.clientCard = p.clientId;
+    if (!isSummon && p.clientId) {
+      card.dataset.clientCard = p.clientId;
+    }
 
     card.innerHTML = `
       <div class="unit-header">
@@ -2202,6 +2224,11 @@ function renderBattleUI() {
           <div class="unit-name">
             <span>${escapeHtml(p.name)}</span>
             ${isMe ? '<span class="you-tag">YOU</span>' : ''}
+            ${
+              isSummon
+                ? `<span class="summon-tag">${isMySummon ? 'MY SUMMON' : 'SUMMON'}</span>`
+                : ''
+            }
             ${isActive ? '<span class="role-tag">TURN</span>' : ''}
           </div>
           <div class="unit-spd-meta">${escapeHtml(jobLabel)} / ATK ${Number(eff.atk) || 0} / SPD ${
@@ -2394,7 +2421,10 @@ function renderCommandPanel(state) {
   grid.innerHTML = '';
 
   const controllable = getControllableActivePlayer(state);
-  const myPlayer = state.players.find((p) => p.clientId === clientId) || state.players[0];
+  const myPlayer =
+    state.players.find((p) => !p.isSummon && p.clientId === clientId) ||
+    state.players.find((p) => !p.isSummon) ||
+    state.players[0];
   const displayPlayer = controllable || myPlayer;
 
   if (state.phase !== 'battle') {
@@ -2552,7 +2582,7 @@ function renderRewardOverlay(state) {
 
   const statusRow = $('reward-party-status');
   statusRow.innerHTML = '';
-  for (const p of state.players) {
+  for (const p of state.players.filter((u) => !u.isSummon)) {
     const picked = state.rewardSelections?.[p.clientId];
     const pill = document.createElement('span');
     pill.className = 'stat-pill';
@@ -2567,7 +2597,7 @@ function renderRewardOverlay(state) {
 function renderContinueOverlay(state) {
   const interval = state.bossInterval || 5;
   const nextBossFloor = state.floor + interval;
-  const myUnit = state.players.find((p) => p.clientId === clientId);
+  const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
   const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
   const estClearGems = Math.round(previewCurrentBaseGems(state, true) * bonusMul);
 
@@ -2595,7 +2625,7 @@ function renderContinueOverlay(state) {
 
   const statusRow = $('continue-party-status');
   statusRow.innerHTML = '';
-  for (const p of state.players) {
+  for (const p of state.players.filter((u) => !u.isSummon)) {
     const v = state.continueVotes?.[p.clientId];
     const pill = document.createElement('span');
     pill.className = 'stat-pill';

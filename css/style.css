@@ -840,6 +840,21 @@ code {
   color: var(--fg-emphasis);
 }
 
+.summon-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 0.04rem 0.35rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-emphasis);
+  background: var(--bg-subtle);
+  color: var(--fg-default);
+}
+
+.unit-card.summon-unit {
+  border-style: dashed;
+}
+
 .member-sub {
   font-size: 0.74rem;
   color: var(--fg-muted);
