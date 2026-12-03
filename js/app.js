@@ -39,6 +39,8 @@ import {
   executePlayerAction,
   executeEnemyTurn,
   selectPlayerReward,
+  chooseContinueOrClear,
+  previewCurrentBaseGems,
 } from './battle.js';
 import { NetworkManager, normalizeRoomCode } from './network.js';
 import { sound } from './audio.js';
@@ -73,6 +75,7 @@ const appState = {
   enemyTurnTimer: null,
   lastProcessedActionSeq: 0,
   lastObservedFloor: 0,
+  lastVibratedTurnKey: '',
   resultProcessedForRun: false,
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
   renderedLogIds: new Set(),
@@ -125,6 +128,7 @@ window.addEventListener('DOMContentLoaded', () => {
   renderQuickReactions();
   refreshAllLobbyUI();
   updateMuteButtonUI();
+  updateVibrateButtonUI();
 
   // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流試行
   const roomParam = normalizeRoomCode(urlParams.get('room') || '');
@@ -144,6 +148,12 @@ function bindUIEvents() {
   $('btn-theme-toggle').addEventListener('click', () => {
     sound.play('click');
     applyTheme(currentTheme === 'dark-hc' ? 'light-hc' : 'dark-hc');
+  });
+
+  // 振動フィードバック（スマホ向け）切替
+  $('btn-vibrate').addEventListener('click', () => {
+    sound.toggleVibrate();
+    updateVibrateButtonUI();
   });
 
   // サウンドミュート切替
@@ -341,6 +351,19 @@ function bindUIEvents() {
     syncLocalProfileChange();
     refreshAllLobbyUI();
     showToast('データ初期化', 'セーブデータを初期状態にリセットしました。');
+  });
+
+  // ボス討伐後のクリア帰還 ／ 深層続行 選択ボタン
+  $('btn-choose-clear').addEventListener('click', () => {
+    sound.play('click');
+    sound.haptic('tap');
+    triggerContinueDecision('clear');
+  });
+
+  $('btn-choose-continue').addEventListener('click', () => {
+    sound.play('click');
+    sound.haptic('tap');
+    triggerContinueDecision('continue');
   });
 
   // リザルトからロビーへ帰還
@@ -762,6 +785,17 @@ function handleHostReceiveMessage(senderClientId, msg) {
       break;
     }
 
+    case 'CONTINUE_DECISION': {
+      if (!appState.gameState || !payload) return;
+      const decision = payload.decision === 'clear' ? 'clear' : payload.decision === 'continue' ? 'continue' : '';
+      if (!decision) return;
+      const res = chooseContinueOrClear(appState.gameState, senderClientId, decision, false);
+      if (res.ok) {
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
     case 'CHAT_MESSAGE': {
       const senderEntry = appState.roomParticipants.find((p) => p.clientId === senderClientId);
       const chatObj = {
@@ -913,6 +947,9 @@ function handleGuestDisconnect(guestClientId) {
     ) {
       selectPlayerReward(appState.gameState, guestClientId, 0);
       onHostGameStateUpdated();
+    } else if (appState.gameState?.phase === 'continue_choice') {
+      chooseContinueOrClear(appState.gameState, guestClientId, 'continue', false);
+      onHostGameStateUpdated();
     } else if (appState.gameState) {
       renderBattleUI();
     }
@@ -928,6 +965,7 @@ function resetPerRunTracking() {
   clearEnemyTurnTimer();
   appState.lastProcessedActionSeq = 0;
   appState.lastObservedFloor = 0;
+  appState.lastVibratedTurnKey = '';
   appState.resultProcessedForRun = false;
   appState.runNewUnlocks = [];
   appState.selectedEnemyId = null;
@@ -1053,6 +1091,18 @@ function processIncomingGameState(state) {
 
   renderBattleUI();
 
+  // 自分のターンに切り替わった瞬間、スマホを小さく「コンコン」と振動させる
+  if (state.phase === 'battle') {
+    const controllable = getControllableActivePlayer(state);
+    if (controllable && controllable.clientId === clientId) {
+      const turnKey = `${state.floor}-${state.turnCount}-${controllable.id}`;
+      if (appState.lastVibratedTurnKey !== turnKey) {
+        appState.lastVibratedTurnKey = turnKey;
+        sound.haptic('turn');
+      }
+    }
+  }
+
   if (
     state.lastActionEvent &&
     state.lastActionEvent.seq > appState.lastProcessedActionSeq
@@ -1081,12 +1131,21 @@ function processIncomingGameState(state) {
     const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
 
     sound.play(state.resultSummary.victory ? 'victory' : 'defeat');
-    handleStatProgress({
-      runs: 1,
-      clears: state.resultSummary.victory ? 1 : 0,
-      floor: state.resultSummary.reachedFloor,
-      gems: earnedGems,
-    });
+    sound.haptic(state.resultSummary.victory ? 'unlock' : 'hit_heavy');
+
+    handleStatProgress(
+      {
+        runs: 1,
+        clears: state.resultSummary.victory ? 1 : 0,
+        floor: state.resultSummary.reachedFloor,
+        gems: earnedGems,
+      },
+      { suppressFeedAccordion: true } // リザルト時は直後にまとめてアコーディオン出力する
+    );
+
+    if (appState.runNewUnlocks.length > 0) {
+      appendResultUnlocksLogAccordion(appState.runNewUnlocks);
+    }
 
     renderResultOverlay(state, earnedGems);
     updateHeaderGems();
@@ -1097,7 +1156,7 @@ function processIncomingGameState(state) {
 /**
  * 統計値を保存し、新規アンロックがあれば「なぜ解放されたか」つきのトースト＆アコーディオンログを出す
  */
-function handleStatProgress(statDeltas) {
+function handleStatProgress(statDeltas, options = {}) {
   const { save, newlyUnlocked } = recordStatsAndCheckUnlocks(statDeltas);
   saveData = save;
   updateHeaderGems();
@@ -1105,6 +1164,7 @@ function handleStatProgress(statDeltas) {
   for (const ach of newlyUnlocked) {
     appState.runNewUnlocks.push(ach);
     sound.play('unlock');
+    sound.haptic('unlock');
 
     // トースト通知にも「なぜ解放されたか（達成条件）」を明記
     showToast(
@@ -1113,17 +1173,18 @@ function handleStatProgress(statDeltas) {
       true
     );
 
-    // 自分のログに開閉自在なアコーディオン詳細を追加
-    appendUnlockAccordion({
-      actorClientId: clientId,
-      actorName: sessionDisplayName,
-      isSelf: true,
-      title: ach.title,
-      reason: ach.description,
-      unlockName: ach.unlockName,
-      effectDesc: ach.unlockEffectDesc || '',
-      rewardGems: ach.rewardGems,
-    });
+    if (!options.suppressFeedAccordion) {
+      appendUnlockAccordion({
+        actorClientId: clientId,
+        actorName: sessionDisplayName,
+        isSelf: true,
+        title: ach.title,
+        reason: ach.description,
+        unlockName: ach.unlockName,
+        effectDesc: ach.unlockEffectDesc || '',
+        rewardGems: ach.rewardGems,
+      });
+    }
 
     const unlockPayload = {
       clientId,
@@ -1205,6 +1266,7 @@ function triggerRewardChoice(optionIndex) {
   const state = appState.gameState;
   if (!state || state.phase !== 'reward') return;
   sound.play('buff');
+  sound.haptic('tap');
 
   if (net.role === 'host' || net.role === 'solo') {
     const res = selectPlayerReward(state, clientId, optionIndex);
@@ -1217,6 +1279,25 @@ function triggerRewardChoice(optionIndex) {
       payload: {
         clientId,
         optionIndex,
+      },
+    });
+  }
+}
+
+function triggerContinueDecision(decision) {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'continue_choice') return;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = chooseContinueOrClear(state, clientId, decision, true);
+    if (res.ok) {
+      onHostGameStateUpdated();
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'CONTINUE_DECISION',
+      payload: {
+        decision,
       },
     });
   }
@@ -1258,6 +1339,7 @@ function renderQuickReactions() {
 }
 
 function sendChatOrReaction(text) {
+  sound.haptic('tap');
   const chatObj = {
     clientId,
     name: sessionDisplayName,
@@ -1298,6 +1380,25 @@ function deliverChatLocally(chatObj) {
   trimAndScrollFeed(feed);
 
   showUnitSpeechBubble(chatObj.clientId, chatObj.text);
+  showChatPopup(chatObj);
+}
+
+/**
+ * チャット・絵文字リアクション受信時に画面上部へポップアップ通知を表示（下固定チャットでも即気づける）
+ */
+function showChatPopup(chatObj) {
+  const container = $('toast-container');
+  if (!container) return;
+  const popup = document.createElement('div');
+  popup.className = 'toast toast-chat';
+  popup.innerHTML = `
+    <div class="toast-title">💬 ${escapeHtml(chatObj.name)}</div>
+    <div class="toast-body">${escapeHtml(chatObj.text)}</div>
+  `;
+  container.appendChild(popup);
+  setTimeout(() => {
+    popup.remove();
+  }, 3000);
 }
 
 function appendFeedItem(text, style = 'normal') {
@@ -1360,6 +1461,50 @@ function appendUnlockAccordion({
   trimAndScrollFeed(feed);
 }
 
+/**
+ * リザルト到達時、このランで達成した全アンロック実績の一覧をログ末尾にアコーディオンで出力する
+ */
+function appendResultUnlocksLogAccordion(unlocks) {
+  if (!Array.isArray(unlocks) || unlocks.length === 0) return;
+  const feed = $('comm-feed');
+  const details = document.createElement('details');
+  details.className = 'feed-item feed-accordion';
+  details.open = true;
+
+  const itemsHtml = unlocks
+    .map(
+      (ach) => `
+        <div style="padding-top: 0.3rem; border-top: 1px dashed var(--border-muted);">
+          <div class="accordion-reason-line">★ ${escapeHtml(ach.unlockName)}</div>
+          <div class="accordion-effect-line">解放理由：${escapeHtml(
+            ach.description
+          )}（実績『${escapeHtml(ach.title)}』達成 ／ +◆${Number(ach.rewardGems) || 0}）</div>
+          ${
+            ach.unlockEffectDesc
+              ? `<div class="accordion-effect-line">性能・効果：${escapeHtml(
+                  ach.unlockEffectDesc
+                )}</div>`
+              : ''
+          }
+        </div>
+      `
+    )
+    .join('');
+
+  details.innerHTML = `
+    <summary class="accordion-summary">
+      <span>🏆 [リザルト] 今回の新規アンロック一覧（${unlocks.length}件・クリックで開閉）</span>
+      <span class="accordion-chevron" aria-hidden="true">▶</span>
+    </summary>
+    <div class="accordion-body">
+      ${itemsHtml}
+    </div>
+  `;
+
+  feed.appendChild(details);
+  trimAndScrollFeed(feed);
+}
+
 function trimAndScrollFeed(feed) {
   while (feed.children.length > 80) {
     feed.removeChild(feed.firstChild);
@@ -1402,6 +1547,13 @@ function updateMuteButtonUI() {
   muteBtn.setAttribute('aria-pressed', String(sound.muted));
 }
 
+function updateVibrateButtonUI() {
+  const vibeBtn = $('btn-vibrate');
+  if (!vibeBtn) return;
+  vibeBtn.textContent = sound.vibrateEnabled ? '📳 振動ON' : '📴 振動OFF';
+  vibeBtn.setAttribute('aria-pressed', String(sound.vibrateEnabled));
+}
+
 function updateConnectionBadge(text) {
   const badge = $('connection-badge');
   $('connection-text').textContent = text;
@@ -1426,7 +1578,7 @@ function refreshAllLobbyUI() {
     $('input-player-name').value = sessionDisplayName;
   }
 
-  // ジョブ補正＋ジョブ別育成込みの初期ステータス表示
+  // ジョブ補正＋ジョブ別育成込みの初期ステータス表示（回避率含む）
   const currentJob = JOBS[sessionJobId] || JOBS.swordmaster;
   const currentJobUpgrades = getJobUpgrades(saveData, currentJob.id);
   const baseStats = computePlayerBaseStats(currentJobUpgrades, currentJob.id);
@@ -1436,6 +1588,7 @@ function refreshAllLobbyUI() {
     <span class="stat-pill">ATK<strong>${baseStats.atk}</strong></span>
     <span class="stat-pill">SPD<strong>${baseStats.spd}</strong></span>
     <span class="stat-pill">会心<strong>${Math.round(baseStats.critRate * 100)}%</strong></span>
+    <span class="stat-pill">回避<strong>${Math.round((baseStats.evadeRate || 0) * 100)}%</strong></span>
   `;
 
   renderJobSelector();
@@ -1479,6 +1632,7 @@ function renderJobSelector() {
       .join(' ');
     btn.disabled = !isUnlocked;
 
+    const evadePct = Math.round((job.statMods?.evadeRate ?? 0.08) * 100);
     btn.innerHTML = `
       <div>
         <div class="job-card-head">
@@ -1494,7 +1648,7 @@ function renderJobSelector() {
               : ''
           }
         </div>
-        <div class="job-role-sub">${escapeHtml(job.roleLabel)}</div>
+        <div class="job-role-sub">${escapeHtml(job.roleLabel)} ・ 回避${evadePct}%</div>
       </div>
       ${
         isUnlocked
@@ -1547,7 +1701,7 @@ function renderDifficultySelector() {
   const isGuest = net.role === 'guest';
   hostHint.textContent = isGuest
     ? 'マルチプレイの難易度はホストが決定します'
-    : '高難易度ほど階層数・敵ステータス・獲得魔石が増加します';
+    : '5階層ごとにボス登場 ／ 倒すごとにクリア帰還か深層続行かを選択できます';
 
   for (const diff of Object.values(DIFFICULTIES)) {
     const isSelected = diff.id === appState.selectedDifficulty;
@@ -1561,7 +1715,7 @@ function renderDifficultySelector() {
     btn.innerHTML = `
       <div class="diff-card-top">
         <span>${diff.label}</span>
-        <span>${diff.floors}階層</span>
+        <span>敵×${diff.enemyHpMul.toFixed(1)}</span>
       </div>
       <div class="diff-card-sub">${escapeHtml(diff.nameJa)} ・ 魔石 ×${diff.gemMul.toFixed(1)}</div>
     `;
@@ -1579,10 +1733,9 @@ function renderDifficultySelector() {
     curDiff.description
   )}`;
 
-  // 待機室の出撃ボタンテキストにも難易度と階層数を反映
   const launchBtn = $('btn-launch-coop');
   if (launchBtn) {
-    launchBtn.textContent = `このメンバーでダンジョンへ出撃！（${curDiff.label}・全${curDiff.floors}階層） →`;
+    launchBtn.textContent = `このメンバーでダンジョンへ出撃！（${curDiff.label}・${curDiff.bossInterval}F毎ボス） →`;
   }
 }
 
@@ -1612,7 +1765,9 @@ function renderWaitingRoomPanel() {
           ${m.clientId === clientId ? '<span class="you-tag">YOU</span>' : ''}
         </div>
         <div class="member-sub">
-          [${escapeHtml(mJob.icon)}${escapeHtml(mJob.name)}] HP:${mStats.maxHp} / ATK:${mStats.atk} / SPD:${mStats.spd}
+          [${escapeHtml(mJob.icon)}${escapeHtml(mJob.name)}] HP:${mStats.maxHp} / ATK:${mStats.atk} / SPD:${mStats.spd} / 回避:${Math.round(
+      (mStats.evadeRate || 0) * 100
+    )}%
         </div>
       </div>
     `;
@@ -1708,6 +1863,7 @@ function renderUpgradesTab() {
       <span class="stat-pill">ATK<strong>${targetStats.atk}</strong></span>
       <span class="stat-pill">SPD<strong>${targetStats.spd}</strong></span>
       <span class="stat-pill">会心<strong>${Math.round(targetStats.critRate * 100)}%</strong></span>
+      <span class="stat-pill">回避<strong>${Math.round((targetStats.evadeRate || 0) * 100)}%</strong></span>
     </div>
   `;
 
@@ -1868,16 +2024,18 @@ function renderBattleUI() {
   const state = appState.gameState;
   if (!state) return;
 
-  // 1. 難易度・階層・ターン表示
+  // 1. 難易度・階層・ターン表示（一定階層ごとにボス出現）
   const diffBadge = $('battle-difficulty-badge');
   if (diffBadge) {
     diffBadge.textContent = state.difficultyLabel || 'NORMAL';
   }
+  const interval = state.bossInterval || 5;
+  const isBossFloor = state.floor % interval === 0;
+  const nextBossFloor = Math.ceil(state.floor / interval) * interval;
   const floorBadge = $('battle-floor-badge');
-  const isBossFloor = state.floor === state.maxFloors;
   floorBadge.textContent = isBossFloor
-    ? `BOSS FLOOR ${state.floor} / ${state.maxFloors}`
-    : `FLOOR ${state.floor} / ${state.maxFloors}`;
+    ? `BOSS FLOOR ${state.floor}`
+    : `FLOOR ${state.floor} (ボス ${nextBossFloor}F)`;
   floorBadge.classList.toggle('is-boss-floor', isBossFloor);
   $('battle-turn-badge').textContent = `Turn ${state.turnCount}`;
 
@@ -1981,6 +2139,7 @@ function renderBattleUI() {
       );
       const selectThisEnemy = () => {
         sound.play('click');
+        sound.haptic('tap');
         appState.selectedEnemyId = enemy.id;
         renderBattleUI();
       };
@@ -2047,7 +2206,7 @@ function renderBattleUI() {
           </div>
           <div class="unit-spd-meta">${escapeHtml(jobLabel)} / ATK ${Number(eff.atk) || 0} / SPD ${
       Number(eff.spd) || 0
-    }</div>
+    } / 回避 ${Math.round((eff.evadeRate || 0) * 100)}%</div>
         </div>
       </div>
 
@@ -2098,6 +2257,8 @@ function renderBattleUI() {
         `${p.name} (${jobLabel}) HP ${p.hp}/${eff.maxHp} 支援対象として選択`
       );
       const selectThisAlly = () => {
+        sound.play('click');
+        sound.haptic('tap');
         appState.selectedAllyId = p.id;
         renderBattleUI();
       };
@@ -2115,10 +2276,15 @@ function renderBattleUI() {
   // 5. スキルコマンドパネル描画
   renderCommandPanel(state);
 
-  // 6. 報酬選択モーダル ＆ リザルトモーダル表示制御
+  // 6. 報酬選択モーダル ＆ 帰還/続行選択モーダル ＆ リザルトモーダル表示制御
   $('overlay-reward').classList.toggle('hidden', state.phase !== 'reward');
   if (state.phase === 'reward') {
     renderRewardOverlay(state);
+  }
+
+  $('overlay-continue').classList.toggle('hidden', state.phase !== 'continue_choice');
+  if (state.phase === 'continue_choice') {
+    renderContinueOverlay(state);
   }
 
   $('overlay-result').classList.toggle('hidden', state.phase !== 'result');
@@ -2317,7 +2483,14 @@ function renderCommandPanel(state) {
 
 /** 報酬選択オーバーレイ描画 */
 function renderRewardOverlay(state) {
-  $('reward-title').textContent = `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
+  const isBossDrop = Boolean(state.lastBossReward);
+  $('reward-kicker').textContent = isBossDrop ? 'BOSS RARE DROP!' : 'BATTLE CLEAR';
+  $('reward-title').textContent = isBossDrop
+    ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ選んで獲得しよう`
+    : `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
+  $('reward-sub').textContent = isBossDrop
+    ? '獲得後、「クリアして帰還する」か「さらに深層へ潜る」か選択できます'
+    : '全員が選択を完了すると次の階層へ進みます';
 
   const myOptions = state.rewardChoices?.[clientId] || [];
   const myPicked = state.rewardSelections?.[clientId] || null;
@@ -2352,6 +2525,8 @@ function renderRewardOverlay(state) {
               ? `<span class="reward-shared-tag">${escapeHtml(opt.owners[0])}さんの解放枠</span>`
               : opt.isSpecialUnlock
               ? `<span class="reward-shared-tag">アンロック枠</span>`
+              : opt.isBossDrop
+              ? `<span class="reward-shared-tag">👑 RARE DROP</span>`
               : ''
           }
         </div>
@@ -2388,6 +2563,49 @@ function renderRewardOverlay(state) {
   }
 }
 
+/** ボス討伐後の「帰還クリア or さらに潜る」選択オーバーレイ描画 */
+function renderContinueOverlay(state) {
+  const interval = state.bossInterval || 5;
+  const nextBossFloor = state.floor + interval;
+  const myUnit = state.players.find((p) => p.clientId === clientId);
+  const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
+  const estClearGems = Math.round(previewCurrentBaseGems(state, true) * bonusMul);
+
+  $('continue-title').textContent = `Floor ${state.floor} ボス討伐完了！どうしますか？`;
+  $('continue-deep-desc').textContent = `Floor ${state.floor + 1}〜（次のボスは ${nextBossFloor}F）へ進みます。敵は階層ごとにさらに強くなりますが、より多くの魔石とビルド強化を狙えます（全滅するとクリアボーナスは付きません）。`;
+
+  $('continue-summary-grid').innerHTML = `
+    <div class="result-stat-box">
+      <span>現在到達階層</span>
+      <strong>Floor ${Number(state.floor) || 1}</strong>
+    </div>
+    <div class="result-stat-box">
+      <span>討伐ボス数</span>
+      <strong>${Number(state.bossesDefeated) || 0} 体</strong>
+    </div>
+    <div class="result-stat-box">
+      <span>今クリア帰還すると</span>
+      <strong>+◆${estClearGems}</strong>
+    </div>
+  `;
+
+  const myVote = state.continueVotes?.[clientId] || null;
+  $('btn-choose-clear').classList.toggle('is-voted', myVote === 'clear');
+  $('btn-choose-continue').classList.toggle('is-voted', myVote === 'continue');
+
+  const statusRow = $('continue-party-status');
+  statusRow.innerHTML = '';
+  for (const p of state.players) {
+    const v = state.continueVotes?.[p.clientId];
+    const pill = document.createElement('span');
+    pill.className = 'stat-pill';
+    const voteLabel =
+      v === 'clear' ? '🏆 帰還クリア希望' : v === 'continue' ? '🔥 深層続行希望' : '🤔 相談中...';
+    pill.innerHTML = `${escapeHtml(p.name)}: <strong>${voteLabel}</strong>`;
+    statusRow.appendChild(pill);
+  }
+}
+
 /** リザルト画面オーバーレイ描画（新規アンロックは達成理由つきのアコーディオンで表示） */
 function renderResultOverlay(state, earnedGems) {
   const sum = state.resultSummary;
@@ -2395,9 +2613,9 @@ function renderResultOverlay(state, earnedGems) {
 
   $('result-header').innerHTML = sum.victory
     ? `<h2>DUNGEON CLEARED</h2>
-       <p>最深部の古竜を打ち倒し、見事ダンジョンを踏破しました。</p>`
+       <p>ボスを討伐し、無事拠点へ帰還しました！</p>`
     : `<h2>PARTY DEFEATED</h2>
-       <p>力尽きましたが、持ち帰った魔石で恒久育成して再挑戦できます。</p>`;
+       <p>深層で力尽きましたが、持ち帰った魔石で恒久育成して再挑戦できます。</p>`;
 
   $('result-stats-grid').innerHTML = `
     <div class="result-stat-box">
@@ -2405,12 +2623,12 @@ function renderResultOverlay(state, earnedGems) {
       <strong>${escapeHtml(sum.difficultyLabel || 'NORMAL')}</strong>
     </div>
     <div class="result-stat-box">
-      <span>到達階層</span>
-      <strong>Floor ${sum.reachedFloor}</strong>
+      <span>到達階層 / ボス討伐</span>
+      <strong>${Number(sum.reachedFloor) || 1}F / ${Number(sum.bossesDefeated) || 0}体</strong>
     </div>
     <div class="result-stat-box">
       <span>撃破エネミー数</span>
-      <strong>${sum.totalKills} 体</strong>
+      <strong>${Number(sum.totalKills) || 0} 体</strong>
     </div>
     <div class="result-stat-box">
       <span>獲得した魔石 (×${(sum.gemMul || 1).toFixed(1)})</span>
@@ -2441,7 +2659,7 @@ function renderResultOverlay(state, earnedGems) {
                     )}</div>`
                   : ''
               }
-              <div class="accordion-effect-line">達成ボーナス：+◆${ach.rewardGems} 魔石</div>
+              <div class="accordion-effect-line">達成ボーナス：+◆${Number(ach.rewardGems) || 0} 魔石</div>
             </div>
           </details>
         `
@@ -2452,17 +2670,51 @@ function renderResultOverlay(state, earnedGems) {
   }
 }
 
-// ==================== アクション演出エフェクト再生 ====================
+// ==================== アクション演出エフェクト ＆ 触覚振動再生 ====================
 function playActionVisuals(ev) {
   if (!ev) return;
   if (ev.sfx) {
     sound.play(ev.sfx);
   }
 
+  // 攻撃／スキル発動時のスマホ振動フィードバック
+  if (ev.side === 'player') {
+    if (ev.sfx === 'crit') {
+      sound.haptic('crit');
+    } else if (ev.sfx === 'heavy') {
+      sound.haptic('heavy');
+    } else if (ev.sfx === 'heal' || ev.sfx === 'buff' || ev.sfx === 'guard' || ev.sfx === 'evade') {
+      sound.haptic('heal');
+    } else {
+      sound.haptic('attack');
+    }
+  }
+
   for (const imp of ev.impacts || []) {
     const safeId = escapeSelector(imp.targetId);
     const unitEl = document.querySelector(`[data-unit-id="${safeId}"]`);
+
+    // 自分が敵から狙われた時の被弾・回避振動
+    if (ev.side === 'enemy' && imp.targetId === clientId) {
+      if (imp.evaded) {
+        sound.haptic('evade');
+      } else if (imp.damage > 0) {
+        if (imp.guarded) {
+          sound.haptic('hit_guard');
+        } else if (ev.sfx === 'heavy') {
+          sound.haptic('hit_heavy');
+        } else {
+          sound.haptic('hit');
+        }
+      }
+    }
+
     if (!unitEl) continue;
+
+    if (imp.evaded) {
+      spawnFloatingText(unitEl, 'MISS! 回避', 'pop-evade');
+      continue;
+    }
 
     if (imp.damage > 0) {
       unitEl.classList.remove('unit-hit-shake');

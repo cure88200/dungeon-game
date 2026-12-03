@@ -3,69 +3,70 @@
  */
 
 export const GAME_CONFIG = {
-  MAX_FLOORS: 5,
+  BOSS_INTERVAL: 5,
   BASE_PLAYER_STATS: {
     maxHp: 100,
     atk: 20,
     spd: 22,
     critRate: 0.08,
     critDmg: 1.5,
+    evadeRate: 0.10,
   },
   AVATARS: ['🗡️', '🥷', '🛡️', '⏳', '🌿', '🪓', '🃏', '🌟'],
 };
 
 /**
- * ダンジョン難易度設定
+ * ダンジョン難易度設定（5階層ごとにボス出現・全滅まで周回続行または帰還クリア選択可能）
  */
 export const DIFFICULTIES = {
   casual: {
     id: 'casual',
     label: 'CASUAL',
     nameJa: 'カジュアル',
-    floors: 5,
+    bossInterval: 5,
     enemyHpMul: 0.8,
     enemyAtkMul: 0.8,
     enemySpdMul: 0.92,
     gemMul: 0.8,
-    description: '全5階層 ／ 敵ステータス 0.8倍 ／ 獲得魔石 ×0.8（未育成ジョブのお試しやゆるい探索向け）',
+    description: '5階層ごとにボス出現 ／ 敵ステ 0.8倍 ／ 獲得魔石 ×0.8（お試しやゆるい探索向け）',
   },
   normal: {
     id: 'normal',
     label: 'NORMAL',
     nameJa: 'ノーマル',
-    floors: 5,
+    bossInterval: 5,
     enemyHpMul: 1.0,
     enemyAtkMul: 1.0,
     enemySpdMul: 1.0,
     gemMul: 1.0,
-    description: '全5階層 ／ 標準バランス ／ 獲得魔石 ×1.0',
+    description: '5階層ごとにボス出現 ／ 標準バランス ／ 獲得魔石 ×1.0',
   },
   hard: {
     id: 'hard',
     label: 'HARD',
     nameJa: 'ハード',
-    floors: 6,
-    enemyHpMul: 1.45,
-    enemyAtkMul: 1.3,
+    bossInterval: 5,
+    enemyHpMul: 1.4,
+    enemyAtkMul: 1.28,
     enemySpdMul: 1.08,
     gemMul: 1.6,
-    description: '全6階層 ／ 敵HP 1.45倍・ATK 1.3倍・SPD上昇 ／ 獲得魔石 ×1.6',
+    description: '5階層ごとにボス出現 ／ 敵HP 1.4倍・ATK 1.28倍・SPD上昇 ／ 獲得魔石 ×1.6',
   },
   inferno: {
     id: 'inferno',
     label: 'INFERNO',
     nameJa: 'インフェルノ',
-    floors: 7,
-    enemyHpMul: 2.0,
-    enemyAtkMul: 1.65,
-    enemySpdMul: 1.16,
+    bossInterval: 5,
+    enemyHpMul: 1.9,
+    enemyAtkMul: 1.6,
+    enemySpdMul: 1.15,
     gemMul: 2.5,
-    description: '全7階層 ／ 敵HP 2.0倍・ATK 1.65倍・高速化＆ボス護衛強化 ／ 獲得魔石 ×2.5',
+    description: '5階層ごとにボス出現 ／ 敵HP 1.9倍・ATK 1.6倍・高速化＆強敵護衛 ／ 獲得魔石 ×2.5',
   },
 };
 
 /**
- * プレイアブルジョブ（職業）定義（初期5職 ＋ 実績解放2職 ＝ 全7職）
+ * プレイアブルジョブ（職業）定義（ジョブごとの基礎倍率・回避率・固有パッシブ・初期スキル）
  */
 export const JOBS = {
   swordmaster: {
@@ -74,22 +75,22 @@ export const JOBS = {
     icon: '🗡️',
     roleLabel: '連撃アタッカー',
     initialUnlocked: true,
-    statMods: { hpMul: 1.0, atkMul: 1.08, spdMul: 1.0, critAdd: 0.05 },
+    statMods: { hpMul: 1.0, atkMul: 1.08, spdMul: 1.0, critAdd: 0.05, evadeRate: 0.10 },
     passiveName: '剣気集中',
     passiveDesc: '自身に攻撃力UPバフが付与されている間、与えるダメージがさらに +15% 上昇する。',
-    description: '二回行動バフからの強撃コンボやゲージ遅延もこなす万能の剣士。',
+    description: '二回行動バフからの強撃コンボやゲージ遅延もこなすバランスの良い剣士。',
     starterSkills: ['slash', 'heavy_smash', 'double_act', 'delay_strike', 'guard'],
   },
   shadowrunner: {
     id: 'shadowrunner',
     name: 'シャドウランナー',
     icon: '🥷',
-    roleLabel: '超高速・手数',
+    roleLabel: '超高速・高回避',
     initialUnlocked: true,
-    statMods: { hpMul: 0.84, atkMul: 0.96, spdMul: 1.32, critAdd: 0.16 },
+    statMods: { hpMul: 0.84, atkMul: 0.96, spdMul: 1.32, critAdd: 0.16, evadeRate: 0.25 },
     passiveName: '疾駆の残影',
-    passiveDesc: '素早さと会心率が非常に高く、基本技『迅雷連刃』のゲージ消費が 75 で済む（25残る）。',
-    description: '圧倒的なSPDと低燃費技でタイムラインを駆け抜け、何度も手番を奪う俊足職。',
+    passiveDesc: '回避率25%＆超高速SPDを持ち、基本技『迅雷連刃』のゲージ消費が 75 で済む（25残る）。',
+    description: '高い回避率と圧倒的SPDで攻撃をかわしながら、タイムラインを駆け抜ける俊足職。',
     starterSkills: ['twin_fang', 'shadow_stitch', 'double_act', 'heavy_smash', 'smoke_guard'],
   },
   aegisknight: {
@@ -98,9 +99,9 @@ export const JOBS = {
     icon: '🛡️',
     roleLabel: '重装タンク・守護',
     initialUnlocked: true,
-    statMods: { hpMul: 1.42, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0 },
+    statMods: { hpMul: 1.42, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0, evadeRate: 0.03 },
     passiveName: '不落の盾',
-    passiveDesc: '常時被ダメージを 15% 軽減し、敵の単体攻撃を引きつけやすい（狙われ率2倍）。',
+    passiveDesc: '回避率は低い(3%)が常時被ダメージを 15% 軽減し、敵の単体攻撃を引きつけやすい。',
     description: 'パーティ全員に防御シールドを張ることができ、受けた傷を力に変える守護騎士。',
     starterSkills: ['shield_bash', 'fortress', 'revenge_smash', 'delay_strike', 'guard'],
   },
@@ -110,7 +111,7 @@ export const JOBS = {
     icon: '⏳',
     roleLabel: '時間操作・戦術',
     initialUnlocked: true,
-    statMods: { hpMul: 0.88, atkMul: 0.96, spdMul: 1.14, critAdd: 0.05 },
+    statMods: { hpMul: 0.88, atkMul: 0.96, spdMul: 1.14, critAdd: 0.05, evadeRate: 0.12 },
     passiveName: '時間干渉',
     passiveDesc: 'すべての敵ゲージ遅延スキルの遅延量 +15 ＆ 味方加速スキルの加速量 +15。',
     description: '敵全体の行動順を押し戻し、仲間のターンを強制的に引き寄せるタイムラインの支配者。',
@@ -122,7 +123,7 @@ export const JOBS = {
     icon: '🌿',
     roleLabel: '回復・全体支援',
     initialUnlocked: true,
-    statMods: { hpMul: 1.12, atkMul: 0.92, spdMul: 1.04, critAdd: 0.05 },
+    statMods: { hpMul: 1.12, atkMul: 0.92, spdMul: 1.04, critAdd: 0.05, evadeRate: 0.08 },
     passiveName: '聖なる祈り',
     passiveDesc: '自分の手番が回ってくるたび、最もHP割合が低い味方のHPを最大HPの 8% 自動回復する。',
     description: '全体ヒールやパーティ全体への攻撃＆加速支援で継戦能力を大きく高める聖職者。',
@@ -135,9 +136,9 @@ export const JOBS = {
     roleLabel: '背水・超火力',
     initialUnlocked: false,
     unlockHint: '実績『敵を累計 3体 撃破する』で解放',
-    statMods: { hpMul: 1.18, atkMul: 1.28, spdMul: 0.96, critAdd: 0.12 },
+    statMods: { hpMul: 1.18, atkMul: 1.28, spdMul: 0.96, critAdd: 0.12, evadeRate: 0.06 },
     passiveName: '狂戦士の血',
-    passiveDesc: '自身の残りHP割合が減っているほど攻撃力が最大 +55% まで上昇する。',
+    passiveDesc: '自身の残りHP割合が減っているほど攻撃力が最大 +55% まで上昇する（回避6%）。',
     description: '自らのHPを削って即座に二回行動＆超火力を叩き出すハイリスク・ハイリターン職。',
     starterSkills: ['wild_swing', 'blood_rage', 'giga_crush', 'delay_strike', 'guard'],
   },
@@ -145,13 +146,13 @@ export const JOBS = {
     id: 'trickster',
     name: 'アルカナトリックスター',
     icon: '🃏',
-    roleLabel: '高会心・運命操作',
+    roleLabel: '高会心・身軽',
     initialUnlocked: false,
     unlockHint: '実績『特殊スキルを累計 6回 使用する』で解放',
-    statMods: { hpMul: 0.94, atkMul: 1.06, spdMul: 1.16, critAdd: 0.22 },
+    statMods: { hpMul: 0.94, atkMul: 1.06, spdMul: 1.16, critAdd: 0.22, evadeRate: 0.19 },
     passiveName: '運命のいたずら',
-    passiveDesc: 'クリティカルダメージ倍率 +35% ＆ 行動終了時に22%の確率で行動ゲージが 45 残る。',
-    description: '高い会心率と、攻撃しながら味方全体をランダム支援する切り札で戦場を翻弄する道化師。',
+    passiveDesc: '回避率19%＆クリティカル威力+35%を持ち、行動終了時に22%の確率でゲージが 45 残る。',
+    description: '高い会心率・回避率と、攻撃しながら味方全体を支援する切り札で戦場を翻弄する道化師。',
     starterSkills: ['trick_card', 'destiny_draw', 'double_act', 'delay_strike', 'guard'],
   },
 };
@@ -264,14 +265,14 @@ export const SKILLS = {
     id: 'smoke_guard',
     name: '煙幕ステップ',
     icon: '💨',
-    category: '防御・超早回し',
+    category: '回避・超早回し',
     targetType: 'self',
     power: 0,
     cooldown: 1,
     gaugeCost: 50,
-    selfBuff: { type: 'guard', name: '煙幕(被ダメ-50%)', value: 0.5, turns: 1 },
-    description: '被ダメージを50%軽減しつつ、行動ゲージを 50 残して高速で次ターンへ回る！（CT:1）',
-    sfx: 'guard',
+    selfBuff: { type: 'guard', name: '煙幕(回避+30%・軽減)', value: 0.5, evadeBonus: 0.30, turns: 1 },
+    description: '次の手番まで回避率+30%＆被ダメ50%軽減し、行動ゲージを 50 残して高速で次ターンへ回る！（CT:1）',
+    sfx: 'evade',
     starter: true,
   },
 
@@ -577,6 +578,14 @@ export const RELICS = {
     initialUnlocked: true,
     description: '各バトル開始時の初期行動ゲージ +35（スタックごとに +35）',
   },
+  relic_phantom_cloak: {
+    id: 'relic_phantom_cloak',
+    name: '蜃気楼のマント',
+    icon: '🌫️',
+    rarity: 'rare',
+    initialUnlocked: true,
+    description: '回避率 +12% ＆ 素早さ(SPD) +8%（スタック可）',
+  },
 
   relic_chrono_gear: {
     id: 'relic_chrono_gear',
@@ -611,7 +620,7 @@ export const RELICS = {
     icon: '👑',
     rarity: 'legendary',
     initialUnlocked: false,
-    unlockHint: '実績『ダンジョンを 1回 踏破する』で解放',
+    unlockHint: '実績『ボスを討伐してダンジョンを 1回 クリアする』で解放',
     description: '全ステータス(HP/ATK/SPD) +20% ＆ 自分の手番ごとに最大HPの 10% 自動回復！',
   },
 };
@@ -668,12 +677,12 @@ export const ENEMIES = {
     baseAtk: 26,
     baseSpd: 21,
     isBoss: true,
-    description: '最深部を統べる古竜。時空崩壊ブレスのチャージが見えたら遅延スキルかガードで対抗せよ！',
+    description: '節目の階層を統べる古竜。時空崩壊ブレスのチャージが見えたら遅延スキルかガードで対抗せよ！',
   },
 };
 
 /**
- * 通常階層（ボス未満のフロア）のエンカウントテーブル
+ * 通常階層エンカウントパターン（1サイクル内 1〜4F ＋ 深層サイクル向け）
  */
 export const FLOOR_ENCOUNTERS = {
   1: [
@@ -695,18 +704,15 @@ export const FLOOR_ENCOUNTERS = {
     ['golem', 'golem'],
     ['wisp', 'goblin', 'goblin'],
   ],
-  5: [
+  deep: [
+    ['golem', 'wisp', 'goblin'],
     ['golem', 'golem', 'wisp'],
-    ['golem', 'wisp', 'wisp'],
-  ],
-  6: [
-    ['golem', 'golem', 'wisp', 'goblin'],
-    ['golem', 'wisp', 'wisp', 'goblin'],
+    ['wisp', 'goblin', 'goblin', 'slime'],
   ],
 };
 
 /**
- * 最深部ボス階層の難易度別エンカウント編成
+ * 節目ボス階層の難易度別エンカウント編成
  */
 export const BOSS_ENCOUNTERS = {
   casual: ['chrono_dragon'],
@@ -752,7 +758,7 @@ export const ACHIEVEMENTS = [
     unlockKind: 'job',
     unlockId: 'trickster',
     unlockName: 'ジョブ『🃏 アルカナトリックスター』',
-    unlockEffectDesc: '高会心＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援するトリッキー職。',
+    unlockEffectDesc: '回避率19%＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援するトリッキー職。',
     rewardGems: 25,
   },
   {
@@ -793,8 +799,8 @@ export const ACHIEVEMENTS = [
   },
   {
     id: 'ach_clear_1',
-    title: '時喰み討伐者',
-    description: '最深部ボスを撃破してダンジョンを 1回 踏破する',
+    title: '古竜討伐者',
+    description: 'ボスを討伐してダンジョンを 1回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 1,
     unlockKind: 'relic',

@@ -1,14 +1,30 @@
 /**
- * Web Audio API による軽量プロシージャル効果音モジュール
- * 外部音声ファイル不要・GitHub Pages単体で軽快に動作
+ * Web Audio API 効果音 ＋ Web Vibration API スマホ触覚フィードバックモジュール
+ * 外部音声ファイル不要・非対応端末（PCや一部ブラウザ）でも安全にスキップされる
  */
 
 const MUTE_STORAGE_KEY = 'yuru_rogue_muted_v1';
+const VIBE_STORAGE_KEY = 'yuru_rogue_vibrate_v1';
+
+const HAPTIC_PATTERNS = {
+  turn: [26, 55, 26], // 自分のターン到来：小さくコンコンと2回振動
+  tap: [14], // UIタップ・スタンプ
+  attack: [35], // 味方が攻撃した時
+  heavy: [55, 30, 50], // 強攻撃・全体攻撃
+  crit: [40, 25, 80], // 会心の一撃
+  hit: [70, 35, 45], // 被ダメージ時
+  hit_heavy: [110, 45, 95], // 強撃・ボスブレス被弾時
+  hit_guard: [28], // 防御軽減時
+  evade: [18, 28, 18], // 回避成功時
+  heal: [22, 36, 22], // 回復・バフ
+  unlock: [35, 35, 35, 35, 85], // 実績解除・ボス討伐
+};
 
 class SoundManager {
   constructor() {
     this.ctx = null;
     this.muted = localStorage.getItem(MUTE_STORAGE_KEY) === 'true';
+    this.vibrateEnabled = localStorage.getItem(VIBE_STORAGE_KEY) !== 'false';
   }
 
   /** ユーザー操作後にAudioContextを初期化する */
@@ -31,6 +47,26 @@ class SoundManager {
       this.play('click');
     }
     return this.muted;
+  }
+
+  toggleVibrate() {
+    this.vibrateEnabled = !this.vibrateEnabled;
+    localStorage.setItem(VIBE_STORAGE_KEY, String(this.vibrateEnabled));
+    if (this.vibrateEnabled) {
+      this.haptic('turn');
+    }
+    return this.vibrateEnabled;
+  }
+
+  /** スマホ向け触覚フィードバック（非対応環境では無害に無視） */
+  haptic(kind) {
+    if (!this.vibrateEnabled) return;
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    const pattern = HAPTIC_PATTERNS[kind];
+    if (!pattern) return;
+    try {
+      navigator.vibrate(pattern);
+    } catch (_) {}
   }
 
   /** 単音オシレーター再生ヘルパー */
@@ -77,6 +113,9 @@ class SoundManager {
       case 'crit':
         this._tone(880, 'square', 0.08, 0.12, 1320);
         this._tone(220, 'sawtooth', 0.20, 0.16, 60, 0.04);
+        break;
+      case 'evade':
+        this._tone(580, 'sine', 0.11, 0.10, 1080);
         break;
       case 'delay':
         this._tone(740, 'sine', 0.18, 0.13, 240);

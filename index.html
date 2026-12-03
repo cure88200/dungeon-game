@@ -43,6 +43,17 @@
       </button>
 
       <button
+        id="btn-vibrate"
+        class="btn btn-secondary btn-sm"
+        type="button"
+        title="スマホ振動（ハプティクス）のON/OFF切替"
+        aria-label="振動フィードバックの切り替え"
+        aria-pressed="true"
+      >
+        📳 振動ON
+      </button>
+
+      <button
         id="btn-mute"
         class="icon-btn"
         type="button"
@@ -406,9 +417,9 @@
         >
           <div class="overlay-box reward-box">
             <div class="reward-header">
-              <span class="reward-kicker">BATTLE CLEAR</span>
+              <span id="reward-kicker" class="reward-kicker">BATTLE CLEAR</span>
               <h2 id="reward-title">戦利品を1つ選んでビルドを強化しよう</h2>
-              <p>全員が選択を完了すると次の階層へ進みます（右のチャットで相談もできます）</p>
+              <p id="reward-sub">全員が選択を完了すると次へ進みます</p>
             </div>
             <div id="reward-cards-grid" class="reward-cards-grid">
               <!-- JSで3択レリック/スキルカード描画 -->
@@ -419,7 +430,48 @@
           </div>
         </div>
 
-        <!-- リザルトオーバーレイ（全滅 または 最深部ボス撃破時） -->
+        <!-- ボス討伐後の進退選択オーバーレイ（クリア帰還 or さらに潜る） -->
+        <div
+          id="overlay-continue"
+          class="battle-overlay hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="continue-title"
+        >
+          <div class="overlay-box continue-box">
+            <div class="reward-header">
+              <span class="reward-kicker">BOSS DEFEATED</span>
+              <h2 id="continue-title">節目ボス討伐完了！どうしますか？</h2>
+              <p id="continue-sub">ここで安全に帰還してクリアするか、さらに強敵が待つ深層へ潜り続けるか選択できます。</p>
+            </div>
+
+            <div id="continue-summary-grid" class="result-stats-grid">
+              <!-- 到達階層 / 討伐ボス数 / 見込み魔石 -->
+            </div>
+
+            <div class="continue-actions-grid">
+              <button id="btn-choose-clear" class="continue-choice-card" type="button">
+                <div class="continue-choice-title">🏆 ここでクリアして帰還する</div>
+                <div id="continue-clear-desc" class="continue-choice-desc">
+                  クリアボーナス込みの魔石を確実に持ち帰り、勝利リザルトへ進みます。
+                </div>
+              </button>
+
+              <button id="btn-choose-continue" class="continue-choice-card is-deep" type="button">
+                <div class="continue-choice-title">🔥 さらに深層へ潜り続ける</div>
+                <div id="continue-deep-desc" class="continue-choice-desc">
+                  敵はさらに強くなりますが、次のボス討伐でより多くの魔石とレアドロップを狙えます（全滅するとクリアボーナスは失われます）。
+                </div>
+              </button>
+            </div>
+
+            <div id="continue-party-status" class="reward-party-status" aria-live="polite">
+              <!-- マルチ時は各メンバーの希望表示 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- リザルトオーバーレイ（全滅 または クリア帰還時） -->
         <div
           id="overlay-result"
           class="battle-overlay hidden"
@@ -435,7 +487,7 @@
               <!-- 到達階層 / 撃破数 / 獲得魔石内訳 -->
             </div>
             <div id="result-unlocks-box" class="result-unlocks-box hidden">
-              <h3>このランで達成した実績＆新規アンロック（達成理由つき）</h3>
+              <h3>このランで達成した実績＆新規アンロック（下のログにもアコーディオン記録されます）</h3>
               <div id="result-unlocks-list" class="result-unlocks-list"></div>
             </div>
             <div class="result-actions">
@@ -449,40 +501,38 @@
 
     </section>
 
-    <!-- 右カラム：常設リアルタイムチャット＆絵文字リアクション＆戦闘ログ -->
+    <!-- 最下部固定配置：常設リアルタイムチャット＆絵文字リアクション＆戦闘ログ（他UIと重ならない独立配置） -->
     <aside class="comm-column card" aria-label="作戦チャットおよび戦闘ログ">
       <div class="comm-header">
         <h2>作戦チャット ＆ 戦闘ログ</h2>
         <span class="live-pill">LIVE</span>
       </div>
 
-      <!-- ログストリーム -->
+      <!-- ログストリーム（戦闘ログ・チャット・アンロックアコーディオン） -->
       <div id="comm-feed" class="comm-feed" role="log" aria-live="polite" aria-relevant="additions">
         <div class="feed-item feed-system">
           準備完了。ジョブ・難易度を選んで出撃できます。
         </div>
       </div>
 
-      <!-- ワンタップリアクション（絵文字のみ） -->
-      <div class="quick-stamps-area">
+      <!-- 下部コントロール行：絵文字リアクション ＋ チャット入力フォーム -->
+      <div class="comm-controls-bar">
         <div id="quick-reactions-bar" class="stamps-grid" role="group" aria-label="絵文字リアクション">
           <!-- JSで絵文字リアクションボタン描画 -->
         </div>
+        <form id="chat-form" class="chat-input-row">
+          <label for="input-chat-text" class="sr-only">チャットメッセージ</label>
+          <input
+            id="input-chat-text"
+            class="text-input"
+            type="text"
+            maxlength="80"
+            placeholder="メッセージを入力してEnter..."
+            autocomplete="off"
+          />
+          <button class="btn btn-primary btn-sm" type="submit">送信</button>
+        </form>
       </div>
-
-      <!-- 自由入力チャットフォーム -->
-      <form id="chat-form" class="chat-input-row">
-        <label for="input-chat-text" class="sr-only">チャットメッセージ</label>
-        <input
-          id="input-chat-text"
-          class="text-input"
-          type="text"
-          maxlength="80"
-          placeholder="メッセージを入力してEnter..."
-          autocomplete="off"
-        />
-        <button class="btn btn-primary btn-sm" type="submit">送信</button>
-      </form>
     </aside>
   </main>
 

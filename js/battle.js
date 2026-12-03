@@ -16,7 +16,7 @@ import {
 import { computePlayerBaseStats } from './storage.js';
 import { extractSingleEmoji } from './emojis.js';
 
-/** ユニットの実効ステータス（ジョブ特性・レリック・バフ込み）を計算する */
+/** ユニットの実効ステータス（ジョブ特性・レリック・バフ・回避率込み）を計算する */
 export function getEffectiveStats(unit) {
   if (unit.side === 'enemy') {
     let atkMul = 1;
@@ -31,6 +31,7 @@ export function getEffectiveStats(unit) {
       spd: Math.max(5, Math.round(unit.baseSpd * spdMul)),
       critRate: 0.05,
       critDmg: 1.4,
+      evadeRate: 0,
       lifesteal: 0,
       bonusDelayOnHit: 0,
       extraSkillDelay: 0,
@@ -48,6 +49,7 @@ export function getEffectiveStats(unit) {
   const swiftCnt = relics.relic_swift_boots || 0;
   const vitalCnt = relics.relic_vital_heart || 0;
   const vampCnt = relics.relic_vamp_fang || 0;
+  const cloakCnt = relics.relic_phantom_cloak || 0;
   const gearCnt = relics.relic_chrono_gear || 0;
   const featherCnt = relics.relic_twin_feather || 0;
   const critCnt = relics.relic_crit_lens || 0;
@@ -57,7 +59,8 @@ export function getEffectiveStats(unit) {
   const resolvedMaxHp = Math.max(1, Math.round(unit.baseMaxHp * hpMul));
 
   let atkMul = 1 + powerCnt * 0.20 + crownCnt * 0.20;
-  let spdMul = 1 + swiftCnt * 0.16 + crownCnt * 0.20;
+  let spdMul = 1 + swiftCnt * 0.16 + cloakCnt * 0.08 + crownCnt * 0.20;
+  let evadeAdd = cloakCnt * 0.12;
 
   let hasAtkUpBuff = false;
   for (const b of unit.buffs || []) {
@@ -66,6 +69,8 @@ export function getEffectiveStats(unit) {
       hasAtkUpBuff = true;
     }
     if (b.type === 'spd_up') spdMul += b.value;
+    if (b.type === 'evade_up') evadeAdd += b.value || 0;
+    if (b.evadeBonus) evadeAdd += b.evadeBonus;
   }
 
   // ジョブ固有パッシブ：ソードマスター『剣気集中』（攻撃バフ中さらに+15%）
@@ -83,6 +88,8 @@ export function getEffectiveStats(unit) {
   const isChrono = unit.jobId === 'chronomancer';
   const isKnight = unit.jobId === 'aegisknight';
   const isTrickster = unit.jobId === 'trickster';
+  const jobDef = JOBS[unit.jobId];
+  const fallbackEvade = jobDef?.statMods?.evadeRate ?? 0.08;
 
   return {
     maxHp: resolvedMaxHp,
@@ -90,6 +97,7 @@ export function getEffectiveStats(unit) {
     spd: Math.max(5, Math.round(unit.baseSpd * spdMul)),
     critRate: Math.min(0.95, (unit.baseCritRate || 0.08) + critCnt * 0.22),
     critDmg: (unit.baseCritDmg || 1.5) + critCnt * 0.40,
+    evadeRate: Math.min(0.75, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
     lifesteal: vampCnt * 0.15,
     bonusDelayOnHit: gearCnt * 12,
     extraSkillDelay: gearCnt * 15 + (isChrono ? 15 : 0),
@@ -109,6 +117,7 @@ export function createRunState(
   difficultyId = 'normal'
 ) {
   const diff = DIFFICULTIES[difficultyId] || DIFFICULTIES.normal;
+  const bossInterval = diff.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 5;
 
   const players = participants.map((p, idx) => {
     const jobId = JOBS[p.jobId] ? p.jobId : 'swordmaster';
@@ -133,6 +142,7 @@ export function createRunState(
       baseSpd: base.spd,
       baseCritRate: base.critRate,
       baseCritDmg: base.critDmg,
+      baseEvadeRate: base.evadeRate,
       gemBonusRatio: base.gemBonusRatio || 0,
       gauge: 0,
       alive: true,
@@ -145,11 +155,15 @@ export function createRunState(
   });
 
   const state = {
-    phase: 'battle', // 'battle' | 'reward' | 'result'
+    phase: 'battle', // 'battle' | 'reward' | 'continue_choice' | 'result'
     difficultyId: diff.id,
     difficultyLabel: diff.label,
     floor: 1,
-    maxFloors: diff.floors,
+    bossInterval,
+    bossesDefeated: 0,
+    loopCount: 0,
+    lastBossReward: false,
+    continueVotes: {},
     turnCount: 0,
     activeUnitId: null,
     players,
@@ -174,27 +188,42 @@ export function createRunState(
   return state;
 }
 
-/** 指定階層のバトルをセットアップする */
+/** 指定階層のバトルをセットアップする（階層が深くなるほど敵が少しずつ強くなる） */
 export function setupFloorBattle(state, floor) {
   state.floor = floor;
   state.phase = 'battle';
+  state.lastBossReward = false;
   state.rewardChoices = {};
   state.rewardSelections = {};
+  state.continueVotes = {};
 
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
+  const interval = state.bossInterval || 5;
+  const loopIndex = Math.floor((floor - 1) / interval);
+  const inCycleFloor = ((floor - 1) % interval) + 1;
+  const isBossFloor = floor % interval === 0;
+
   const partySize = Math.max(1, state.players.length);
+  const floorStep = floor - 1;
+  // 階層と周回が進むにつれて少しずつ敵のHP・ATK・SPDが上昇していくスケーリング
   const hpScale =
-    diff.enemyHpMul * (1 + (floor - 1) * 0.22) * (1 + (partySize - 1) * 0.68);
+    diff.enemyHpMul * (1 + floorStep * 0.24 + loopIndex * 0.30) * (1 + (partySize - 1) * 0.65);
   const atkScale =
-    diff.enemyAtkMul * (1 + (floor - 1) * 0.14) * (1 + (partySize - 1) * 0.12);
-  const spdScale = diff.enemySpdMul;
+    diff.enemyAtkMul * (1 + floorStep * 0.14 + loopIndex * 0.16) * (1 + (partySize - 1) * 0.12);
+  const spdScale = diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05);
 
   let chosenPattern;
-  if (floor >= state.maxFloors) {
+  if (isBossFloor) {
     chosenPattern = [...(BOSS_ENCOUNTERS[diff.id] || BOSS_ENCOUNTERS.normal)];
+    // 2周目以降のボスは護衛が増強される
+    if (loopIndex >= 1 && chosenPattern.length < 3) {
+      chosenPattern.push(loopIndex >= 2 ? 'golem' : 'goblin');
+    }
   } else {
-    const clampedFloor = Math.min(6, Math.max(1, floor));
-    const patterns = FLOOR_ENCOUNTERS[clampedFloor] || FLOOR_ENCOUNTERS[1];
+    const patterns =
+      loopIndex >= 1
+        ? FLOOR_ENCOUNTERS.deep || FLOOR_ENCOUNTERS[4]
+        : FLOOR_ENCOUNTERS[Math.min(4, inCycleFloor)] || FLOOR_ENCOUNTERS[1];
     chosenPattern = [...patterns[Math.floor(Math.random() * patterns.length)]];
     if (partySize >= 3) {
       chosenPattern.push(floor >= 3 ? 'wisp' : 'goblin');
@@ -212,6 +241,7 @@ export function setupFloorBattle(state, floor) {
     nameUsed[enemyKey] = (nameUsed[enemyKey] || 0) + 1;
     const suffix =
       nameCounts[enemyKey] > 1 ? ` ${String.fromCharCode(64 + nameUsed[enemyKey])}` : '';
+    const bossDepthLabel = def.isBoss && loopIndex >= 1 ? ` [深度Lv.${loopIndex + 1}]` : '';
 
     const scaledHp = Math.max(1, Math.round(def.baseHp * hpScale));
     const scaledAtk = Math.max(1, Math.round(def.baseAtk * atkScale));
@@ -219,7 +249,7 @@ export function setupFloorBattle(state, floor) {
     return {
       id: `E-${floor}-${idx}-${enemyKey}`,
       enemyKey,
-      name: `${def.name}${suffix}`,
+      name: `${def.name}${bossDepthLabel}${suffix}`,
       icon: def.icon,
       isBoss: !!def.isBoss,
       side: 'enemy',
@@ -240,9 +270,9 @@ export function setupFloorBattle(state, floor) {
     p.maxHp = eff.maxHp;
     if (!p.alive) {
       p.alive = true;
-      p.hp = Math.max(1, Math.round(p.maxHp * 0.4));
+      p.hp = Math.max(1, Math.round(p.maxHp * 0.45));
     } else if (floor > 1) {
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.2));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.22));
     } else {
       p.hp = p.maxHp;
     }
@@ -254,10 +284,10 @@ export function setupFloorBattle(state, floor) {
     p.cooldowns = {};
   });
 
-  const floorTitle =
-    floor === state.maxFloors
-      ? `🔥 [${diff.label}] 最深部 Floor ${floor}/${state.maxFloors} — ボス出現！！`
-      : `⚔️ [${diff.label}] Floor ${floor}/${state.maxFloors} — 戦闘開始！`;
+  const nextBossFloor = (loopIndex + 1) * interval;
+  const floorTitle = isBossFloor
+    ? `🔥 [${diff.label}] Floor ${floor} — 節目ボス出現！！（撃破でレアドロップ）`
+    : `⚔️ [${diff.label}] Floor ${floor} — 戦闘開始！（次のボス: ${nextBossFloor}F）`;
   appendBattleLog(state, floorTitle, 'system');
 
   advanceToNextTurn(state);
@@ -880,37 +910,54 @@ export function executeEnemyTurn(state) {
       actionName = '時空崩壊ブレス';
       for (const target of alivePlayers) {
         const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.65);
-        target.gauge = Math.max(0, target.gauge - 20);
+        const delayApplied = dmg.evaded ? 0 : 20;
+        if (!dmg.evaded) {
+          target.gauge = Math.max(0, target.gauge - delayApplied);
+        }
         impacts.push({
           targetId: target.id,
           targetName: target.name,
           damage: dmg.damage,
           guarded: dmg.guarded,
-          delay: 20,
+          evaded: dmg.evaded,
+          delay: delayApplied,
           defeated: !target.alive,
         });
       }
+      const evaders = impacts.filter((i) => i.evaded).map((i) => i.targetName);
       appendBattleLog(
         state,
-        `🐉 ${actor.name}の超必殺『${actionName}』！！ 味方全体に衝撃波とゲージ遅延！`,
+        `🐉 ${actor.name}の超必殺『${actionName}』！！ 味方全体に衝撃波！${
+          evaders.length > 0 ? `（${evaders.join(', ')} は回避！）` : ''
+        }`,
         'danger'
       );
     } else {
       actionName = 'メガトン粉砕撃';
       const target = pickWeightedPlayerTarget(alivePlayers);
       const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.85);
+      if (dmg.evaded) sfx = 'evade';
       impacts.push({
         targetId: target.id,
         targetName: target.name,
         damage: dmg.damage,
         guarded: dmg.guarded,
+        evaded: dmg.evaded,
         defeated: !target.alive,
       });
-      appendBattleLog(
-        state,
-        `🗿 ${actor.name}の『${actionName}』！ ${target.name}に ${dmg.damage} ダメージ！${dmg.guarded ? '（軽減！）' : ''}`,
-        'danger'
-      );
+      if (dmg.evaded) {
+        appendBattleLog(
+          state,
+          `💨 ${target.name} は ${actor.name}の『${actionName}』を華麗に回避した！`,
+          'buff'
+        );
+      } else {
+        appendBattleLog(
+          state,
+          `🗿 ${actor.name}の『${actionName}』！ ${target.name}に ${dmg.damage} ダメージ！${dmg.guarded ? '（軽減！）' : ''}`,
+          'danger'
+        );
+      }
     }
   } else if (actor.isBoss && actor.aiTurnCount % 3 === 2) {
     actor.isCharging = true;
@@ -971,17 +1018,26 @@ export function executeEnemyTurn(state) {
         targetName: target.name,
         damage: dmg.damage,
         guarded: dmg.guarded,
+        evaded: dmg.evaded,
         defeated: !target.alive,
       });
     }
-    appendBattleLog(state, `🐉 ${actor.name}の『${actionName}』！ 味方全体をなぎ払った！`, 'enemy');
+    const evaders = impacts.filter((i) => i.evaded).map((i) => i.targetName);
+    appendBattleLog(
+      state,
+      `🐉 ${actor.name}の『${actionName}』！ 味方全体をなぎ払った！${
+        evaders.length > 0 ? `（${evaders.join(', ')} は回避！）` : ''
+      }`,
+      'enemy'
+    );
   } else {
     const target = pickWeightedPlayerTarget(alivePlayers);
     const isSlimeSlow = actor.enemyKey === 'slime' && Math.random() < 0.4;
     actionName = isSlimeSlow ? 'ねばねば弾' : actor.enemyKey === 'goblin' ? '俊足斬り' : 'クロノクロー';
     const dmg = applyDamageToPlayer(target, effEnemy.atk * (isSlimeSlow ? 0.85 : 1.0));
+    if (dmg.evaded) sfx = 'evade';
     let delayVal = 0;
-    if (isSlimeSlow && target.alive) {
+    if (!dmg.evaded && isSlimeSlow && target.alive) {
       delayVal = 20;
       target.gauge = Math.max(0, target.gauge - delayVal);
     }
@@ -990,14 +1046,23 @@ export function executeEnemyTurn(state) {
       targetName: target.name,
       damage: dmg.damage,
       guarded: dmg.guarded,
+      evaded: dmg.evaded,
       delay: delayVal,
       defeated: !target.alive,
     });
-    appendBattleLog(
-      state,
-      `${actor.icon} ${actor.name}の『${actionName}』！ ${target.name}に ${dmg.damage} ダメージ！${dmg.guarded ? '（軽減！）' : ''}${delayVal ? ' (ゲージ-20)' : ''}`,
-      'enemy'
-    );
+    if (dmg.evaded) {
+      appendBattleLog(
+        state,
+        `💨 ${target.name} は ${actor.name}の『${actionName}』を華麗に回避した！`,
+        'buff'
+      );
+    } else {
+      appendBattleLog(
+        state,
+        `${actor.icon} ${actor.name}の『${actionName}』！ ${target.name}に ${dmg.damage} ダメージ！${dmg.guarded ? '（軽減！）' : ''}${delayVal ? ' (ゲージ-20)' : ''}`,
+        'enemy'
+      );
+    }
   }
 
   for (const imp of impacts) {
@@ -1045,8 +1110,12 @@ function pickWeightedPlayerTarget(alivePlayers) {
 }
 
 function applyDamageToPlayer(player, rawAtk) {
-  const variance = 0.92 + Math.random() * 0.16;
   const effP = getEffectiveStats(player);
+  if (Math.random() < (effP.evadeRate || 0)) {
+    return { damage: 0, guarded: false, evaded: true };
+  }
+
+  const variance = 0.92 + Math.random() * 0.16;
   const hasGuard = (player.buffs || []).some((b) => b.type === 'guard');
   const guardMul = hasGuard ? 0.5 : 1.0;
   const passiveMul = 1 - (effP.passiveDmgReduction || 0);
@@ -1057,7 +1126,11 @@ function applyDamageToPlayer(player, rawAtk) {
     player.gauge = 0;
     player.freeTurnActive = false;
   }
-  return { damage, guarded: hasGuard || effP.passiveDmgReduction > 0 };
+  return {
+    damage,
+    guarded: hasGuard || effP.passiveDmgReduction > 0,
+    evaded: false,
+  };
 }
 
 function checkBattleOutcomeOrAdvance(state) {
@@ -1070,20 +1143,31 @@ function checkBattleOutcomeOrAdvance(state) {
   }
 
   if (aliveEnemies.length === 0) {
-    if (state.floor >= state.maxFloors) {
-      finalizeRun(state, true);
-      return;
-    }
+    const interval = state.bossInterval || 5;
+    const isBossFloor = state.floor % interval === 0;
 
     state.phase = 'reward';
     state.activeUnitId = null;
     state.timeline = [];
-    generateFloorRewards(state);
-    appendBattleLog(
-      state,
-      `🎉 Floor ${state.floor} クリア！ 戦利品（レリック／スキル）を1つ選んでください！`,
-      'kill'
-    );
+
+    if (isBossFloor) {
+      state.bossesDefeated = (state.bossesDefeated || 0) + 1;
+      state.lastBossReward = true;
+      generateFloorRewards(state, true);
+      appendBattleLog(
+        state,
+        `👑 Floor ${state.floor} ボス討伐！！ レアドロップ報酬を1つ選んでください！`,
+        'kill'
+      );
+    } else {
+      state.lastBossReward = false;
+      generateFloorRewards(state, false);
+      appendBattleLog(
+        state,
+        `🎉 Floor ${state.floor} クリア！ 戦利品（レリック／スキル）を1つ選んでください！`,
+        'kill'
+      );
+    }
     return;
   }
 
@@ -1092,8 +1176,9 @@ function checkBattleOutcomeOrAdvance(state) {
 
 /**
  * 戦闘勝利時の報酬3択を各プレイヤーごとに生成する
+ * isBossDrop === true の場合はレア度(rare / legendary)や上位アイテムを優先提示する
  */
-function generateFloorRewards(state) {
+function generateFloorRewards(state, isBossDrop = false) {
   const unionSet = new Set(state.unionUnlockedIds);
   state.rewardChoices = {};
   state.rewardSelections = {};
@@ -1113,6 +1198,7 @@ function generateFloorRewards(state) {
           currentStacks: p.relics?.[relic.id] || 0,
           owners: state.unlockOwnersMap?.[relic.id] || [],
           isSpecialUnlock: !relic.initialUnlocked,
+          isBossDrop,
         });
       }
     }
@@ -1131,12 +1217,24 @@ function generateFloorRewards(state) {
           currentStacks: 0,
           owners: state.unlockOwnersMap?.[skill.id] || [],
           isSpecialUnlock: !skill.initialUnlocked,
+          isBossDrop,
         });
       }
     }
 
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    state.rewardChoices[p.clientId] = shuffled.slice(0, 3);
+    if (isBossDrop) {
+      // ボス報酬時は Rare / Legendary / Uncommon を優先的に抽選
+      const rarePool = pool
+        .filter((x) => x.rarity === 'legendary' || x.rarity === 'rare' || x.kind === 'skill')
+        .sort(() => Math.random() - 0.5);
+      const otherPool = pool
+        .filter((x) => x.rarity !== 'legendary' && x.rarity !== 'rare' && x.kind !== 'skill')
+        .sort(() => Math.random() - 0.5);
+      state.rewardChoices[p.clientId] = [...rarePool, ...otherPool].slice(0, 3);
+    } else {
+      const shuffled = [...pool].sort(() => Math.random() - 0.5);
+      state.rewardChoices[p.clientId] = shuffled.slice(0, 3);
+    }
   }
 }
 
@@ -1173,10 +1271,69 @@ export function selectPlayerReward(state, clientId, optionIndex) {
 
   const allSelected = state.players.every((p) => Boolean(state.rewardSelections[p.clientId]));
   if (allSelected) {
-    setupFloorBattle(state, state.floor + 1);
+    if (state.lastBossReward) {
+      // ボスレアドロップ取得後、「クリアして帰還する」か「さらに深層へ潜る」かを選択するフェーズへ
+      state.phase = 'continue_choice';
+      state.continueVotes = {};
+      appendBattleLog(
+        state,
+        `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
+        'system'
+      );
+    } else {
+      setupFloorBattle(state, state.floor + 1);
+    }
   }
 
   return { ok: true, allSelected };
+}
+
+/**
+ * ボス討伐後の「帰還クリア (clear)」または「さらに潜る (continue)」選択処理
+ */
+export function chooseContinueOrClear(state, clientId, decision, isHostAuthority = false) {
+  if (state.phase !== 'continue_choice') return { ok: false };
+  if (decision !== 'clear' && decision !== 'continue') return { ok: false };
+
+  state.continueVotes = state.continueVotes || {};
+  state.continueVotes[clientId] = decision;
+
+  const allSame =
+    state.players.length > 0 &&
+    state.players.every((p) => state.continueVotes[p.clientId] === decision);
+
+  if (isHostAuthority || allSame) {
+    if (decision === 'clear') {
+      finalizeRun(state, true);
+    } else {
+      state.loopCount = (state.loopCount || 0) + 1;
+      appendBattleLog(
+        state,
+        `🔥 パーティはさらなる深層（Floor ${state.floor + 1}〜）への挑戦を決意した！`,
+        'system'
+      );
+      setupFloorBattle(state, state.floor + 1);
+    }
+    return { ok: true, resolved: decision };
+  }
+
+  return { ok: true, resolved: null };
+}
+
+/** 現在の進行度に基づく獲得魔石（基礎値）を計算するヘルパー */
+export function previewCurrentBaseGems(state, asVictoryClear = true) {
+  const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
+  const bosses = state.bossesDefeated || 0;
+  const floorGems = asVictoryClear
+    ? state.floor * 11
+    : Math.max(1, state.floor - 1) * 8 + 6;
+  const bossGems = bosses * (asVictoryClear ? 25 : 18);
+  const killGems = (state.runStats?.kills || 0) * 3;
+  const clearBonus = asVictoryClear ? 35 : 0;
+  return Math.max(
+    1,
+    Math.round((floorGems + bossGems + killGems + clearBonus) * (diff.gemMul || 1.0))
+  );
 }
 
 function finalizeRun(state, victory) {
@@ -1186,13 +1343,12 @@ function finalizeRun(state, victory) {
   state.runStats.victory = victory;
 
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
-  const floorGems = victory ? state.maxFloors * 12 : Math.max(1, state.floor - 1) * 10 + 6;
+  const bosses = state.bossesDefeated || 0;
+  const floorGems = victory ? state.floor * 11 : Math.max(1, state.floor - 1) * 8 + 6;
+  const bossGems = bosses * (victory ? 25 : 18);
   const killGems = state.runStats.kills * 3;
   const clearBonus = victory ? 35 : 0;
-  const baseTotalGems = Math.max(
-    1,
-    Math.round((floorGems + killGems + clearBonus) * (diff.gemMul || 1.0))
-  );
+  const baseTotalGems = previewCurrentBaseGems(state, victory);
 
   state.resultSummary = {
     victory,
@@ -1200,10 +1356,12 @@ function finalizeRun(state, victory) {
     difficultyLabel: diff.label,
     gemMul: diff.gemMul || 1.0,
     reachedFloor: state.floor,
+    bossesDefeated: bosses,
     totalKills: state.runStats.kills,
     totalTurns: state.runStats.turns,
     baseGems: baseTotalGems,
     floorGems,
+    bossGems,
     killGems,
     clearBonus,
   };
@@ -1211,13 +1369,13 @@ function finalizeRun(state, victory) {
   if (victory) {
     appendBattleLog(
       state,
-      `🏆 最深部ボス討伐成功！！ ダンジョン完全踏破おめでとうございます！！`,
+      `🏆 Floor ${state.floor} まで踏破（ボス討伐 ${bosses}体）！ 見事ダンジョンクリア！！`,
       'kill'
     );
   } else {
     appendBattleLog(
       state,
-      `💀 パーティは力尽きた… しかし持ち帰った魔石でさらに強くなれる！`,
+      `💀 Floor ${state.floor} でパーティは力尽きた… 持ち帰った魔石でさらに強くなれる！`,
       'danger'
     );
   }

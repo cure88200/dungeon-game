@@ -293,6 +293,7 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
     spd: Math.max(5, Math.round(rawSpd)),
     critRate: Math.min(0.85, base.critRate + luckLv * 0.03 + (mods.critAdd || 0)),
     critDmg: base.critDmg + (jobId === 'trickster' ? 0.35 : 0),
+    evadeRate: Math.min(0.65, mods.evadeRate ?? base.evadeRate ?? 0.08),
     gemBonusRatio: luckLv * 0.1,
   };
 }
