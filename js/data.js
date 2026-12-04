@@ -12,7 +12,7 @@ export const GAME_CONFIG = {
     critDmg: 1.5,
     evadeRate: 0.10,
   },
-  AVATARS: ['🗡️', '🥷', '🛡️', '⏳', '🌿', '🔮', '🪓', '🃏'],
+  AVATARS: ['🗡️', '🥷', '🛡️', '⏳', '🌿', '🔮', '🏹', '🪓', '🃏'],
 };
 
 /**
@@ -140,6 +140,18 @@ export const JOBS = {
     passiveDesc: '各バトル開始時に相棒『🦊カーバンクル』を自動召喚（同時最大2体）。召喚獣もタイムラインで自律共闘する！',
     description: '重いHP＆硬直代償で強力な炎霊イフリートや疾風フェンリルを呼び出し共闘させる召喚士。',
     starterSkills: ['spirit_shot', 'summon_ifrit', 'summon_fenrir', 'summon_order', 'guard'],
+  },
+  archer: {
+    id: 'archer',
+    name: 'アーチャー',
+    icon: '🏹',
+    roleLabel: '高速連射・高回避・狙撃',
+    initialUnlocked: true,
+    statMods: { hpMul: 0.78, atkMul: 1.0, spdMul: 1.18, critAdd: 0.14, evadeRate: 0.24 },
+    passiveName: '鷹の目',
+    passiveDesc: 'HPは低いが高い回避率(24%)を持ち、全スキルを無詠唱で連射可能。攻撃するたび『鷹の目(会心率+12%/最大3重複)』が蓄積！',
+    description: '低体力ながら高い回避率と無詠唱連射を持ち、よく狙うことで会心率を高めて戦う弓使い。',
+    starterSkills: ['quick_arrow', 'twin_arrow', 'rain_of_arrows', 'aimed_shot', 'guard'],
   },
   berserker: {
     id: 'berserker',
@@ -565,6 +577,62 @@ export const SKILLS = {
     starter: true,
   },
 
+  // === アーチャー専用系（すべて無詠唱・連射可能） ===
+  quick_arrow: {
+    id: 'quick_arrow',
+    name: 'クイックアロー',
+    icon: '🏹',
+    category: '無詠唱・高速射撃',
+    targetType: 'enemy_single',
+    power: 0.92,
+    cooldown: 0,
+    gaugeCost: 78,
+    description: '無詠唱の速射で ATK×0.92 ダメージ！ゲージを 22 残して素早く次弾を放てる。',
+    sfx: 'attack',
+    starter: true,
+  },
+  twin_arrow: {
+    id: 'twin_arrow',
+    name: 'ダブルショット',
+    icon: '🎯',
+    category: '無詠唱・高速連射',
+    targetType: 'enemy_single',
+    power: 1.28,
+    cooldown: 1,
+    gaugeCost: 88,
+    description: '鋭い二連射で敵単体に ATK×1.28 ダメージ！（CT:1 / ゲージ消費88で連射向け）',
+    sfx: 'attack',
+    starter: true,
+  },
+  rain_of_arrows: {
+    id: 'rain_of_arrows',
+    name: 'アローレイン',
+    icon: '🌧️',
+    category: '無詠唱・範囲連射',
+    targetType: 'enemy_all',
+    power: 0.98,
+    cooldown: 2,
+    gaugeCost: 95,
+    description: '詠唱なしで矢の雨を降らせ、敵全体に ATK×0.98 ダメージ！（CT:2）',
+    sfx: 'heavy',
+    starter: true,
+  },
+  aimed_shot: {
+    id: 'aimed_shot',
+    name: 'エイムショット',
+    icon: '🦅',
+    category: '狙撃・会心大幅UP',
+    targetType: 'enemy_single',
+    power: 1.32,
+    bonusCritRate: 0.40,
+    selfBuff: { type: 'crit_up', name: '精密照準(会心+35%/威力+20%)', value: 0.35, critDmgBonus: 0.20, turns: 2 },
+    cooldown: 2,
+    gaugeCost: 98,
+    description: 'よく狙い撃ち ATK×1.32(会心率+40%)！さらに2Tの間、自身の会心率+35%＆会心威力+20%！（CT:2）',
+    sfx: 'crit',
+    starter: true,
+  },
+
   // === ラン中の戦闘報酬でどのジョブでも追加習得できる汎用奥義スキル ===
   heal_pulse: {
     id: 'heal_pulse',
@@ -581,6 +649,7 @@ export const SKILLS = {
     sfx: 'heal',
     starter: false,
     rewardPool: true,
+    rarity: 'uncommon',
     initialUnlocked: true,
   },
   ally_haste: {
@@ -597,6 +666,43 @@ export const SKILLS = {
     sfx: 'buff',
     starter: false,
     rewardPool: true,
+    rarity: 'uncommon',
+    initialUnlocked: true,
+  },
+  battle_cry: {
+    id: 'battle_cry',
+    name: '戦乙女の号令',
+    icon: '📣',
+    category: '全体攻撃UP・加速・回復',
+    targetType: 'ally_all',
+    healRatio: 0.15,
+    hasteAmount: 30,
+    targetBuff: { type: 'atk_up', name: '戦意高揚(ATK+35%)', value: 0.35, turns: 2 },
+    cooldown: 3,
+    gaugeCost: 95,
+    description: '味方全体のATK+35%(2T)＆行動ゲージ+30加速＆HP15%回復を行う万能号令！（CT:3）',
+    sfx: 'buff',
+    starter: false,
+    rewardPool: true,
+    rarity: 'rare',
+    initialUnlocked: true,
+  },
+  piercing_gale: {
+    id: 'piercing_gale',
+    name: '真空烈風矢',
+    icon: '🌪️',
+    category: '無詠唱・全体会心遅延',
+    targetType: 'enemy_all',
+    power: 1.35,
+    bonusCritRate: 0.25,
+    delayAmount: 20,
+    cooldown: 2,
+    gaugeCost: 95,
+    description: '無詠唱の真空波で敵全体に ATK×1.35(会心+25%)＆行動ゲージ -20 遅延！（CT:2）',
+    sfx: 'delay',
+    starter: false,
+    rewardPool: true,
+    rarity: 'rare',
     initialUnlocked: true,
   },
   meteor_burst: {
@@ -615,14 +721,16 @@ export const SKILLS = {
     sfx: 'heavy',
     starter: false,
     rewardPool: true,
+    rarity: 'legendary',
     initialUnlocked: false,
   },
 };
 
 /**
- * ラン中アイテム（レリック）定義
+ * ラン中アイテム（レリック）定義（4等級: common / uncommon / rare / legendary）
  */
 export const RELICS = {
+  // --- Common (5種) ---
   relic_power_ring: {
     id: 'relic_power_ring',
     name: '剛力のルビー',
@@ -647,6 +755,24 @@ export const RELICS = {
     initialUnlocked: true,
     description: '最大HP +25% ＆ 取得時にHP 30%回復（スタックごとに +25%）',
   },
+  relic_lucky_dice: {
+    id: 'relic_lucky_dice',
+    name: '幸運のサイコロ',
+    icon: '🎲',
+    rarity: 'common',
+    initialUnlocked: true,
+    description: 'クリティカル率 +8% ＆ 会心ダメージ +15%（スタック可）',
+  },
+  relic_iron_plate: {
+    id: 'relic_iron_plate',
+    name: '鋼鉄の護符',
+    icon: '🪨',
+    rarity: 'common',
+    initialUnlocked: true,
+    description: '受けるダメージを常時 7% 軽減する（スタック加算）',
+  },
+
+  // --- Uncommon (6種) ---
   relic_vamp_fang: {
     id: 'relic_vamp_fang',
     name: '紅月の牙',
@@ -663,6 +789,40 @@ export const RELICS = {
     initialUnlocked: true,
     description: '各バトル開始時の初期行動ゲージ +35（スタックごとに +35）',
   },
+  relic_skill_lens: {
+    id: 'relic_skill_lens',
+    name: '魔導のレンズ',
+    icon: '🔭',
+    rarity: 'uncommon',
+    initialUnlocked: true,
+    description: '全攻撃・スキルの与ダメージ +12% ＆ 戦闘開始ゲージ +10',
+  },
+  relic_assassin_glove: {
+    id: 'relic_assassin_glove',
+    name: '暗殺者の手袋',
+    icon: '🧤',
+    rarity: 'uncommon',
+    initialUnlocked: true,
+    description: 'クリティカル率 +10% ＆ 素早さ(SPD) +10%（スタック可）',
+  },
+  relic_guardian_emblem: {
+    id: 'relic_guardian_emblem',
+    name: '守護騎士の紋章',
+    icon: '🛡️',
+    rarity: 'uncommon',
+    initialUnlocked: true,
+    description: '最大HP +16% ＆ 被ダメージ -8% 軽減（スタック可）',
+  },
+  relic_berserk_idol: {
+    id: 'relic_berserk_idol',
+    name: '闘志のトーテム',
+    icon: '💢',
+    rarity: 'uncommon',
+    initialUnlocked: true,
+    description: '攻撃力(ATK) +15% ＆ 会心ダメージ +22%（スタック可）',
+  },
+
+  // --- Rare (7種) ---
   relic_phantom_cloak: {
     id: 'relic_phantom_cloak',
     name: '蜃気楼のマント',
@@ -671,7 +831,30 @@ export const RELICS = {
     initialUnlocked: true,
     description: '回避率 +12% ＆ 素早さ(SPD) +8%（スタック可）',
   },
-
+  relic_mirror_feather: {
+    id: 'relic_mirror_feather',
+    name: '陽炎の羽飾り',
+    icon: '🌬️',
+    rarity: 'rare',
+    initialUnlocked: true,
+    description: '回避率 +10% ＆ クリティカル率 +12%（スタック可）',
+  },
+  relic_regen_orb: {
+    id: 'relic_regen_orb',
+    name: '再生の宝珠',
+    icon: '💚',
+    rarity: 'rare',
+    initialUnlocked: true,
+    description: '自分の手番が回ってくるたび最大HPの 6% を自動回復（スタック加算）',
+  },
+  relic_echo_stone: {
+    id: 'relic_echo_stone',
+    name: '残響の魔石',
+    icon: '⚡',
+    rarity: 'rare',
+    initialUnlocked: true,
+    description: '全与ダメージ +18% ＆ バトル開始時ゲージ +20（スタック可）',
+  },
   relic_chrono_gear: {
     id: 'relic_chrono_gear',
     name: '時空の歯車',
@@ -698,6 +881,32 @@ export const RELICS = {
     initialUnlocked: false,
     unlockHint: '実績『Floor 3 に到達する』で解放',
     description: 'クリティカル率 +22%、クリティカル威力 +40%（スタック可）',
+  },
+
+  // --- Legendary (4種) ---
+  relic_crimson_heart: {
+    id: 'relic_crimson_heart',
+    name: '深紅の竜心臓',
+    icon: '🩸',
+    rarity: 'legendary',
+    initialUnlocked: true,
+    description: '最大HP +30% ＆ 攻撃力 +25% ＆ 与ダメージの 10% 分HP吸血回復！',
+  },
+  relic_tempest_core: {
+    id: 'relic_tempest_core',
+    name: '嵐神の核',
+    icon: '🌪️',
+    rarity: 'legendary',
+    initialUnlocked: true,
+    description: '素早さ +25% ＆ 回避率 +15% ＆ 攻撃命中時に敵ゲージ -10 遅延！',
+  },
+  relic_infinity_prism: {
+    id: 'relic_infinity_prism',
+    name: '無限のプリズム',
+    icon: '🌟',
+    rarity: 'legendary',
+    initialUnlocked: true,
+    description: '全ステータス(HP/ATK/SPD) +12% ＆ 会心率 +15% ＆ 行動後18%でゲージ50維持！',
   },
   relic_abyss_crown: {
     id: 'relic_abyss_crown',

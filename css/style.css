@@ -28,6 +28,20 @@
   --stripe-bg: #3b434d;
 
   --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.85);
+
+  /* 4等級レアリティカラー（GitHub Dark High Contrast 準拠の高コントラスト識別） */
+  --rarity-common-border: #8b949e;
+  --rarity-common-bg: #212830;
+  --rarity-common-fg: #f0f3f6;
+  --rarity-uncommon-border: #3fb950;
+  --rarity-uncommon-bg: #0f2f18;
+  --rarity-uncommon-fg: #aff5b4;
+  --rarity-rare-border: #71b7ff;
+  --rarity-rare-bg: #0c2d6b;
+  --rarity-rare-fg: #cbe6ff;
+  --rarity-legendary-border: #f0b72f;
+  --rarity-legendary-bg: #422500;
+  --rarity-legendary-fg: #fae17d;
 }
 
 [data-theme='light-hc'] {
@@ -52,6 +66,20 @@
   --stripe-bg: #9aa4b0;
 
   --shadow-overlay: 0 8px 24px rgba(1, 4, 9, 0.35);
+
+  /* 4等級レアリティカラー（GitHub Light High Contrast 準拠の高コントラスト識別） */
+  --rarity-common-border: #57606a;
+  --rarity-common-bg: #eaeef2;
+  --rarity-common-fg: #24292f;
+  --rarity-uncommon-border: #055d20;
+  --rarity-uncommon-bg: #dafbe1;
+  --rarity-uncommon-fg: #055d20;
+  --rarity-rare-border: #0349b4;
+  --rarity-rare-bg: #ddf4ff;
+  --rarity-rare-fg: #0349b4;
+  --rarity-legendary-border: #744500;
+  --rarity-legendary-bg: #fff8c5;
+  --rarity-legendary-fg: #744500;
 }
 
 :root {
@@ -241,6 +269,63 @@ code {
 .stage-column {
   position: relative;
   min-width: 0;
+}
+
+/* ロビー表示時は stage-column / #screen-lobby をフラット化し、全カードを app-layout 内で任意に並び替え可能にする */
+body:not(.in-battle) .stage-column,
+body:not(.in-battle) #screen-lobby.active {
+  display: contents;
+}
+
+body.in-battle .stage-column {
+  order: 1;
+}
+
+body.in-battle .lobby-only-card,
+body.in-battle .lobby-only-handle {
+  display: none !important;
+}
+
+/* カード並び替えハンドル ＆ ドラッグ中フィードバック */
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 0.22rem 0.42rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-muted);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  letter-spacing: -0.08em;
+}
+
+.drag-handle:hover,
+.drag-handle:focus-visible {
+  color: var(--fg-emphasis);
+  border-color: var(--border-emphasis);
+  background: var(--bg-overlay);
+}
+
+.drag-handle:active,
+.sortable-card.is-dragging .drag-handle {
+  cursor: grabbing;
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border-color: var(--fg-emphasis);
+}
+
+.sortable-card.is-dragging {
+  outline: 2px solid var(--border-emphasis);
+  outline-offset: 2px;
+  opacity: 0.9;
+  background: var(--bg-overlay);
 }
 
 .screen {
@@ -1260,10 +1345,30 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .codex-item {
   background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
+  border: 1.5px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.68rem 0.78rem;
   font-size: 0.8rem;
+}
+
+.codex-item.rarity-common:not(.locked) {
+  border-color: var(--rarity-common-border);
+}
+
+.codex-item.rarity-uncommon:not(.locked) {
+  border-color: var(--rarity-uncommon-border);
+  border-left-width: 4px;
+}
+
+.codex-item.rarity-rare:not(.locked) {
+  border-color: var(--rarity-rare-border);
+  border-left-width: 4px;
+}
+
+.codex-item.rarity-legendary:not(.locked) {
+  border-color: var(--rarity-legendary-border);
+  border-width: 2px;
+  border-left-width: 5px;
 }
 
 .codex-item.locked {
@@ -1315,6 +1420,13 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   justify-content: space-between;
   gap: 0.6rem;
   margin-bottom: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.battle-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
   flex-wrap: wrap;
 }
 
@@ -1605,6 +1717,9 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .unit-card.selected-ally-target {
   border: 2px dashed var(--border-emphasis);
+  outline: 2px solid var(--border-default);
+  outline-offset: 2px;
+  background: var(--bg-overlay);
 }
 
 /* 現在行動中の手番ユニット：GitHub HC流のパキッとした二重枠リング */
@@ -1793,7 +1908,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   pointer-events: none;
   white-space: nowrap;
   z-index: 25;
-  animation: floatUpFade 1.05s ease-out forwards;
+  animation: floatUpFade 1.85s ease-out forwards;
 }
 
 .floating-pop.pop-crit {
@@ -2005,7 +2120,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .reward-card {
   background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
+  border: 2px solid var(--rarity-common-border, var(--border-default));
   border-radius: var(--radius-md);
   padding: 1rem;
   display: flex;
@@ -2016,17 +2131,66 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   text-align: left;
   color: var(--fg-default);
   font-family: var(--font-sans);
+  transition: transform 0.12s ease, background-color 0.12s ease;
 }
 
 .reward-card:hover:not(:disabled) {
-  border: 2px solid var(--border-emphasis);
   background: var(--bg-hover);
+  outline: 2px solid var(--border-emphasis);
+  outline-offset: 1px;
 }
 
-.reward-card.rarity-rare,
+/* 4等級レアリティ枠カラー */
+.reward-card.rarity-common {
+  border-color: var(--rarity-common-border);
+}
+
+.reward-card.rarity-uncommon {
+  border-color: var(--rarity-uncommon-border);
+  box-shadow: inset 4px 0 0 var(--rarity-uncommon-border);
+}
+
+.reward-card.rarity-rare {
+  border-color: var(--rarity-rare-border);
+  box-shadow: inset 5px 0 0 var(--rarity-rare-border);
+}
+
 .reward-card.rarity-legendary {
-  border-width: 2px;
-  border-color: var(--border-emphasis);
+  border-width: 3px;
+  border-color: var(--rarity-legendary-border);
+  box-shadow: inset 6px 0 0 var(--rarity-legendary-border);
+}
+
+/* レアリティピルバッジ（ドロップ画面 ＆ 図鑑共通） */
+.rarity-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--rarity-common-border);
+  background: var(--rarity-common-bg);
+  color: var(--rarity-common-fg);
+}
+
+.rarity-badge.rarity-uncommon {
+  border-color: var(--rarity-uncommon-border);
+  background: var(--rarity-uncommon-bg);
+  color: var(--rarity-uncommon-fg);
+}
+
+.rarity-badge.rarity-rare {
+  border-color: var(--rarity-rare-border);
+  background: var(--rarity-rare-bg);
+  color: var(--rarity-rare-fg);
+}
+
+.rarity-badge.rarity-legendary {
+  border-color: var(--rarity-legendary-border);
+  background: var(--rarity-legendary-bg);
+  color: var(--rarity-legendary-fg);
 }
 
 .reward-card.chosen {
@@ -2217,14 +2381,23 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   opacity: 0.9;
 }
 
-/* ---------- 最下部：常設チャット＆ログ（他UIと重ならない独立エリア） ---------- */
+/* ---------- 常設チャット＆ログ（アコーディオン＆カード並び替え対応） ---------- */
 .comm-column {
   position: relative;
-  height: 290px;
+  height: auto;
+  padding: 0;
+  z-index: 1;
+}
+
+body.in-battle #acc-comm {
+  order: 2 !important;
+}
+
+.comm-acc-body {
+  height: 255px;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  z-index: 1;
 }
 
 .comm-header {
@@ -2605,13 +2778,17 @@ details[open] > .accordion-summary .accordion-chevron {
     opacity: 0;
     transform: translate(-50%, 4px);
   }
-  15% {
+  12% {
     opacity: 1;
     transform: translate(-50%, -6px);
   }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -18px);
+  }
   100% {
     opacity: 0;
-    transform: translate(-50%, -28px);
+    transform: translate(-50%, -30px);
   }
 }
 
@@ -2646,8 +2823,8 @@ details[open] > .accordion-summary .accordion-chevron {
 
 /* ---------- レスポンシブ対応 ---------- */
 @media (max-width: 720px) {
-  .comm-column {
-    height: 320px;
+  .comm-acc-body {
+    height: 280px;
   }
 
   .stamps-grid {

@@ -43,12 +43,13 @@ import {
   executeSummonTurn,
   selectPlayerReward,
   chooseContinueOrClear,
+  retreatRun,
   previewCurrentBaseGems,
 } from './battle.js';
 import { NetworkManager, normalizeRoomCode } from './network.js';
 import { sound } from './audio.js';
 
-// ==================== アプリケーション状態 ====================
+// ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
 let saveData = loadSaveData();
 
@@ -62,18 +63,61 @@ let sessionAvatar = isGuestTestTab ? '🥷' : saveData.avatar;
 let sessionJobId = isGuestTestTab ? 'chronomancer' : saveData.selectedJobId || 'swordmaster';
 
 const FIXED_TIMELINE_SLOTS = 9;
+const CARD_ORDER_STORAGE_KEY = 'yuru_rogue_card_order_v1';
+const DEFAULT_CARD_ORDER = [
+  'profile',
+  'job',
+  'room',
+  'sortie',
+  'upgrades',
+  'comm',
+  'achievements',
+  'savedata',
+];
+const RARITY_LABELS = {
+  common: 'COMMON',
+  uncommon: 'UNCOMMON',
+  rare: 'RARE',
+  legendary: 'LEGENDARY',
+};
+
+function loadCardOrder() {
+  try {
+    const raw = localStorage.getItem(CARD_ORDER_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_CARD_ORDER];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_CARD_ORDER];
+    const valid = parsed.filter((id) => DEFAULT_CARD_ORDER.includes(id));
+    for (const defId of DEFAULT_CARD_ORDER) {
+      if (!valid.includes(defId)) valid.push(defId);
+    }
+    return valid;
+  } catch (_) {
+    return [...DEFAULT_CARD_ORDER];
+  }
+}
+
+function saveCardOrder(order) {
+  try {
+    localStorage.setItem(CARD_ORDER_STORAGE_KEY, JSON.stringify(order));
+  } catch (_) {
+    // ストレージ制限時は無視
+  }
+}
 
 const appState = {
   screen: 'lobby', // 'lobby' | 'battle'
   inWaitingRoom: false,
   selectedDifficulty: saveData.preferredDifficulty || 'normal',
   upgradeTargetJobId: sessionJobId,
+  cardOrder: loadCardOrder(),
   roomParticipants: [], // [{ clientId, name, avatar, jobId, unlockedIds, upgrades, isHost, disconnected }]
   unionUnlockedIds: [...saveData.unlockedIds],
   unlockOwnersMap: {},
   gameState: null,
   selectedEnemyId: null,
   selectedAllyId: clientId,
+  selectedAllyPref: { id: clientId, isSummon: false, ownerId: clientId, summonKey: null },
   hoveredSkillId: null,
   enemyTurnTimer: null,
   lastProcessedActionSeq: 0,
@@ -127,6 +171,7 @@ const $ = (id) => document.getElementById(id);
 // ==================== 初期化処理 ====================
 window.addEventListener('DOMContentLoaded', () => {
   applyTheme(currentTheme);
+  applyCardOrder();
   bindUIEvents();
   renderQuickReactions();
   refreshAllLobbyUI();
@@ -261,6 +306,10 @@ function bindUIEvents() {
     copyTextToClipboard(inviteUrl, '招待URLをクリップボードにコピーしました！');
   });
 
+  $('btn-battle-retreat')?.addEventListener('click', () => {
+    triggerRetreatFromBattle();
+  });
+
   $('btn-battle-copy-url').addEventListener('click', () => {
     const inviteUrl = buildInviteUrl(net.roomCode);
     copyTextToClipboard(inviteUrl, '途中参加用の招待URLをコピーしました！');
@@ -281,35 +330,14 @@ function bindUIEvents() {
     launchDungeonFromHost();
   });
 
-  // 拠点タブ切替（WAI-ARIA & 左右矢印キー対応）
-  const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
-  const activateTab = (btn) => {
-    const targetTab = btn.dataset.tab;
-    tabBtns.forEach((b) => {
-      const isSelected = b === btn;
-      b.classList.toggle('active', isSelected);
-      b.setAttribute('aria-selected', String(isSelected));
-    });
-    document.querySelectorAll('.tab-pane').forEach((pane) => {
-      pane.classList.toggle('active', pane.id === `tab-${targetTab}`);
-    });
-    refreshAllLobbyUI();
-  };
-
-  tabBtns.forEach((btn, idx) => {
-    btn.addEventListener('click', () => {
-      sound.play('click');
-      activateTab(btn);
-    });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        const dir = e.key === 'ArrowRight' ? 1 : -1;
-        const nextBtn = tabBtns[(idx + dir + tabBtns.length) % tabBtns.length];
-        nextBtn.focus();
-        activateTab(nextBtn);
-      }
-    });
+  // ロビーカードのドラッグ＆キーボード任意並び替え ＆ 並び順リセット
+  initCardSorting();
+  $('btn-reset-card-order')?.addEventListener('click', () => {
+    sound.play('click');
+    appState.cardOrder = [...DEFAULT_CARD_ORDER];
+    saveCardOrder(appState.cardOrder);
+    applyCardOrder();
+    showToast('配置リセット', 'カードの並び順を初期状態に戻しました。');
   });
 
   // セーブデータ入出力（通常は圧縮コード専用）＆ 管理者隠しJSONモード
@@ -1088,6 +1116,12 @@ function resetPerRunTracking() {
   appState.runNewUnlocks = [];
   appState.selectedEnemyId = null;
   appState.selectedAllyId = clientId;
+  appState.selectedAllyPref = {
+    id: clientId,
+    isSummon: false,
+    ownerId: clientId,
+    summonKey: null,
+  };
   appState.hoveredSkillId = null;
   appState.renderedLogIds.clear();
 }
@@ -1195,6 +1229,47 @@ function scheduleEnemyTurnIfNeeded() {
 }
 
 /**
+ * 支援スキル等で選択した味方対象を、行動後・ターン経過・フロア移動後も可能な限り保持する
+ */
+function resolvePersistentAllySelection(state) {
+  const players = state.players || [];
+  const alivePlayers = players.filter((p) => p.alive && p.hp > 0);
+  const pref = appState.selectedAllyPref;
+
+  if (pref) {
+    const exactAlive = alivePlayers.find((p) => p.id === pref.id);
+    if (exactAlive) {
+      appState.selectedAllyId = exactAlive.id;
+      return;
+    }
+    if (pref.isSummon && pref.ownerId && pref.summonKey) {
+      const rebuiltSummon = alivePlayers.find(
+        (p) => p.isSummon && p.ownerId === pref.ownerId && p.summonKey === pref.summonKey
+      );
+      if (rebuiltSummon) {
+        appState.selectedAllyId = rebuiltSummon.id;
+        appState.selectedAllyPref = { ...pref, id: rebuiltSummon.id };
+        return;
+      }
+    }
+    // 報酬選択等の非戦闘時は人間キャラの蘇生前でも選択IDをそのまま保持
+    if (state.phase !== 'battle' && !pref.isSummon && players.some((p) => p.id === pref.id)) {
+      appState.selectedAllyId = pref.id;
+      return;
+    }
+  }
+
+  if (alivePlayers.some((p) => p.id === appState.selectedAllyId)) {
+    return;
+  }
+
+  appState.selectedAllyId =
+    alivePlayers.find((p) => !p.isSummon && p.clientId === clientId)?.id ||
+    alivePlayers[0]?.id ||
+    null;
+}
+
+/**
  * ホスト・ゲスト共通：最新の gameState を受け取ってログ・エフェクト・実績・画面描画を更新
  */
 function processIncomingGameState(state) {
@@ -1216,14 +1291,9 @@ function processIncomingGameState(state) {
   if (!aliveEnemies.some((e) => e.id === appState.selectedEnemyId)) {
     appState.selectedEnemyId = aliveEnemies[0]?.id || null;
   }
-  const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
-  if (!alivePlayers.some((p) => p.id === appState.selectedAllyId)) {
-    appState.selectedAllyId =
-      alivePlayers.find((p) => !p.isSummon && p.clientId === clientId)?.id ||
-      alivePlayers[0]?.id ||
-      null;
-  }
+  resolvePersistentAllySelection(state);
 
+  renderScreenVisibility();
   renderBattleUI();
 
   // 自分のターンに切り替わった瞬間、スマホを小さく「コンコン」と振動させる
@@ -1265,13 +1335,15 @@ function processIncomingGameState(state) {
     const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
     const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
 
-    sound.play(state.resultSummary.victory ? 'victory' : 'defeat');
-    sound.haptic(state.resultSummary.victory ? 'unlock' : 'hit_heavy');
+    const isVictory = Boolean(state.resultSummary.victory);
+    const isRetreat = Boolean(state.resultSummary.retreated);
+    sound.play(isVictory || isRetreat ? 'victory' : 'defeat');
+    sound.haptic(isVictory ? 'unlock' : isRetreat ? 'tap' : 'hit_heavy');
 
     handleStatProgress(
       {
         runs: 1,
-        clears: state.resultSummary.victory ? 1 : 0,
+        clears: isVictory ? 1 : 0,
         floor: state.resultSummary.reachedFloor,
         gems: earnedGems,
       },
@@ -1438,6 +1510,25 @@ function triggerContinueDecision(decision) {
   }
 }
 
+function triggerRetreatFromBattle() {
+  const state = appState.gameState;
+  if (!state || state.phase === 'result' || state.phase === 'continue_choice') return;
+  if (net.role !== 'host' && net.role !== 'solo') return;
+
+  const ok = window.confirm(
+    'ダンジョン探索を切り上げて自主帰還しますか？\n（現在の獲得魔石の 75% を持ち帰って終了します）'
+  );
+  if (!ok) return;
+
+  sound.play('click');
+  sound.haptic('tap');
+  clearEnemyTurnTimer();
+  const res = retreatRun(state);
+  if (res.ok) {
+    onHostGameStateUpdated();
+  }
+}
+
 function getControllableActivePlayer(state) {
   if (!state || state.phase !== 'battle' || !state.activeUnitId) return null;
   const activePlayer = state.players.find(
@@ -1499,6 +1590,14 @@ function sendChatOrReaction(text) {
   }
 }
 
+function updateCommSummaryText(rawText) {
+  const sub = $('acc-comm-summary-sub');
+  if (!sub) return;
+  const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  sub.textContent = clean.length > 26 ? `${clean.slice(0, 26)}…` : clean;
+}
+
 function deliverChatLocally(chatObj) {
   sound.play('chat');
   const feed = $('comm-feed');
@@ -1515,6 +1614,7 @@ function deliverChatLocally(chatObj) {
   div.append(authorSpan, msgSpan);
   feed.appendChild(div);
   trimAndScrollFeed(feed);
+  updateCommSummaryText(`${chatObj.name}: ${chatObj.text}`);
 
   showUnitSpeechBubble(chatObj.clientId, chatObj.text);
   showChatPopup(chatObj);
@@ -1555,6 +1655,7 @@ function appendFeedItem(text, style = 'normal') {
   div.textContent = text;
   feed.appendChild(div);
   trimAndScrollFeed(feed);
+  updateCommSummaryText(text);
 }
 
 /**
@@ -1674,13 +1775,166 @@ function updateExitRoomButtonAppearance(btn) {
   btn.classList.toggle('btn-secondary', !isHost);
 }
 
+function applyCardOrder() {
+  appState.cardOrder.forEach((id, idx) => {
+    const el = document.querySelector(`.sortable-card[data-card-id="${escapeSelector(id)}"]`);
+    if (el) {
+      el.style.order = String(idx + 1);
+    }
+  });
+}
+
+function swapCardOrderById(idA, idB) {
+  const idxA = appState.cardOrder.indexOf(idA);
+  const idxB = appState.cardOrder.indexOf(idB);
+  if (idxA < 0 || idxB < 0 || idxA === idxB) return false;
+  const next = [...appState.cardOrder];
+  [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
+  appState.cardOrder = next;
+  applyCardOrder();
+  return true;
+}
+
+function getVisibleSortableCards() {
+  return appState.cardOrder
+    .map((id) => document.querySelector(`.sortable-card[data-card-id="${escapeSelector(id)}"]`))
+    .filter((el) => el && !el.classList.contains('hidden') && el.getBoundingClientRect().height > 0);
+}
+
+function initCardSorting() {
+  const handles = Array.from(document.querySelectorAll('.sortable-card .drag-handle'));
+  let draggingCard = null;
+  let activePointerId = null;
+  let movedDuringDrag = false;
+  let lastSwapAt = 0;
+
+  handles.forEach((handle) => {
+    const card = handle.closest('.sortable-card');
+    if (!card) return;
+    const cardId = card.dataset.cardId;
+
+    // details > summary の開閉誤爆を防ぐ
+    handle.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    handle.addEventListener('keydown', (e) => {
+      if (document.body.classList.contains('in-battle')) return;
+      if (
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowDown' &&
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight'
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const visible = getVisibleSortableCards();
+      const curIdx = visible.indexOf(card);
+      if (curIdx < 0) return;
+      const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
+      const targetEl = visible[curIdx + step];
+      if (!targetEl) return;
+      if (swapCardOrderById(cardId, targetEl.dataset.cardId)) {
+        saveCardOrder(appState.cardOrder);
+        sound.play('click');
+        sound.haptic('tap');
+        handle.focus();
+      }
+    });
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (document.body.classList.contains('in-battle')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      draggingCard = card;
+      activePointerId = e.pointerId;
+      movedDuringDrag = false;
+      lastSwapAt = 0;
+      handle.setPointerCapture?.(e.pointerId);
+      card.classList.add('is-dragging');
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!draggingCard || draggingCard !== card || e.pointerId !== activePointerId) return;
+      const now = Date.now();
+      if (now - lastSwapAt < 55) return;
+
+      const visible = getVisibleSortableCards();
+      const curIdx = visible.indexOf(card);
+      if (curIdx < 0) return;
+
+      if (curIdx > 0) {
+        const prev = visible[curIdx - 1];
+        const prevRect = prev.getBoundingClientRect();
+        if (e.clientY < prevRect.top + prevRect.height * 0.55) {
+          if (swapCardOrderById(cardId, prev.dataset.cardId)) {
+            movedDuringDrag = true;
+            lastSwapAt = now;
+            return;
+          }
+        }
+      }
+      if (curIdx < visible.length - 1) {
+        const next = visible[curIdx + 1];
+        const nextRect = next.getBoundingClientRect();
+        if (e.clientY > nextRect.bottom - nextRect.height * 0.55) {
+          if (swapCardOrderById(cardId, next.dataset.cardId)) {
+            movedDuringDrag = true;
+            lastSwapAt = now;
+          }
+        }
+      }
+    });
+
+    const finishDrag = (e) => {
+      if (!draggingCard || draggingCard !== card) return;
+      if (
+        activePointerId !== null &&
+        e.pointerId !== undefined &&
+        e.pointerId !== activePointerId
+      ) {
+        return;
+      }
+      handle.releasePointerCapture?.(e.pointerId);
+      card.classList.remove('is-dragging');
+      if (movedDuringDrag) {
+        saveCardOrder(appState.cardOrder);
+        sound.play('click');
+        sound.haptic('tap');
+      }
+      draggingCard = null;
+      activePointerId = null;
+      movedDuringDrag = false;
+    };
+
+    handle.addEventListener('pointerup', finishDrag);
+    handle.addEventListener('pointercancel', finishDrag);
+  });
+}
+
 function renderScreenVisibility() {
-  $('screen-lobby').classList.toggle('active', appState.screen === 'lobby');
-  $('screen-battle').classList.toggle('active', appState.screen === 'battle');
+  const isBattle = appState.screen === 'battle';
+  document.body.classList.toggle('in-battle', isBattle);
+  $('screen-lobby').classList.toggle('active', !isBattle);
+  $('screen-battle').classList.toggle('active', isBattle);
+
+  const canRetreat =
+    isBattle &&
+    (net.role === 'solo' || net.role === 'host') &&
+    Boolean(appState.gameState) &&
+    appState.gameState.phase !== 'result' &&
+    appState.gameState.phase !== 'continue_choice';
+  const battleRetreatBtn = $('btn-battle-retreat');
+  if (battleRetreatBtn) {
+    battleRetreatBtn.classList.toggle('hidden', !canRetreat);
+  }
+
   const isRoomInBattle =
-    appState.screen === 'battle' &&
-    (net.role === 'host' || net.role === 'guest') &&
-    Boolean(net.roomCode);
+    isBattle && (net.role === 'host' || net.role === 'guest') && Boolean(net.roomCode);
   const battleCopyBtn = $('btn-battle-copy-url');
   if (battleCopyBtn) {
     battleCopyBtn.classList.toggle('hidden', !isRoomInBattle);
@@ -1771,11 +2025,17 @@ function refreshAllLobbyUI() {
       (baseStats.evadeRate || 0) * 100
     )}% / HP ${baseStats.maxHp} / ATK ${baseStats.atk} / SPD ${baseStats.spd}`;
   }
-  const hubMain = $('acc-hub-summary-main');
-  if (hubMain) {
-    const jobUpLv = getJobTotalUpgradeLevel(saveData, currentJob.id);
-    hubMain.textContent = `魔石 ◆${saveData.gems.toLocaleString()} ・ ${currentJob.name}育成 +${jobUpLv}`;
+  const upgradesMain = $('acc-upgrades-summary-main');
+  if (upgradesMain) {
+    const targetJob = JOBS[appState.upgradeTargetJobId] || currentJob;
+    const targetUpLv = getJobTotalUpgradeLevel(saveData, targetJob.id);
+    upgradesMain.textContent = `魔石 ◆${saveData.gems.toLocaleString()} ・ ${targetJob.name}育成 +${targetUpLv}`;
   }
+  const achMain = $('acc-ach-summary-main');
+  if (achMain) {
+    achMain.textContent = `達成 ${saveData.completedAchievements.length} / ${ACHIEVEMENTS.length}`;
+  }
+  applyCardOrder();
 
   renderJobSelector();
   renderDifficultySelector();
@@ -2174,11 +2434,14 @@ function renderAchievementsAndCodexTab() {
 
   for (const relic of Object.values(RELICS)) {
     const open = relic.initialUnlocked || unlockedSet.has(relic.id);
+    const rarity = relic.rarity || 'common';
+    const rarityLabel = RARITY_LABELS[rarity] || 'COMMON';
     const reasonLabel = findUnlockReasonText(relic.id, relic.initialUnlocked, relic.unlockHint);
     const item = document.createElement('div');
-    item.className = `codex-item ${open ? '' : 'locked'}`;
+    item.className = `codex-item rarity-${rarity} ${open ? '' : 'locked'}`;
     item.innerHTML = `
       <div class="codex-title">
+        <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
         ${open ? `${relic.icon} [レリック] ${escapeHtml(relic.name)}` : `🔒 未解放レリック`}
       </div>
       <div class="codex-desc">
@@ -2192,15 +2455,18 @@ function renderAchievementsAndCodexTab() {
   for (const sk of Object.values(SKILLS)) {
     if (!sk.rewardPool) continue;
     const open = sk.initialUnlocked || unlockedSet.has(sk.id);
+    const rarity = sk.rarity || (sk.initialUnlocked ? 'uncommon' : 'rare');
+    const rarityLabel = RARITY_LABELS[rarity] || 'COMMON';
     const reasonLabel = findUnlockReasonText(
       sk.id,
       sk.initialUnlocked,
       '実績『累計与ダメージ 800 を達成する』'
     );
     const item = document.createElement('div');
-    item.className = `codex-item ${open ? '' : 'locked'}`;
+    item.className = `codex-item rarity-${rarity} ${open ? '' : 'locked'}`;
     item.innerHTML = `
       <div class="codex-title">
+        <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
         ${open ? `${sk.icon} [報酬スキル] ${escapeHtml(sk.name)}` : `🔒 未解放スキル`}
       </div>
       <div class="codex-desc">
@@ -2231,14 +2497,6 @@ function renderBattleUI() {
     : `FLOOR ${state.floor} (ボス ${nextBossFloor}F)`;
   floorBadge.classList.toggle('is-boss-floor', isBossFloor);
   $('battle-turn-badge').textContent = `Turn ${state.turnCount}`;
-
-  // レリック＋報酬スキルのみのプール種別数をカウント表示
-  const unionSet = new Set(state.unionUnlockedIds || []);
-  const activePoolCount =
-    Object.values(RELICS).filter((r) => r.initialUnlocked || unionSet.has(r.id)).length +
-    Object.values(SKILLS).filter((s) => s.rewardPool && (s.initialUnlocked || unionSet.has(s.id)))
-      .length;
-  $('battle-pool-pill').textContent = `共有プール: ${activePoolCount}種`;
 
   // 2. 先読み行動順タイムライン描画（固定9枠）
   renderTimelineTrack(state);
@@ -2411,6 +2669,7 @@ function renderBattleUI() {
                 : ''
             }
             ${isActive ? '<span class="role-tag">TURN</span>' : ''}
+            ${isAllyTarget ? '<span class="target-reticle">支援対象</span>' : ''}
           </div>
           <div class="unit-spd-meta">${escapeHtml(jobLabel)} / ATK ${Number(eff.atk) || 0} / SPD ${
       Number(eff.spd) || 0
@@ -2468,6 +2727,12 @@ function renderBattleUI() {
         sound.play('click');
         sound.haptic('tap');
         appState.selectedAllyId = p.id;
+        appState.selectedAllyPref = {
+          id: p.id,
+          isSummon: Boolean(p.isSummon),
+          ownerId: p.ownerId || p.clientId || null,
+          summonKey: p.summonKey || null,
+        };
         renderBattleUI();
       };
       card.addEventListener('click', selectThisAlly);
@@ -2510,7 +2775,6 @@ function renderBattleUI() {
  */
 function renderTimelineTrack(state) {
   const track = $('ctb-timeline-track');
-  const indicator = $('timeline-preview-indicator');
   track.innerHTML = '';
 
   const controllable = getControllableActivePlayer(state);
@@ -2534,12 +2798,7 @@ function renderTimelineTrack(state) {
         },
         FIXED_TIMELINE_SLOTS
       );
-      indicator.classList.add('is-previewing');
-      indicator.textContent = `▶ 予測プレビュー: ${sk.name}`;
     }
-  } else {
-    indicator.classList.remove('is-previewing');
-    indicator.textContent = '表示中: 現在の行動順';
   }
 
   const frag = document.createDocumentFragment();
@@ -2722,21 +2981,20 @@ function renderRewardOverlay(state) {
 
   const myOptions = state.rewardChoices?.[clientId] || [];
   const myPicked = state.rewardSelections?.[clientId] || null;
-  const myLocalUnlocked = new Set(saveData.unlockedIds);
 
   const cardsGrid = $('reward-cards-grid');
   cardsGrid.innerHTML = '';
 
   myOptions.forEach((opt, idx) => {
     const isChosen = myPicked && myPicked.id === opt.id;
-    const sharedByFriend =
-      opt.isSpecialUnlock && !myLocalUnlocked.has(opt.id) && opt.owners?.length > 0;
+    const rarity = opt.rarity || 'common';
+    const rarityLabel = RARITY_LABELS[rarity] || 'COMMON';
 
     const card = document.createElement('button');
     card.type = 'button';
     card.className = [
       'reward-card',
-      `rarity-${opt.rarity || 'common'}`,
+      `rarity-${rarity}`,
       isChosen ? 'chosen' : '',
     ]
       .filter(Boolean)
@@ -2748,15 +3006,10 @@ function renderRewardOverlay(state) {
       <div>
         <div class="reward-card-head">
           <span class="reward-icon-big" aria-hidden="true">${escapeHtml(opt.icon)}</span>
-          ${
-            sharedByFriend
-              ? `<span class="reward-shared-tag">${escapeHtml(opt.owners[0])}さんの解放枠</span>`
-              : opt.isSpecialUnlock
-              ? `<span class="reward-shared-tag">アンロック枠</span>`
-              : opt.isBossDrop
-              ? `<span class="reward-shared-tag">👑 RARE DROP</span>`
-              : ''
-          }
+          <div class="acc-right-group">
+            <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
+            ${opt.isBossDrop ? '<span class="reward-shared-tag">👑 BOSS DROP</span>' : ''}
+          </div>
         </div>
         <h3 class="reward-card-title">${escapeHtml(opt.name)}</h3>
         <p class="reward-card-desc">${escapeHtml(opt.description)}</p>
@@ -2797,10 +3050,10 @@ function renderContinueOverlay(state) {
   const nextBossFloor = state.floor + interval;
   const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
   const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
-  const estClearGems = Math.round(previewCurrentBaseGems(state, true) * bonusMul);
+  const estClearGems = Math.round(previewCurrentBaseGems(state, 'boss_clear') * bonusMul);
 
   $('continue-title').textContent = `Floor ${state.floor} ボス討伐完了！どうしますか？`;
-  $('continue-deep-desc').textContent = `Floor ${state.floor + 1}〜（次のボスは ${nextBossFloor}F）へ進みます。敵は階層ごとにさらに強くなりますが、より多くの魔石とビルド強化を狙えます（全滅するとクリアボーナスは付きません）。`;
+  $('continue-deep-desc').textContent = `Floor ${state.floor + 1}〜（次のボスは ${nextBossFloor}F）へ進みます。敵は階層ごとにさらに強くなりますが、より多くの魔石とビルド強化を狙えます（途中自主帰還なら75%、全滅しても50%を持ち帰れます）。`;
 
   $('continue-summary-grid').innerHTML = `
     <div class="result-stat-box">
@@ -2812,7 +3065,7 @@ function renderContinueOverlay(state) {
       <strong>${Number(state.bossesDefeated) || 0} 体</strong>
     </div>
     <div class="result-stat-box">
-      <span>今クリア帰還すると</span>
+      <span>クリア帰還 (100%)</span>
       <strong>+◆${estClearGems}</strong>
     </div>
   `;
@@ -2839,11 +3092,16 @@ function renderResultOverlay(state, earnedGems) {
   const sum = state.resultSummary;
   if (!sum) return;
 
+  const ratePct = sum.returnRatePct || (sum.victory ? 100 : sum.retreated ? 75 : 50);
+
   $('result-header').innerHTML = sum.victory
     ? `<h2>DUNGEON CLEARED</h2>
-       <p>ボスを討伐し、無事拠点へ帰還しました！</p>`
+       <p>ボスを討伐し、獲得魔石 ${ratePct}% を持ち帰って拠点へ帰還しました！</p>`
+    : sum.retreated
+    ? `<h2>STRATEGIC RETREAT</h2>
+       <p>安全なうちに自主帰還し、獲得魔石の ${ratePct}% を持ち帰りました！</p>`
     : `<h2>PARTY DEFEATED</h2>
-       <p>深層で力尽きましたが、持ち帰った魔石で恒久育成して再挑戦できます。</p>`;
+       <p>深層で力尽きましたが、獲得魔石の ${ratePct}% を持ち帰りました。恒久育成して再挑戦できます。</p>`;
 
   $('result-stats-grid').innerHTML = `
     <div class="result-stat-box">
@@ -2859,7 +3117,7 @@ function renderResultOverlay(state, earnedGems) {
       <strong>${Number(sum.totalKills) || 0} 体</strong>
     </div>
     <div class="result-stat-box">
-      <span>獲得した魔石 (×${(sum.gemMul || 1).toFixed(1)})</span>
+      <span>獲得魔石 (${ratePct}%・×${(sum.gemMul || 1).toFixed(1)})</span>
       <strong>+◆${earnedGems}</strong>
     </div>
   `;
@@ -2990,7 +3248,7 @@ function spawnFloatingText(containerEl, text, className) {
   containerEl.appendChild(pop);
   setTimeout(() => {
     pop.remove();
-  }, 1100);
+  }, 1900);
 }
 
 // ==================== ユーティリティ ====================

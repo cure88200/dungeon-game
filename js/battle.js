@@ -41,6 +41,7 @@ export function getEffectiveStats(unit) {
       tricksterChance: 0,
       turnRegenRatio: 0,
       passiveDmgReduction: 0,
+      damageBonusMul: 1,
     };
   }
 
@@ -49,19 +50,57 @@ export function getEffectiveStats(unit) {
   const powerCnt = relics.relic_power_ring || 0;
   const swiftCnt = relics.relic_swift_boots || 0;
   const vitalCnt = relics.relic_vital_heart || 0;
+  const luckyDiceCnt = relics.relic_lucky_dice || 0;
+  const ironCnt = relics.relic_iron_plate || 0;
   const vampCnt = relics.relic_vamp_fang || 0;
+  const lensCnt = relics.relic_skill_lens || 0;
+  const gloveCnt = relics.relic_assassin_glove || 0;
+  const guardianCnt = relics.relic_guardian_emblem || 0;
+  const idolCnt = relics.relic_berserk_idol || 0;
   const cloakCnt = relics.relic_phantom_cloak || 0;
+  const mirrorCnt = relics.relic_mirror_feather || 0;
+  const regenCnt = relics.relic_regen_orb || 0;
+  const echoCnt = relics.relic_echo_stone || 0;
   const gearCnt = relics.relic_chrono_gear || 0;
   const featherCnt = relics.relic_twin_feather || 0;
   const critCnt = relics.relic_crit_lens || 0;
+  const crimsonCnt = relics.relic_crimson_heart || 0;
+  const tempestCnt = relics.relic_tempest_core || 0;
+  const prismCnt = relics.relic_infinity_prism || 0;
   const crownCnt = relics.relic_abyss_crown || 0;
 
-  const hpMul = 1 + vitalCnt * 0.25 + crownCnt * 0.20;
+  const hpMul =
+    1 +
+    vitalCnt * 0.25 +
+    guardianCnt * 0.16 +
+    crimsonCnt * 0.30 +
+    prismCnt * 0.12 +
+    crownCnt * 0.20;
   const resolvedMaxHp = Math.max(1, Math.round(unit.baseMaxHp * hpMul));
 
-  let atkMul = 1 + powerCnt * 0.20 + crownCnt * 0.20;
-  let spdMul = 1 + swiftCnt * 0.16 + cloakCnt * 0.08 + crownCnt * 0.20;
-  let evadeAdd = cloakCnt * 0.12;
+  let atkMul =
+    1 +
+    powerCnt * 0.20 +
+    idolCnt * 0.15 +
+    crimsonCnt * 0.25 +
+    prismCnt * 0.12 +
+    crownCnt * 0.20;
+  let spdMul =
+    1 +
+    swiftCnt * 0.16 +
+    cloakCnt * 0.08 +
+    gloveCnt * 0.10 +
+    tempestCnt * 0.25 +
+    prismCnt * 0.12 +
+    crownCnt * 0.20;
+  let evadeAdd = cloakCnt * 0.12 + mirrorCnt * 0.10 + tempestCnt * 0.15;
+  let critAdd =
+    critCnt * 0.22 +
+    luckyDiceCnt * 0.08 +
+    gloveCnt * 0.10 +
+    mirrorCnt * 0.12 +
+    prismCnt * 0.15;
+  let critDmgAdd = critCnt * 0.40 + luckyDiceCnt * 0.15 + idolCnt * 0.22;
 
   let hasAtkUpBuff = false;
   for (const b of unit.buffs || []) {
@@ -76,6 +115,8 @@ export function getEffectiveStats(unit) {
     }
     if (b.type === 'evade_up') evadeAdd += b.value || 0;
     if (b.evadeBonus) evadeAdd += b.evadeBonus;
+    if (b.type === 'crit_up' || b.critBonus) critAdd += b.critBonus ?? b.value ?? 0;
+    if (b.critDmgBonus) critDmgAdd += b.critDmgBonus;
   }
 
   // ジョブ固有パッシブ：剣士『剣気集中』（攻撃バフ中さらに+15%）
@@ -99,22 +140,24 @@ export function getEffectiveStats(unit) {
   const fallbackEvade = unit.isSummon
     ? (SUMMONS[unit.summonKey]?.evadeRate ?? 0.1)
     : (JOBS[unit.jobId]?.statMods?.evadeRate ?? 0.08);
+  const baseFeatherChance = featherCnt > 0 ? 0.30 + (featherCnt - 1) * 0.15 : 0;
 
   return {
     maxHp: resolvedMaxHp,
     atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
     spd: Math.max(5, Math.round(unit.baseSpd * spdMul)),
-    critRate: Math.min(0.95, (unit.baseCritRate || 0.08) + critCnt * 0.22),
-    critDmg: (unit.baseCritDmg || 1.5) + critCnt * 0.40,
+    critRate: Math.min(0.95, (unit.baseCritRate || 0.08) + critAdd),
+    critDmg: (unit.baseCritDmg || 1.5) + critDmgAdd,
     evadeRate: Math.min(0.75, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
-    lifesteal: vampCnt * 0.15,
-    bonusDelayOnHit: gearCnt * 12,
+    lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10,
+    bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10,
     extraSkillDelay: gearCnt * 15 + (isChrono ? 15 : 0),
     extraSkillHaste: isChrono ? 15 : 0,
-    featherChance: featherCnt > 0 ? Math.min(0.85, 0.30 + (featherCnt - 1) * 0.15) : 0,
+    featherChance: Math.min(0.85, baseFeatherChance + prismCnt * 0.18),
     tricksterChance: isTrickster ? 0.22 : 0,
-    turnRegenRatio: crownCnt * 0.10,
-    passiveDmgReduction: isKnight ? 0.15 : 0,
+    turnRegenRatio: crownCnt * 0.10 + regenCnt * 0.06,
+    passiveDmgReduction: Math.min(0.65, (isKnight ? 0.15 : 0) + ironCnt * 0.07 + guardianCnt * 0.08),
+    damageBonusMul: 1 + lensCnt * 0.12 + echoCnt * 0.18,
   };
 }
 
@@ -148,6 +191,7 @@ function createHumanPlayerObject(p, idx = 0) {
     alive: true,
     freeTurnActive: false,
     pendingCast: null,
+    aimStacks: 0,
     skills: [...jobDef.starterSkills],
     cooldowns: {},
     buffs: [],
@@ -473,9 +517,12 @@ export function setupFloorBattle(state, floor) {
     }
 
     const openingCnt = p.relics?.relic_opening_dash || 0;
-    p.gauge = Math.min(100, 15 + idx * 6 + openingCnt * 35);
+    const lensCnt = p.relics?.relic_skill_lens || 0;
+    const echoCnt = p.relics?.relic_echo_stone || 0;
+    p.gauge = Math.min(100, 15 + idx * 6 + openingCnt * 35 + lensCnt * 10 + echoCnt * 20);
     p.freeTurnActive = false;
     p.pendingCast = null;
+    p.aimStacks = 0;
     p.buffs = [];
     p.cooldowns = {};
   });
@@ -598,11 +645,11 @@ function onUnitTurnStart(state, unit) {
 
   if (unit.side === 'player') {
     const eff = getEffectiveStats(unit);
-    // 星喰みの覇王冠のリジェネ
+    // 星喰みの覇王冠／再生の宝珠のリジェネ
     if (eff.turnRegenRatio > 0 && unit.hp < eff.maxHp) {
       const heal = Math.max(1, Math.round(eff.maxHp * eff.turnRegenRatio));
       unit.hp = Math.min(eff.maxHp, unit.hp + heal);
-      appendBattleLog(state, `👑 ${unit.name}は覇王冠の力でHPが ${heal} 回復した！`, 'heal');
+      appendBattleLog(state, `💚 ${unit.name}は再生の力でHPが ${heal} 回復した！`, 'heal');
     }
 
     // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い負傷味方を8%回復
@@ -1022,7 +1069,12 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
 
       const chargeBreakMul = target.isCharging && skill.delayAmount ? 1.3 : 1.0;
       const variance = 0.94 + Math.random() * 0.12;
-      let rawDmg = effActor.atk * effectivePower * chargeBreakMul * variance;
+      let rawDmg =
+        effActor.atk *
+        effectivePower *
+        (effActor.damageBonusMul || 1) *
+        chargeBreakMul *
+        variance;
       if (isCrit) rawDmg *= effActor.critDmg;
 
       const dmg = Math.max(1, Math.round(rawDmg));
@@ -1077,6 +1129,19 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     actor.buffs = (actor.buffs || []).filter((b) => !(b.type === 'atk_up' && b.turns <= 1));
     for (const b of actor.buffs) {
       if (!b.persistentFloor && b.turns > 1) b.turns -= 1;
+    }
+
+    // アーチャー固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率が蓄積上昇（最大3重複=+36%）
+    if (actor.jobId === 'archer' && actor.alive) {
+      actor.aimStacks = Math.min(3, (actor.aimStacks || 0) + 1);
+      actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'archer_focus');
+      actor.buffs.push({
+        type: 'archer_focus',
+        name: `鷹の目×${actor.aimStacks}(会心+${actor.aimStacks * 12}%)`,
+        value: actor.aimStacks * 0.12,
+        critBonus: actor.aimStacks * 0.12,
+        turns: 3,
+      });
     }
 
     // 吸血レリック回復
@@ -1259,6 +1324,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     'wild_swing',
     'trick_card',
     'spirit_shot',
+    'quick_arrow',
     'guard',
   ]);
   const isSpecialSkill = !basicActionIds.has(skill.id);
@@ -1745,7 +1811,7 @@ function checkBattleOutcomeOrAdvance(state) {
   const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
 
   if (aliveHumans.length === 0) {
-    finalizeRun(state, false);
+    finalizeRun(state, 'defeat');
     return;
   }
 
@@ -1812,7 +1878,7 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
         id: skill.id,
         name: `スキル習得：${skill.name}`,
         icon: skill.icon,
-        rarity: skill.initialUnlocked ? 'uncommon' : 'rare',
+        rarity: skill.rarity || (skill.initialUnlocked ? 'uncommon' : 'rare'),
         description: skill.description,
         currentStacks: 0,
         owners: state.unlockOwnersMap?.[skill.id] || [],
@@ -1916,7 +1982,7 @@ export function chooseContinueOrClear(state, clientId, decision, isHostAuthority
 
   if (isHostAuthority || allSame) {
     if (decision === 'clear') {
-      finalizeRun(state, true);
+      finalizeRun(state, 'boss_clear');
     } else {
       state.loopCount = (state.loopCount || 0) + 1;
       appendBattleLog(
@@ -1932,38 +1998,67 @@ export function chooseContinueOrClear(state, clientId, decision, isHostAuthority
   return { ok: true, resolved: null };
 }
 
-/** 現在の進行度に基づく獲得魔石（基礎値）を計算するヘルパー */
-export function previewCurrentBaseGems(state, asVictoryClear = true) {
-  const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
-  const bosses = state.bossesDefeated || 0;
-  const floorGems = asVictoryClear
-    ? state.floor * 11
-    : Math.max(1, state.floor - 1) * 8 + 6;
-  const bossGems = bosses * (asVictoryClear ? 25 : 18);
-  const killGems = (state.runStats?.kills || 0) * 3;
-  const clearBonus = asVictoryClear ? 35 : 0;
-  return Math.max(
-    1,
-    Math.round((floorGems + bossGems + killGems + clearBonus) * (diff.gemMul || 1.0))
-  );
+/** ダンジョン探索中の自主帰還（魔石を75%持ち帰ってリザルトへ移行） */
+export function retreatRun(state) {
+  if (!state || state.phase === 'result') {
+    return { ok: false, reason: '現在は帰還できません。' };
+  }
+  finalizeRun(state, 'retreat');
+  return { ok: true };
 }
 
-function finalizeRun(state, victory) {
+/** 現在の進行度に基づく 100% 基準の魔石総量を計算する */
+function computeRawGemComponents(state) {
+  const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
+  const floors = Math.max(1, Number(state.floor) || 1);
+  const bosses = Number(state.bossesDefeated) || 0;
+  const kills = Number(state.runStats?.kills) || 0;
+  const floorGems = floors * 12;
+  const bossGems = bosses * 25;
+  const killGems = kills * 3;
+  const clearBonus = 35;
+  const rawTotal = (floorGems + bossGems + killGems + clearBonus) * (diff.gemMul || 1.0);
+  return { diff, floors, bosses, floorGems, bossGems, killGems, clearBonus, rawTotal };
+}
+
+/** 帰還区分 ('boss_clear': 100%, 'retreat': 75%, 'defeat': 50%) に応じた基礎獲得魔石を計算 */
+export function previewCurrentBaseGems(state, returnMode = 'boss_clear') {
+  const mode =
+    typeof returnMode === 'boolean'
+      ? returnMode
+        ? 'boss_clear'
+        : 'defeat'
+      : returnMode || 'boss_clear';
+  const rate = mode === 'boss_clear' ? 1.0 : mode === 'retreat' ? 0.75 : 0.5;
+  const { rawTotal } = computeRawGemComponents(state);
+  return Math.max(1, Math.round(rawTotal * rate));
+}
+
+function finalizeRun(state, outcome = 'defeat') {
+  const mode =
+    typeof outcome === 'boolean'
+      ? outcome
+        ? 'boss_clear'
+        : 'defeat'
+      : outcome || 'defeat';
+  const isVictory = mode === 'boss_clear';
+  const isRetreat = mode === 'retreat';
+  const returnRatePct = isVictory ? 100 : isRetreat ? 75 : 50;
+
   state.phase = 'result';
   state.activeUnitId = null;
   state.timeline = [];
-  state.runStats.victory = victory;
+  state.runStats.victory = isVictory;
 
-  const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
-  const bosses = state.bossesDefeated || 0;
-  const floorGems = victory ? state.floor * 11 : Math.max(1, state.floor - 1) * 8 + 6;
-  const bossGems = bosses * (victory ? 25 : 18);
-  const killGems = state.runStats.kills * 3;
-  const clearBonus = victory ? 35 : 0;
-  const baseTotalGems = previewCurrentBaseGems(state, victory);
+  const { diff, bosses, floorGems, bossGems, killGems, clearBonus } =
+    computeRawGemComponents(state);
+  const baseTotalGems = previewCurrentBaseGems(state, mode);
 
   state.resultSummary = {
-    victory,
+    outcome: mode,
+    victory: isVictory,
+    retreated: isRetreat,
+    returnRatePct,
     difficultyId: diff.id,
     difficultyLabel: diff.label,
     gemMul: diff.gemMul || 1.0,
@@ -1978,16 +2073,22 @@ function finalizeRun(state, victory) {
     clearBonus,
   };
 
-  if (victory) {
+  if (isVictory) {
     appendBattleLog(
       state,
-      `🏆 Floor ${state.floor} まで踏破（ボス討伐 ${bosses}体）！ 見事ダンジョンクリア！！`,
+      `🏆 Floor ${state.floor} まで踏破（ボス討伐 ${bosses}体）！ 見事ダンジョンクリア（魔石100%持ち帰り）！！`,
       'kill'
+    );
+  } else if (isRetreat) {
+    appendBattleLog(
+      state,
+      `🏕️ パーティは Floor ${state.floor} から自主帰還した！（魔石75%持ち帰り）`,
+      'system'
     );
   } else {
     appendBattleLog(
       state,
-      `💀 Floor ${state.floor} でパーティは力尽きた… 持ち帰った魔石でさらに強くなれる！`,
+      `💀 Floor ${state.floor} でパーティは力尽きた…（魔石50%持ち帰り）`,
       'danger'
     );
   }
