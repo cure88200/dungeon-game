@@ -2250,7 +2250,6 @@ function appendResultUnlocksLogAccordion(unlocks) {
   const feed = $('comm-feed');
   const details = document.createElement('details');
   details.className = 'feed-item feed-accordion';
-  details.open = true;
 
   const itemsHtml = unlocks
     .map(
@@ -3989,7 +3988,7 @@ function renderResultOverlay(state, earnedGems) {
     unlockList.innerHTML = appState.runNewUnlocks
       .map(
         (ach) => `
-          <details class="result-unlock-accordion" open>
+          <details class="result-unlock-accordion">
             <summary class="accordion-summary">
               <span>✓ ${escapeHtml(ach.unlockName)} をアンロック！</span>
               <span class="accordion-chevron" aria-hidden="true">▶</span>

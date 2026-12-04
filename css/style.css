@@ -2430,6 +2430,12 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   margin-bottom: 0.45rem;
 }
 
+.result-unlocks-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
 .result-unlock-row {
   font-size: 0.84rem;
   color: var(--fg-default);
@@ -2543,16 +2549,21 @@ body.in-battle #acc-comm {
 
 .comm-feed {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
+  display: block;
   padding-right: 0.25rem;
   font-size: 0.81rem;
 }
 
+.comm-feed > * + * {
+  margin-top: 0.4rem;
+}
+
 /* 線種・太さ・枠囲みによって白黒のみでログ種別を識別 */
 .feed-item {
+  display: block;
+  flex-shrink: 0;
   padding: 0.4rem 0.6rem;
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
@@ -2597,9 +2608,11 @@ body.in-battle #acc-comm {
   border-left: 3px dotted var(--border-emphasis);
 }
 
-/* アコーディオン式アンロック詳細ログ（なぜ解放されたかを展開確認可能） */
+/* アコーディオン式アンロック詳細ログ（なぜ解放されたかを展開確認可能・Flex縮小禁止で潰れ防止） */
 .feed-accordion,
 .result-unlock-accordion {
+  display: block;
+  flex-shrink: 0;
   padding: 0;
   border: 2px solid var(--border-emphasis);
   border-radius: var(--radius-md);
@@ -2615,6 +2628,8 @@ body.in-battle #acc-comm {
   list-style: none;
   cursor: pointer;
   padding: 0.45rem 0.65rem;
+  min-height: 28px;
+  line-height: 1.35;
   font-weight: 800;
   font-size: 0.81rem;
   color: var(--fg-emphasis);
