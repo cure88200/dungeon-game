@@ -206,6 +206,18 @@ code {
   flex-wrap: wrap;
 }
 
+.header-mode-btn {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.header-mode-btn.is-alt-mode {
+  background: var(--bg-overlay);
+  border-color: var(--border-emphasis);
+  color: var(--fg-emphasis);
+}
+
 .conn-badge {
   display: inline-flex;
   align-items: center;
@@ -1766,6 +1778,19 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   outline-offset: 2px;
 }
 
+/* 順番表示演出中：誰が行動し、誰に影響が及んでいるかを強調 */
+.unit-card.acting-spotlight {
+  border: 2px solid var(--fg-emphasis) !important;
+  outline: 3px solid var(--fg-emphasis);
+  outline-offset: 2px;
+  background: var(--bg-overlay);
+}
+
+.unit-card.impact-spotlight {
+  border: 2px dashed var(--fg-emphasis) !important;
+  background: var(--bg-hover);
+}
+
 .unit-card.boss-unit {
   border-width: 2px;
 }
@@ -1974,6 +1999,10 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   white-space: nowrap;
   z-index: 25;
   animation: floatUpFade 1.85s ease-out forwards;
+}
+
+[data-battle-speed='fast'] .floating-pop {
+  animation-duration: 1.3s;
 }
 
 .floating-pop.pop-crit {

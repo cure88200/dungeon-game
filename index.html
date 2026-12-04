@@ -43,6 +43,26 @@
       </button>
 
       <button
+        id="btn-speed-toggle"
+        class="btn btn-secondary btn-sm header-mode-btn"
+        type="button"
+        title="ゲームスピード切替（通常 / 倍速。マルチプレイ時は多数決・引き分けは倍速優先）"
+        aria-label="ゲームスピードの切り替え"
+      >
+        ▶ 速度: 通常
+      </button>
+
+      <button
+        id="btn-display-toggle"
+        class="btn btn-secondary btn-sm header-mode-btn"
+        type="button"
+        title="行動と結果の表示順切替（順番 / 同時。マルチプレイ時は多数決・引き分けは同時表示優先）"
+        aria-label="行動と結果の表示順切り替え"
+      >
+        📋 表示: 順番
+      </button>
+
+      <button
         id="btn-vibrate"
         class="btn btn-secondary btn-sm hidden"
         type="button"
@@ -171,6 +191,7 @@
           <div class="room-members-section">
             <div class="section-heading-row">
               <h3>パーティメンバー (<span id="member-count">1</span>/4)</h3>
+              <span id="room-prefs-summary" class="pool-count-badge">速度: 通常 / 表示: 順番</span>
             </div>
             <div id="room-member-list" class="member-cards-grid">
               <!-- JSで参加者カード描画 -->

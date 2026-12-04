@@ -17,6 +17,88 @@ import {
 import { computePlayerBaseStats } from './storage.js';
 import { extractSingleEmoji } from './emojis.js';
 
+/**
+ * 戦闘テンポ設定（倍速が従来のテンポ、通常はやや落ち着いたテンポ）
+ */
+export const BATTLE_SPEED_MODES = {
+  normal: {
+    id: 'normal',
+    label: '通常',
+    icon: '▶',
+    enemyTurnMs: 1200,
+    allyAutoTurnMs: 950,
+    seqActionLeadMs: 550,
+    seqImpactStepMs: 500,
+    seqTailWaitMs: 450,
+  },
+  fast: {
+    id: 'fast',
+    label: '倍速',
+    icon: '⏩',
+    enemyTurnMs: 700,
+    allyAutoTurnMs: 550,
+    seqActionLeadMs: 260,
+    seqImpactStepMs: 230,
+    seqTailWaitMs: 220,
+  },
+};
+
+/**
+ * 行動と結果の表示方式（順番：行動→対象結果を順次演出 / 同時：即座に一括表示）
+ */
+export const ACTION_DISPLAY_MODES = {
+  sequential: {
+    id: 'sequential',
+    label: '順番',
+    icon: '📋',
+  },
+  simultaneous: {
+    id: 'simultaneous',
+    label: '同時',
+    icon: '⚡',
+  },
+};
+
+/**
+ * マルチプレイ参加者リストの投票からゲームスピード＆表示順の採用値を多数決で決定する
+ * - ゲームスピード：引き分け時は「早い方(倍速: fast)」優先
+ * - 行動/結果表示：引き分け時は「同時表示(simultaneous)」優先
+ */
+export function resolveRoomBattlePreferences(participants = []) {
+  const active = (participants || []).filter((p) => !p.disconnected);
+  let speedFast = 0;
+  let speedNormal = 0;
+  let dispSim = 0;
+  let dispSeq = 0;
+
+  for (const p of active) {
+    if (p.prefSpeed === 'fast') speedFast += 1;
+    else speedNormal += 1;
+
+    if (p.prefDisplayMode === 'simultaneous') dispSim += 1;
+    else dispSeq += 1;
+  }
+
+  const speed = speedFast >= speedNormal ? 'fast' : 'normal';
+  const displayMode = dispSim >= dispSeq ? 'simultaneous' : 'sequential';
+
+  return {
+    speed,
+    displayMode,
+    speedVotes: {
+      fast: speedFast,
+      normal: speedNormal,
+      isTie: active.length > 0 && speedFast === speedNormal,
+    },
+    displayVotes: {
+      simultaneous: dispSim,
+      sequential: dispSeq,
+      isTie: active.length > 0 && dispSim === dispSeq,
+    },
+    activeCount: active.length,
+  };
+}
+
 /** ユニットの実効ステータス（ジョブ特性・レリック・バフ・回避率込み）を計算する */
 export function getEffectiveStats(unit) {
   if (unit.side === 'enemy') {
