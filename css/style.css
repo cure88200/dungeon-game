@@ -387,14 +387,122 @@ code {
   font-weight: 700;
 }
 
-/* ---------- ロビー画面 ---------- */
+/* ---------- ロビー画面（枠分割＆アコーディオンでコンパクト化） ---------- */
+.lobby-acc-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lobby-acc-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.72rem 1.15rem;
+  user-select: none;
+  transition: background-color 0.12s ease;
+}
+
+.lobby-acc-summary::-webkit-details-marker {
+  display: none;
+}
+
+.lobby-acc-summary:hover {
+  background: var(--bg-hover);
+}
+
+.lobby-acc-summary.compact-summary {
+  padding: 0.58rem 0.9rem;
+}
+
+.acc-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.acc-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.acc-summary-main {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--fg-emphasis);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acc-right-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.acc-summary-sub {
+  font-size: 0.74rem;
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+
+details[open] > .lobby-acc-summary .accordion-chevron {
+  transform: rotate(90deg);
+}
+
+.lobby-acc-body {
+  padding: 0.9rem 1.15rem 1.05rem;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-default);
+}
+
+.difficulty-acc {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  margin-bottom: 0.9rem;
+  overflow: hidden;
+}
+
+.difficulty-acc[open] .difficulty-section {
+  padding: 0.8rem 0.95rem 0.9rem;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-default);
+}
+
+.admin-json-panel {
+  margin-top: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border: 1.5px dashed var(--border-emphasis);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.admin-json-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+  font-size: 0.82rem;
+  color: var(--fg-emphasis);
+}
+
 .profile-bar {
   display: flex;
   align-items: center;
   gap: 1rem;
-  padding-bottom: 1rem;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border-default);
   flex-wrap: wrap;
 }
 
@@ -464,9 +572,8 @@ code {
 
 /* ジョブ（職業）選択エリア */
 .job-selector-section {
-  padding-bottom: 1rem;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border-default);
+  padding-bottom: 0;
+  margin-bottom: 0;
 }
 
 .job-selector-section h2 {
@@ -565,9 +672,8 @@ code {
 
 /* 難易度選択セクション */
 .difficulty-section {
-  padding-bottom: 1rem;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border-default);
+  padding-bottom: 0;
+  margin-bottom: 0;
 }
 
 .difficulty-section h2 {
@@ -1627,6 +1733,16 @@ code {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-default);
   background: var(--bg-default);
+  color: var(--fg-emphasis);
+}
+
+.cast-chip {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--border-emphasis);
+  background: var(--bg-overlay);
   color: var(--fg-emphasis);
 }
 

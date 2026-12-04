@@ -316,15 +316,16 @@ export function exportSaveString(mode = 'json') {
 }
 
 /**
- * セーブデータのインポート（JSON文字列・Base64引き継ぎコード自動判別）
+ * セーブデータのインポート（通常は圧縮引き継ぎコード専用。options.allowJson=true時のみ生JSONを受理）
  */
-export function importSaveString(inputText) {
+export function importSaveString(inputText, options = {}) {
+  const { allowJson = false } = options;
   const trimmed = (inputText || '').trim();
   if (!trimmed) {
     throw new Error('セーブデータが空です。');
   }
 
-  let jsonText = trimmed;
+  let jsonText = '';
   if (trimmed.startsWith('YR1:')) {
     const b64 = trimmed.slice(4).trim();
     const binary = atob(b64);
@@ -333,7 +334,12 @@ export function importSaveString(inputText) {
       bytes[i] = binary.charCodeAt(i);
     }
     jsonText = new TextDecoder().decode(bytes);
-  } else if (!trimmed.startsWith('{')) {
+  } else if (trimmed.startsWith('{')) {
+    if (!allowJson) {
+      throw new Error('通常モードでは圧縮引き継ぎコード（YR1:...）のみ読み込めます。');
+    }
+    jsonText = trimmed;
+  } else {
     const binary = atob(trimmed);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {

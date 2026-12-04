@@ -22,7 +22,7 @@
   <header class="app-header" role="banner">
     <div id="connection-badge" class="conn-badge conn-idle" role="status" aria-live="polite">
       <span class="conn-dot" aria-hidden="true"></span>
-      <span id="connection-text">ロビー待機中</span>
+      <span id="connection-text">ソロプレイ中</span>
     </div>
 
     <div class="header-controls">
@@ -36,15 +36,15 @@
         id="btn-theme-toggle"
         class="btn btn-secondary btn-sm"
         type="button"
-        title="GitHub Dark High Contrast / Light High Contrast を切り替え"
+        title="Dark / Light テーマ切り替え"
         aria-label="ハイコントラストテーマの明暗切り替え"
       >
-        ◐ Dark HC
+        Dark
       </button>
 
       <button
         id="btn-vibrate"
-        class="btn btn-secondary btn-sm"
+        class="btn btn-secondary btn-sm hidden"
         type="button"
         title="スマホ振動（ハプティクス）のON/OFF切替"
         aria-label="振動フィードバックの切り替え"
@@ -63,10 +63,6 @@
       >
         🔊
       </button>
-
-      <button id="btn-leave-room" class="btn btn-secondary btn-sm hidden" type="button">
-        ← 拠点トップへ
-      </button>
     </div>
   </header>
 
@@ -77,64 +73,145 @@
 
       <!-- ==================== 1. ロビー＆拠点画面 ==================== -->
       <div id="screen-lobby" class="screen active">
-        <!-- プロフィール・ジョブ選択・難易度設定・出撃カード -->
-        <div class="card lobby-hero-card">
-          <div class="profile-bar">
-            <div class="avatar-picker">
-              <button
-                id="btn-open-emoji-picker"
-                class="avatar-btn"
-                type="button"
-                title="クリックして全絵文字からアイコンを選択"
-                aria-label="プレイヤーアイコンを絵文字から選択"
-                aria-haspopup="dialog"
-              >
-                🗡️
+        <!-- 枠1: プロフィール設定（初期折りたたみ・最小サマリー表示） -->
+        <details id="acc-profile" class="card lobby-acc-card">
+          <summary class="lobby-acc-summary">
+            <span class="acc-title-group">
+              <span class="acc-label">プロフィール</span>
+              <strong id="acc-profile-summary-main" class="acc-summary-main">🗡️ 冒険者</strong>
+            </span>
+            <span class="acc-right-group">
+              <span id="acc-profile-summary-sub" class="acc-summary-sub">名前・アイコン変更</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+            </span>
+          </summary>
+          <div class="lobby-acc-body">
+            <div class="profile-bar">
+              <div class="avatar-picker">
+                <button
+                  id="btn-open-emoji-picker"
+                  class="avatar-btn"
+                  type="button"
+                  title="クリックして全絵文字からアイコンを選択"
+                  aria-label="プレイヤーアイコンを絵文字から選択"
+                  aria-haspopup="dialog"
+                >
+                  🗡️
+                </button>
+                <span class="avatar-hint">絵文字変更</span>
+              </div>
+              <div class="profile-name-wrap">
+                <label for="input-player-name" class="field-label">プレイヤー名</label>
+                <input
+                  id="input-player-name"
+                  class="text-input"
+                  type="text"
+                  maxlength="14"
+                  placeholder="名前を入力..."
+                />
+              </div>
+              <div id="lobby-base-stats" class="mini-stats-pills" aria-label="現在のジョブ補正・育成込み初期ステータス">
+                <!-- JSで JOB / HP / ATK / SPD 表示 -->
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- 枠2: ジョブ選択（初期折りたたみ・最小サマリー表示） -->
+        <details id="acc-job" class="card lobby-acc-card">
+          <summary class="lobby-acc-summary">
+            <span class="acc-title-group">
+              <span class="acc-label">ジョブ</span>
+              <strong id="acc-job-summary-main" class="acc-summary-main">🗡️ 剣士</strong>
+            </span>
+            <span class="acc-right-group">
+              <span id="acc-job-summary-sub" class="acc-summary-sub">変更・詳細</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+            </span>
+          </summary>
+          <div class="lobby-acc-body">
+            <div class="job-selector-section">
+              <div class="section-heading-row">
+                <h2>ジョブ選択</h2>
+                <span class="hint-text">育成レベルはジョブごとに個別に保存されます</span>
+              </div>
+              <div id="lobby-jobs-grid" class="jobs-grid" role="radiogroup" aria-label="ジョブ選択">
+                <!-- JSで全8ジョブの選択カード描画 -->
+              </div>
+              <div id="selected-job-detail" class="job-detail-bar" aria-live="polite">
+                <!-- JSで選択中ジョブのパッシブ・初期スキル詳細を表示 -->
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- 枠3: ルーム待機室（入室中のみ表示） -->
+        <section id="lobby-room-panel" class="card room-waiting-panel hidden" aria-label="ルーム情報">
+          <div class="room-header-banner">
+            <div class="room-code-box">
+              <span class="room-code-label">ROOM ID</span>
+              <strong id="display-room-code" class="room-code-value">------</strong>
+            </div>
+            <div class="room-share-btns">
+              <button id="btn-copy-code" class="btn btn-secondary btn-sm" type="button">
+                IDコピー
               </button>
-              <span class="avatar-hint">絵文字変更</span>
-            </div>
-            <div class="profile-name-wrap">
-              <label for="input-player-name" class="field-label">プレイヤー名</label>
-              <input
-                id="input-player-name"
-                class="text-input"
-                type="text"
-                maxlength="14"
-                placeholder="名前を入力..."
-              />
-            </div>
-            <div id="lobby-base-stats" class="mini-stats-pills" aria-label="現在のジョブ補正・育成込み初期ステータス">
-              <!-- JSで JOB / HP / ATK / SPD 表示 -->
+              <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">
+                招待URLコピー
+              </button>
+              <button id="btn-room-exit" class="btn btn-secondary btn-sm" type="button">
+                ルームを抜ける
+              </button>
             </div>
           </div>
 
-          <!-- ジョブ（職業）選択セクション -->
-          <div class="job-selector-section">
+          <div class="room-members-section">
             <div class="section-heading-row">
-              <h2>ジョブ選択</h2>
-              <span class="hint-text">育成レベルはジョブごとに個別に保存されます</span>
+              <h3>パーティメンバー (<span id="member-count">1</span>/4)</h3>
             </div>
-            <div id="lobby-jobs-grid" class="jobs-grid" role="radiogroup" aria-label="ジョブ選択">
-              <!-- JSで全7ジョブの選択カード描画 -->
-            </div>
-            <div id="selected-job-detail" class="job-detail-bar" aria-live="polite">
-              <!-- JSで選択中ジョブのパッシブ・初期スキル詳細を表示 -->
+            <div id="room-member-list" class="member-cards-grid">
+              <!-- JSで参加者カード描画 -->
             </div>
           </div>
 
-          <!-- ダンジョン難易度設定セクション -->
-          <div id="difficulty-selector-section" class="difficulty-section">
+          <!-- 参加者全員のアンロック和集合（Union）ドロッププール表示 -->
+          <div class="union-pool-box">
             <div class="section-heading-row">
-              <h2>ダンジョン難易度</h2>
-              <span id="difficulty-host-hint" class="hint-text">高難易度ほど階層数・敵ステータス・獲得魔石が増加します</span>
+              <h3>共有ドロッププール（全員の解放アイテム合算）</h3>
+              <span id="union-pool-count" class="pool-count-badge">0 / 0 解放済み</span>
             </div>
-            <div id="difficulty-options-grid" class="difficulty-grid" role="radiogroup" aria-label="ダンジョン難易度">
-              <!-- JSで CASUAL / NORMAL / HARD / INFERNO 描画 -->
-            </div>
-            <div id="difficulty-detail-bar" class="difficulty-detail-bar" aria-live="polite">
-              <!-- JSで選択中難易度の詳細を表示 -->
+            <div id="union-pool-icons" class="union-icons-row">
+              <!-- JSで解放済みレリック・スキルアイコンを並べる -->
             </div>
           </div>
+        </section>
+
+        <!-- 枠4: 難易度アコーディオン ＋ 出撃操作枠（出発ボタンの直上に難易度配置） -->
+        <section id="lobby-sortie-card" class="card sortie-card" aria-label="ダンジョン出撃設定">
+          <details id="acc-difficulty" class="difficulty-acc">
+            <summary class="lobby-acc-summary compact-summary">
+              <span class="acc-title-group">
+                <span class="acc-label">難易度</span>
+                <strong id="acc-difficulty-summary-main" class="acc-summary-main">NORMAL（ノーマル）</strong>
+              </span>
+              <span class="acc-right-group">
+                <span id="acc-difficulty-summary-sub" class="acc-summary-sub">変更</span>
+                <span class="accordion-chevron" aria-hidden="true">▸</span>
+              </span>
+            </summary>
+            <div id="difficulty-selector-section" class="difficulty-section">
+              <div class="section-heading-row">
+                <h2>ダンジョン難易度</h2>
+                <span id="difficulty-host-hint" class="hint-text">高難易度ほど敵ステータス・獲得魔石が増加します</span>
+              </div>
+              <div id="difficulty-options-grid" class="difficulty-grid" role="radiogroup" aria-label="ダンジョン難易度">
+                <!-- JSで CASUAL / NORMAL / HARD / INFERNO 描画 -->
+              </div>
+              <div id="difficulty-detail-bar" class="difficulty-detail-bar" aria-live="polite">
+                <!-- JSで選択中難易度の詳細を表示 -->
+              </div>
+            </div>
+          </details>
 
           <!-- A. 未入室モード（ソロ出撃 / 部屋作成 / ルーム参加） -->
           <div id="lobby-entry-panel" class="entry-grid">
@@ -172,178 +249,158 @@
             </div>
           </div>
 
-          <!-- B. ルーム待機室モード（部屋作成後・合流後） -->
-          <div id="lobby-room-panel" class="room-waiting-panel hidden">
-            <div class="room-header-banner">
-              <div class="room-code-box">
-                <span class="room-code-label">ROOM ID</span>
-                <strong id="display-room-code" class="room-code-value">------</strong>
-                <span id="display-transport-mode" class="transport-pill">WebRTC P2P</span>
-              </div>
-              <div class="room-share-btns">
-                <button id="btn-copy-code" class="btn btn-secondary btn-sm" type="button">
-                  IDコピー
-                </button>
-                <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">
-                  招待URLコピー
-                </button>
-                <button
-                  id="btn-open-test-tab"
-                  class="btn btn-secondary btn-sm"
-                  type="button"
-                  title="別タブでゲスト参加画面を開いてP2P同期をすぐ試せます"
-                >
-                  別タブで2窓テスト ↗
-                </button>
-              </div>
-            </div>
-
-            <div class="room-members-section">
-              <div class="section-heading-row">
-                <h3>パーティメンバー (<span id="member-count">1</span>/4)</h3>
-                <span class="hint-text">上のジョブ選択を変えるとリアルタイムにパーティ編成へ反映されます</span>
-              </div>
-              <div id="room-member-list" class="member-cards-grid">
-                <!-- JSで参加者カード描画 -->
-              </div>
-            </div>
-
-            <!-- 参加者全員のアンロック和集合（Union）ドロッププール表示 -->
-            <div class="union-pool-box">
-              <div class="section-heading-row">
-                <h3>共有ドロッププール（全員の解放アイテム合算）</h3>
-                <span id="union-pool-count" class="pool-count-badge">0 / 0 解放済み</span>
-              </div>
-              <div id="union-pool-icons" class="union-icons-row">
-                <!-- JSで解放済みレリック・スキルアイコンを並べる -->
-              </div>
-            </div>
-
-            <div class="room-launch-bar">
-              <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
-                このメンバーでダンジョンへ出撃！ →
-              </button>
-              <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
-                ホストが出撃ボタンを押すのを待っています…（ジョブ変更や下のタブでの育成・チャットが可能です）
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 拠点メニュータブ（ジョブ別育成 / 実績＆図鑑 / セーブ入出力） -->
-        <div class="card hub-tabs-card">
-          <div class="tabs-nav" role="tablist" aria-label="拠点メニュー">
-            <button
-              id="tab-btn-upgrades"
-              class="tab-btn active"
-              data-tab="upgrades"
-              role="tab"
-              aria-selected="true"
-              aria-controls="tab-upgrades"
-              type="button"
-            >
-              ◆ ジョブ別育成
+          <!-- B. 入室中モードの出撃バー -->
+          <div id="lobby-room-launch-bar" class="room-launch-bar hidden">
+            <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
+              このメンバーでダンジョンへ出撃！ →
             </button>
-            <button
-              id="tab-btn-achievements"
-              class="tab-btn"
-              data-tab="achievements"
-              role="tab"
-              aria-selected="false"
-              aria-controls="tab-achievements"
-              type="button"
+            <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
+              ホストが出撃ボタンを押すのを待っています…（ジョブ変更や下のメニューでの育成・チャットが可能です）
+            </p>
+          </div>
+        </section>
+
+        <!-- 枠5: 拠点メニュータブ（ジョブ別育成 / 実績＆図鑑 / セーブ入出力・初期折りたたみ） -->
+        <details id="acc-hub-tabs" class="card hub-tabs-card lobby-acc-card">
+          <summary class="lobby-acc-summary">
+            <span class="acc-title-group">
+              <span class="acc-label">拠点メニュー</span>
+              <strong id="acc-hub-summary-main" class="acc-summary-main">育成・実績・セーブ</strong>
+            </span>
+            <span class="acc-right-group">
+              <span id="acc-hub-summary-sub" class="acc-summary-sub">展開する</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+            </span>
+          </summary>
+          <div class="lobby-acc-body">
+            <div class="tabs-nav" role="tablist" aria-label="拠点メニュー">
+              <button
+                id="tab-btn-upgrades"
+                class="tab-btn active"
+                data-tab="upgrades"
+                role="tab"
+                aria-selected="true"
+                aria-controls="tab-upgrades"
+                type="button"
+              >
+                ◆ ジョブ別育成
+              </button>
+              <button
+                id="tab-btn-achievements"
+                class="tab-btn"
+                data-tab="achievements"
+                role="tab"
+                aria-selected="false"
+                aria-controls="tab-achievements"
+                type="button"
+              >
+                ★ 実績＆アンロック図鑑
+              </button>
+              <button
+                id="tab-btn-savedata"
+                class="tab-btn"
+                data-tab="savedata"
+                role="tab"
+                aria-selected="false"
+                aria-controls="tab-savedata"
+                type="button"
+              >
+                💾 セーブ入出力・保険
+              </button>
+            </div>
+
+            <!-- タブ1: ジョブ別恒久育成 -->
+            <div
+              id="tab-upgrades"
+              class="tab-pane active"
+              role="tabpanel"
+              aria-labelledby="tab-btn-upgrades"
             >
-              ★ 実績＆アンロック図鑑
-            </button>
-            <button
-              id="tab-btn-savedata"
-              class="tab-btn"
-              data-tab="savedata"
-              role="tab"
-              aria-selected="false"
-              aria-controls="tab-savedata"
-              type="button"
+              <div class="pane-intro">
+                <p>持ち帰った <strong>◆ 星屑の魔石</strong> で、<strong>各ジョブごと</strong>に基礎ステータスを永久強化できます（全滅しても失われません）。</p>
+              </div>
+              <div id="upgrade-job-tabs" class="upgrade-job-tabs" role="group" aria-label="育成するジョブを選択">
+                <!-- JSで解放済みジョブ切替ピルを描画 -->
+              </div>
+              <div id="upgrade-job-summary" class="upgrade-job-summary">
+                <!-- JSで対象ジョブの現在強化値・初期ステータスを表示 -->
+              </div>
+              <div id="upgrades-grid" class="upgrades-grid">
+                <!-- JSで恒久育成カード描画 -->
+              </div>
+            </div>
+
+            <!-- タブ2: 実績＆アンロック図鑑 -->
+            <div
+              id="tab-achievements"
+              class="tab-pane"
+              role="tabpanel"
+              aria-labelledby="tab-btn-achievements"
             >
-              💾 セーブ入出力・保険
-            </button>
-          </div>
+              <div class="pane-intro stats-summary-bar" id="lifetime-stats-bar">
+                <!-- JSで累計統計表示 -->
+              </div>
+              <h3 class="sub-heading">実績アンロック条件（達成で新ジョブ・レリック・スキル解放）</h3>
+              <div id="achievements-list" class="achievements-list">
+                <!-- JSで実績一覧描画 -->
+              </div>
+              <h3 class="sub-heading section-spacer">ジョブ・レリック・追加スキル図鑑</h3>
+              <div id="codex-grid" class="codex-grid">
+                <!-- JSでアイテム図鑑描画 -->
+              </div>
+            </div>
 
-          <!-- タブ1: ジョブ別恒久育成 -->
-          <div
-            id="tab-upgrades"
-            class="tab-pane active"
-            role="tabpanel"
-            aria-labelledby="tab-btn-upgrades"
-          >
-            <div class="pane-intro">
-              <p>持ち帰った <strong>◆ 星屑の魔石</strong> で、<strong>各ジョブごと</strong>に基礎ステータスを永久強化できます（全滅しても失われません）。</p>
-            </div>
-            <div id="upgrade-job-tabs" class="upgrade-job-tabs" role="group" aria-label="育成するジョブを選択">
-              <!-- JSで解放済みジョブ切替ピルを描画 -->
-            </div>
-            <div id="upgrade-job-summary" class="upgrade-job-summary">
-              <!-- JSで対象ジョブの現在強化値・初期ステータスを表示 -->
-            </div>
-            <div id="upgrades-grid" class="upgrades-grid">
-              <!-- JSで恒久育成カード描画 -->
-            </div>
-          </div>
+            <!-- タブ3: セーブデータ入出力（通常は圧縮コード専用） -->
+            <div
+              id="tab-savedata"
+              class="tab-pane"
+              role="tabpanel"
+              aria-labelledby="tab-btn-savedata"
+            >
+              <div class="pane-intro">
+                <p>セーブデータはブラウザ（<code id="save-secret-trigger">localStorage</code>）に自動保存されます。引き継ぎやバックアップには圧縮引き継ぎコード（<code>YR1:...</code>）をご利用ください。</p>
+              </div>
+              <div class="save-actions-row">
+                <button id="btn-export-code" class="btn btn-primary btn-sm" type="button">
+                  引き継ぎコード(圧縮)をコピー
+                </button>
+              </div>
+              <label for="textarea-save-io" class="sr-only">セーブデータ入出力テキスト</label>
+              <textarea
+                id="textarea-save-io"
+                class="save-textarea"
+                rows="5"
+                placeholder="ここに引き継ぎコード（YR1:...）を貼り付けてインポートできます"
+              ></textarea>
+              <div class="save-bottom-row">
+                <button id="btn-import-save" class="btn btn-primary btn-sm" type="button">
+                  引き継ぎコードをインポート（復元）
+                </button>
+                <button id="btn-reset-save" class="btn btn-danger btn-sm" type="button">
+                  データ完全リセット
+                </button>
+              </div>
 
-          <!-- タブ2: 実績＆アンロック図鑑 -->
-          <div
-            id="tab-achievements"
-            class="tab-pane"
-            role="tabpanel"
-            aria-labelledby="tab-btn-achievements"
-          >
-            <div class="pane-intro stats-summary-bar" id="lifetime-stats-bar">
-              <!-- JSで累計統計表示 -->
-            </div>
-            <h3 class="sub-heading">実績アンロック条件（達成で新ジョブ・レリック・スキル解放）</h3>
-            <div id="achievements-list" class="achievements-list">
-              <!-- JSで実績一覧描画 -->
-            </div>
-            <h3 class="sub-heading section-spacer">ジョブ・レリック・追加スキル図鑑</h3>
-            <div id="codex-grid" class="codex-grid">
-              <!-- JSでアイテム図鑑描画 -->
-            </div>
-          </div>
-
-          <!-- タブ3: セーブデータ入出力＆リセット -->
-          <div
-            id="tab-savedata"
-            class="tab-pane"
-            role="tabpanel"
-            aria-labelledby="tab-btn-savedata"
-          >
-            <div class="pane-intro">
-              <p>セーブデータはブラウザ（<code>localStorage</code>）に自動保存されます。別端末への引き継ぎやバックアップには以下のコード／JSONをご利用ください。</p>
-            </div>
-            <div class="save-actions-row">
-              <button id="btn-export-code" class="btn btn-primary btn-sm" type="button">
-                引き継ぎコード(圧縮)をコピー
-              </button>
-              <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">
-                JSON形式で出力・コピー
-              </button>
-            </div>
-            <label for="textarea-save-io" class="sr-only">セーブデータ入出力テキスト</label>
-            <textarea
-              id="textarea-save-io"
-              class="save-textarea"
-              rows="5"
-              placeholder="ここに引き継ぎコード（YR1:...）またはセーブJSONを貼り付けてインポートできます"
-            ></textarea>
-            <div class="save-bottom-row">
-              <button id="btn-import-save" class="btn btn-primary btn-sm" type="button">
-                貼り付けたデータをインポート（復元）
-              </button>
-              <button id="btn-reset-save" class="btn btn-danger btn-sm" type="button">
-                デバッグ用：データ完全リセット
-              </button>
+              <!-- 管理者用隠しJSONパネル（特定操作時のみ展開） -->
+              <div id="admin-json-panel" class="admin-json-panel hidden">
+                <div class="admin-json-head">
+                  <strong>🛠️ JSON I/O モード</strong>
+                  <button id="btn-admin-hide-json" class="btn btn-secondary btn-sm" type="button">
+                    隠す
+                  </button>
+                </div>
+                <div class="save-actions-row">
+                  <button id="btn-admin-export-json" class="btn btn-secondary btn-sm" type="button">
+                    JSON形式で書き出し・コピー
+                  </button>
+                  <button id="btn-admin-import-json" class="btn btn-primary btn-sm" type="button">
+                    JSON形式でインポート
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
+        </details>
       </div>
 
       <!-- ==================== 2. ダンジョン戦闘画面 ==================== -->
@@ -369,6 +426,13 @@
               title="ダンジョン探索中も招待URLを共有して途中参加してもらえます"
             >
               🔗 途中参加URLコピー
+            </button>
+            <button
+              id="btn-battle-room-exit"
+              class="btn btn-secondary btn-sm hidden"
+              type="button"
+            >
+              ルームを抜ける
             </button>
           </div>
 
@@ -513,7 +577,6 @@
     <aside class="comm-column card" aria-label="作戦チャットおよび戦闘ログ">
       <div class="comm-header">
         <h2>作戦チャット ＆ 戦闘ログ</h2>
-        <span class="live-pill">LIVE</span>
       </div>
 
       <!-- ログストリーム（戦闘ログ・チャット・アンロックアコーディオン） -->

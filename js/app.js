@@ -38,6 +38,7 @@ import {
   addLateJoinerToRun,
   predictTimeline,
   executePlayerAction,
+  executePendingCastTurn,
   executeEnemyTurn,
   executeSummonTurn,
   selectPlayerReward,
@@ -116,7 +117,7 @@ function applyTheme(theme) {
   localStorage.setItem(THEME_STORAGE_KEY, currentTheme);
   const btn = $('btn-theme-toggle');
   if (btn) {
-    btn.textContent = currentTheme === 'dark-hc' ? '◐ Dark HC' : '◐ Light HC';
+    btn.textContent = currentTheme === 'dark-hc' ? 'Dark' : 'Light';
   }
 }
 
@@ -162,12 +163,6 @@ function bindUIEvents() {
   $('btn-mute').addEventListener('click', () => {
     sound.toggleMute();
     updateMuteButtonUI();
-  });
-
-  // 部屋を抜けて拠点トップへ戻る
-  $('btn-leave-room').addEventListener('click', () => {
-    sound.play('click');
-    leaveToTitleLobby();
   });
 
   // 全絵文字アイコンピッカー開閉＆操作
@@ -256,26 +251,27 @@ function bindUIEvents() {
     }
   });
 
-  // ルームIDコピー ＆ 招待URLコピー ＆ 別タブ2窓テスト起動
+  // ルームIDコピー ＆ 招待URLコピー ＆ ルーム閉じる/抜ける
   $('btn-copy-code').addEventListener('click', () => {
     copyTextToClipboard(net.roomCode, `ルームID [${net.roomCode}] をコピーしました！`);
   });
 
   $('btn-copy-url').addEventListener('click', () => {
-    const inviteUrl = buildInviteUrl(net.roomCode, false);
+    const inviteUrl = buildInviteUrl(net.roomCode);
     copyTextToClipboard(inviteUrl, '招待URLをクリップボードにコピーしました！');
   });
 
   $('btn-battle-copy-url').addEventListener('click', () => {
-    const inviteUrl = buildInviteUrl(net.roomCode, false);
+    const inviteUrl = buildInviteUrl(net.roomCode);
     copyTextToClipboard(inviteUrl, '途中参加用の招待URLをコピーしました！');
   });
 
-  $('btn-open-test-tab').addEventListener('click', () => {
-    sound.play('click');
-    const testUrl = buildInviteUrl(net.roomCode, true);
-    window.open(testUrl, '_blank');
-    showToast('2窓テスト起動', '別タブでゲスト参加画面を開きました！');
+  $('btn-room-exit').addEventListener('click', () => {
+    handleRoomExitAction();
+  });
+
+  $('btn-battle-room-exit').addEventListener('click', () => {
+    handleRoomExitAction();
   });
 
   // マルチ部屋からダンジョン出撃（ホストのみ）
@@ -316,32 +312,84 @@ function bindUIEvents() {
     });
   });
 
-  // セーブデータ入出力＆リセット
+  // セーブデータ入出力（通常は圧縮コード専用）＆ 管理者隠しJSONモード
+  const applyRestoredSave = (nextSave, toastMsg) => {
+    saveData = nextSave;
+    sessionDisplayName = saveData.playerName;
+    sessionAvatar = saveData.avatar;
+    sessionJobId = saveData.selectedJobId || 'swordmaster';
+    sound.play('unlock');
+    syncLocalProfileChange();
+    refreshAllLobbyUI();
+    showToast('インポート完了', toastMsg);
+  };
+
   $('btn-export-code').addEventListener('click', () => {
     const code = exportSaveString('code');
     $('textarea-save-io').value = code;
     copyTextToClipboard(code, '引き継ぎコード(YR1:...)を出力＆コピーしました！');
   });
 
-  $('btn-export-json').addEventListener('click', () => {
+  $('btn-import-save').addEventListener('click', () => {
+    const raw = $('textarea-save-io').value;
+    try {
+      const nextSave = importSaveString(raw, { allowJson: false });
+      applyRestoredSave(nextSave, '圧縮コードからセーブデータを復元しました！');
+    } catch (err) {
+      showToast('インポート失敗', err.message || '圧縮コード（YR1:...）を確認してください。');
+    }
+  });
+
+  // 隠しトリガー: 説明文の "localStorage" 5回連打 または Alt+Shift+J で管理者用JSON I/Oを展開
+  let secretTapCount = 0;
+  let secretTapTimer = null;
+  const toggleAdminJsonPanel = () => {
+    const panel = $('admin-json-panel');
+    if (!panel) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      sound.play('unlock');
+      showToast('Admin JSON I/O', 'JSON書き出し・読み込みモードを開きました。');
+    }
+  };
+
+  $('save-secret-trigger').addEventListener('click', () => {
+    secretTapCount += 1;
+    clearTimeout(secretTapTimer);
+    secretTapTimer = setTimeout(() => {
+      secretTapCount = 0;
+    }, 2200);
+    if (secretTapCount >= 5) {
+      secretTapCount = 0;
+      toggleAdminJsonPanel();
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && e.shiftKey && e.code === 'KeyJ') {
+      e.preventDefault();
+      toggleAdminJsonPanel();
+    }
+  });
+
+  $('btn-admin-hide-json').addEventListener('click', () => {
+    $('admin-json-panel').classList.add('hidden');
+  });
+
+  $('btn-admin-export-json').addEventListener('click', () => {
     const json = exportSaveString('json');
     $('textarea-save-io').value = json;
     copyTextToClipboard(json, 'セーブJSONを出力＆コピーしました！');
   });
 
-  $('btn-import-save').addEventListener('click', () => {
+  $('btn-admin-import-json').addEventListener('click', () => {
     const raw = $('textarea-save-io').value;
     try {
-      saveData = importSaveString(raw);
-      sessionDisplayName = saveData.playerName;
-      sessionAvatar = saveData.avatar;
-      sessionJobId = saveData.selectedJobId || 'swordmaster';
-      sound.play('unlock');
-      syncLocalProfileChange();
-      refreshAllLobbyUI();
-      showToast('インポート完了', 'セーブデータを正常に復元しました！');
+      const nextSave = importSaveString(raw, { allowJson: true });
+      applyRestoredSave(nextSave, 'JSONからセーブデータを復元しました！');
     } catch (err) {
-      showToast('インポート失敗', err.message || 'データ形式を確認してください。');
+      showToast('JSON読込失敗', err.message || 'JSON形式を確認してください。');
     }
   });
 
@@ -590,6 +638,31 @@ async function joinRoomFlow(rawCode) {
   }
 }
 
+function handleRoomExitAction() {
+  sound.play('click');
+  if (net.role === 'host') {
+    if (
+      appState.screen === 'battle' &&
+      !window.confirm('ルームを閉じて全員で拠点へ戻りますか？')
+    ) {
+      return;
+    }
+    clearEnemyTurnTimer();
+    net.broadcastToGuests({ type: 'ROOM_CLOSED' });
+    setTimeout(() => {
+      leaveToTitleLobby();
+    }, 60);
+  } else if (net.role === 'guest') {
+    if (
+      appState.screen === 'battle' &&
+      !window.confirm('ルームを抜けてソロプレイ画面へ戻りますか？')
+    ) {
+      return;
+    }
+    leaveToTitleLobby();
+  }
+}
+
 function leaveToTitleLobby() {
   clearEnemyTurnTimer();
   net.cleanup();
@@ -603,7 +676,7 @@ function leaveToTitleLobby() {
   const cleanUrl = window.location.pathname;
   window.history.replaceState({}, '', cleanUrl);
 
-  updateConnectionBadge('ロビー待機中');
+  updateConnectionBadge('ソロプレイ中');
   renderScreenVisibility();
   refreshAllLobbyUI();
 }
@@ -960,6 +1033,13 @@ function handleGuestReceiveMessage(msg) {
       break;
     }
 
+    case 'ROOM_CLOSED': {
+      showToast('ルーム解散', 'ホストがルームを閉じました。');
+      appendFeedItem('🏠 ホストがルームを閉じました。ソロプレイ画面へ戻ります。', 'system');
+      leaveToTitleLobby();
+      break;
+    }
+
     default:
       break;
   }
@@ -1093,19 +1173,24 @@ function scheduleEnemyTurnIfNeeded() {
   const isSummonTurn = st.players.some(
     (p) => p.id === st.activeUnitId && p.isSummon && p.alive
   );
-  if (!isEnemyTurn && !isSummonTurn) return;
+  const isCastTurn = st.players.some(
+    (p) => p.id === st.activeUnitId && !p.isSummon && p.alive && Boolean(p.pendingCast)
+  );
+  if (!isEnemyTurn && !isSummonTurn && !isCastTurn) return;
 
   appState.enemyTurnTimer = setTimeout(
     () => {
       if (!appState.gameState || appState.gameState.phase !== 'battle') return;
-      if (isSummonTurn) {
+      if (isCastTurn) {
+        executePendingCastTurn(appState.gameState);
+      } else if (isSummonTurn) {
         executeSummonTurn(appState.gameState);
       } else {
         executeEnemyTurn(appState.gameState);
       }
       onHostGameStateUpdated();
     },
-    isSummonTurn ? 550 : 700
+    isEnemyTurn ? 700 : 550
   );
 }
 
@@ -1356,7 +1441,7 @@ function triggerContinueDecision(decision) {
 function getControllableActivePlayer(state) {
   if (!state || state.phase !== 'battle' || !state.activeUnitId) return null;
   const activePlayer = state.players.find(
-    (p) => !p.isSummon && p.id === state.activeUnitId && p.alive
+    (p) => !p.isSummon && p.id === state.activeUnitId && p.alive && !p.pendingCast
   );
   if (!activePlayer) return null;
   if (activePlayer.clientId === clientId) return activePlayer;
@@ -1581,18 +1666,31 @@ function showUnitSpeechBubble(targetClientId, text) {
 }
 
 // ==================== 画面レンダリング（ロビー・ジョブ選択・拠点） ====================
+function updateExitRoomButtonAppearance(btn) {
+  if (!btn) return;
+  const isHost = net.role === 'host';
+  btn.textContent = isHost ? 'ルームを閉じる' : 'ルームを抜ける';
+  btn.classList.toggle('btn-danger', isHost);
+  btn.classList.toggle('btn-secondary', !isHost);
+}
+
 function renderScreenVisibility() {
   $('screen-lobby').classList.toggle('active', appState.screen === 'lobby');
   $('screen-battle').classList.toggle('active', appState.screen === 'battle');
-  const showLeaveBtn = appState.inWaitingRoom || appState.screen === 'battle';
-  $('btn-leave-room').classList.toggle('hidden', !showLeaveBtn);
+  const isRoomInBattle =
+    appState.screen === 'battle' &&
+    (net.role === 'host' || net.role === 'guest') &&
+    Boolean(net.roomCode);
   const battleCopyBtn = $('btn-battle-copy-url');
   if (battleCopyBtn) {
-    const canInviteInBattle =
-      appState.screen === 'battle' &&
-      (net.role === 'host' || net.role === 'guest') &&
-      Boolean(net.roomCode);
-    battleCopyBtn.classList.toggle('hidden', !canInviteInBattle);
+    battleCopyBtn.classList.toggle('hidden', !isRoomInBattle);
+  }
+  const battleExitBtn = $('btn-battle-room-exit');
+  if (battleExitBtn) {
+    battleExitBtn.classList.toggle('hidden', !isRoomInBattle);
+    if (isRoomInBattle) {
+      updateExitRoomButtonAppearance(battleExitBtn);
+    }
   }
 }
 
@@ -1607,9 +1705,20 @@ function updateMuteButtonUI() {
   muteBtn.setAttribute('aria-pressed', String(sound.muted));
 }
 
+function isMobileDevice() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)')?.matches;
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  const touchSmall = (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024;
+  return Boolean(coarse || mobileUa || touchSmall);
+}
+
 function updateVibrateButtonUI() {
   const vibeBtn = $('btn-vibrate');
   if (!vibeBtn) return;
+  const isMobile = isMobileDevice();
+  vibeBtn.classList.toggle('hidden', !isMobile);
+  if (!isMobile) return;
   vibeBtn.textContent = sound.vibrateEnabled ? '📳 振動ON' : '📴 振動OFF';
   vibeBtn.setAttribute('aria-pressed', String(sound.vibrateEnabled));
 }
@@ -1651,12 +1760,30 @@ function refreshAllLobbyUI() {
     <span class="stat-pill">回避<strong>${Math.round((baseStats.evadeRate || 0) * 100)}%</strong></span>
   `;
 
+  // アコーディオン閉じた時の最小限サマリー更新
+  const profMain = $('acc-profile-summary-main');
+  if (profMain) {
+    profMain.textContent = `${sessionAvatar || '🗡️'} ${sessionDisplayName}`;
+  }
+  const jobMain = $('acc-job-summary-main');
+  if (jobMain) {
+    jobMain.textContent = `${currentJob.icon} ${currentJob.name} ・ 回避${Math.round(
+      (baseStats.evadeRate || 0) * 100
+    )}% / HP ${baseStats.maxHp} / ATK ${baseStats.atk} / SPD ${baseStats.spd}`;
+  }
+  const hubMain = $('acc-hub-summary-main');
+  if (hubMain) {
+    const jobUpLv = getJobTotalUpgradeLevel(saveData, currentJob.id);
+    hubMain.textContent = `魔石 ◆${saveData.gems.toLocaleString()} ・ ${currentJob.name}育成 +${jobUpLv}`;
+  }
+
   renderJobSelector();
   renderDifficultySelector();
 
   // 入室前パネル vs ルーム待機室パネル切替
   $('lobby-entry-panel').classList.toggle('hidden', appState.inWaitingRoom);
   $('lobby-room-panel').classList.toggle('hidden', !appState.inWaitingRoom);
+  $('lobby-room-launch-bar').classList.toggle('hidden', !appState.inWaitingRoom);
 
   if (appState.inWaitingRoom) {
     renderWaitingRoomPanel();
@@ -1793,6 +1920,13 @@ function renderDifficultySelector() {
     curDiff.description
   )}`;
 
+  const diffMain = $('acc-difficulty-summary-main');
+  if (diffMain) {
+    diffMain.textContent = `${curDiff.label}（${curDiff.nameJa}） ・ 敵×${curDiff.enemyHpMul.toFixed(
+      1
+    )} / 魔石×${curDiff.gemMul.toFixed(1)}`;
+  }
+
   const launchBtn = $('btn-launch-coop');
   if (launchBtn) {
     launchBtn.textContent = `このメンバーでダンジョンへ出撃！（${curDiff.label}・${curDiff.bossInterval}F毎ボス） →`;
@@ -1801,8 +1935,7 @@ function renderDifficultySelector() {
 
 function renderWaitingRoomPanel() {
   $('display-room-code').textContent = net.roomCode || '------';
-  $('display-transport-mode').textContent =
-    net.transportType === 'local-bc' ? 'ローカルタブ間P2P' : 'WebRTC P2P';
+  updateExitRoomButtonAppearance($('btn-room-exit'));
 
   const activeList = appState.roomParticipants.filter((p) => !p.disconnected);
   $('member-count').textContent = String(activeList.length);
@@ -2242,9 +2375,12 @@ function renderBattleUI() {
       })
       .join('');
 
-    const buffsHtml = (p.buffs || [])
-      .map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`)
-      .join('');
+    const castChipHtml = p.pendingCast
+      ? `<span class="cast-chip">🕯 詠唱中: ${escapeHtml(p.pendingCast.skillName)}</span>`
+      : '';
+    const buffsHtml =
+      castChipHtml +
+      (p.buffs || []).map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`).join('');
 
     const card = document.createElement('div');
     card.className = [
@@ -2445,12 +2581,20 @@ function renderTimelineTrack(state) {
       ? 'NOW'
       : item.isBonusTurn
       ? '連続!'
+      : item.isCastRelease
+      ? '🕯発動'
       : idx === 1
       ? 'NEXT'
       : `#${idx + 1}`;
 
     node.innerHTML = `
-      ${item.isCharging ? '<span class="tl-charge-dot" title="強撃チャージ中">⚠</span>' : ''}
+      ${
+        item.isCharging
+          ? '<span class="tl-charge-dot" title="強撃チャージ中">⚠</span>'
+          : item.isCasting
+          ? '<span class="tl-charge-dot" title="詠唱発動予定">🕯</span>'
+          : ''
+      }
       <span class="tl-order">${orderLabel}</span>
       <span class="tl-icon" aria-hidden="true">${escapeHtml(item.icon)}</span>
       <span class="tl-name">${escapeHtml(item.name)}</span>
@@ -2501,10 +2645,19 @@ function renderCommandPanel(state) {
       state.players.find((p) => p.id === state.activeUnitId) ||
       state.enemies.find((e) => e.id === state.activeUnitId);
     banner.className = 'turn-banner';
-    banner.innerHTML = `
-      <span>待機中：現在は <strong>${escapeHtml(activeUnit?.name || '...')}</strong> の手番です</span>
-      <span class="turn-banner-sub">タイムラインを見ながらチャットで作戦相談しよう</span>
-    `;
+    if (activeUnit?.pendingCast) {
+      banner.innerHTML = `
+        <span>🕯 <strong>${escapeHtml(activeUnit.name)}</strong> の『${escapeHtml(
+        activeUnit.pendingCast.skillName
+      )}』詠唱完了！ 発動中…</span>
+        <span class="turn-banner-sub">大魔法／召喚が自動発動します</span>
+      `;
+    } else {
+      banner.innerHTML = `
+        <span>待機中：現在は <strong>${escapeHtml(activeUnit?.name || '...')}</strong> の手番です</span>
+        <span class="turn-banner-sub">タイムラインを見ながらチャットで作戦相談しよう</span>
+      `;
+    }
   }
 
   if (!displayPlayer) return;
@@ -2841,14 +2994,10 @@ function spawnFloatingText(containerEl, text, className) {
 }
 
 // ==================== ユーティリティ ====================
-function buildInviteUrl(roomCode, forTestTab = false) {
+function buildInviteUrl(roomCode) {
   const url = new URL(window.location.href);
   url.searchParams.set('room', roomCode);
-  if (forTestTab) {
-    url.searchParams.set('guest_test', '1');
-  } else {
-    url.searchParams.delete('guest_test');
-  }
+  url.searchParams.delete('guest_test');
   return url.toString();
 }
 

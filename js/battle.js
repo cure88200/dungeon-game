@@ -147,6 +147,7 @@ function createHumanPlayerObject(p, idx = 0) {
     gauge: 0,
     alive: true,
     freeTurnActive: false,
+    pendingCast: null,
     skills: [...jobDef.starterSkills],
     cooldowns: {},
     buffs: [],
@@ -474,6 +475,7 @@ export function setupFloorBattle(state, floor) {
     const openingCnt = p.relics?.relic_opening_dash || 0;
     p.gauge = Math.min(100, 15 + idx * 6 + openingCnt * 35);
     p.freeTurnActive = false;
+    p.pendingCast = null;
     p.buffs = [];
     p.cooldowns = {};
   });
@@ -623,6 +625,31 @@ function onUnitTurnStart(state, unit) {
   }
 }
 
+function applyPreviewSkillToSimUnits(simUnits, actorSim, skill, targetId) {
+  if (!actorSim || !skill) return;
+  const targets = resolveSimTargets(simUnits, actorSim, skill, targetId);
+  for (const t of targets) {
+    if (skill.power > 0 && actorSim.bonusDelayOnHit > 0 && t.side === 'enemy') {
+      t.gauge = Math.max(0, t.gauge - actorSim.bonusDelayOnHit);
+    }
+    if (skill.delayAmount && t.side === 'enemy') {
+      const totalDelay = skill.delayAmount + actorSim.extraSkillDelay;
+      t.gauge = Math.max(0, t.gauge - totalDelay);
+    }
+    if (skill.hasteAmount && t.side === 'player' && t.id !== actorSim.id) {
+      const totalHaste = skill.hasteAmount + actorSim.extraSkillHaste;
+      t.gauge = Math.min(150, t.gauge + totalHaste);
+    }
+  }
+  if (skill.summonHasteAmount) {
+    for (const su of simUnits) {
+      if (su.isSummon && su.ownerId === actorSim.id) {
+        su.gauge = Math.min(150, su.gauge + skill.summonHasteAmount);
+      }
+    }
+  }
+}
+
 /**
  * 行動順タイムラインを先読みシミュレーションする（向こう9手番分）
  */
@@ -638,6 +665,9 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       ownerId: u.ownerId || null,
       isBoss: !!u.isBoss,
       isCharging: !!u.isCharging,
+      isCasting: Boolean(u.pendingCast),
+      pendingCastSkillId: u.pendingCast?.skillId || null,
+      pendingCastTargetId: u.pendingCast?.targetId || null,
       gauge: u.gauge,
       spd: eff.spd,
       bonusDelayOnHit: eff.bonusDelayOnHit || 0,
@@ -653,6 +683,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
   const activeSim = simUnits.find((u) => u.id === state.activeUnitId) || null;
 
   if (!previewAction && activeSim) {
+    const curIsCastRelease = activeSim.isCasting;
     result.push({
       unitId: activeSim.id,
       name: activeSim.name,
@@ -660,13 +691,25 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       side: activeSim.side,
       isBoss: activeSim.isBoss,
       isCharging: activeSim.isCharging,
+      isCasting: curIsCastRelease,
+      isCastRelease: curIsCastRelease,
       isCurrent: true,
       gaugeNow: Math.round(activeSim.gauge),
     });
-    activeSim.gauge = Math.max(0, activeSim.gauge - 100);
+    if (curIsCastRelease && activeSim.pendingCastSkillId) {
+      const cSkill = SKILLS[activeSim.pendingCastSkillId];
+      applyPreviewSkillToSimUnits(simUnits, activeSim, cSkill, activeSim.pendingCastTargetId);
+      activeSim.gauge = Math.max(-75, activeSim.gauge - (cSkill?.gaugeCost ?? 100));
+      activeSim.isCasting = false;
+      activeSim.pendingCastSkillId = null;
+      activeSim.pendingCastTargetId = null;
+    } else {
+      activeSim.gauge = Math.max(0, activeSim.gauge - 100);
+    }
   } else if (previewAction && activeSim && previewAction.actorId === activeSim.id) {
     const skill = SKILLS[previewAction.skillId];
     if (skill) {
+      const willCastStart = (skill.castTurns || 0) > 0;
       result.push({
         unitId: activeSim.id,
         name: activeSim.name,
@@ -674,40 +717,27 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         side: activeSim.side,
         isBoss: activeSim.isBoss,
         isCharging: activeSim.isCharging,
+        isCasting: willCastStart,
         isCurrent: true,
         gaugeNow: Math.round(activeSim.gauge),
       });
 
-      if (skill.freeTurn) {
-        activeSim.freeTurnSim = true;
+      if (willCastStart) {
+        activeSim.gauge = Math.max(-30, activeSim.gauge - (skill.castGaugeCost ?? 90));
+        activeSim.isCasting = true;
+        activeSim.pendingCastSkillId = skill.id;
+        activeSim.pendingCastTargetId = previewAction.targetId;
       } else {
-        let nextG = activeSim.gauge - (skill.gaugeCost ?? 100);
-        if (skill.hasteAmount && skill.targetType === 'ally_all') {
-          nextG += skill.hasteAmount + activeSim.extraSkillHaste;
-        }
-        activeSim.gauge = Math.max(-55, nextG);
-      }
-
-      const targets = resolveSimTargets(simUnits, activeSim, skill, previewAction.targetId);
-      for (const t of targets) {
-        if (skill.power > 0 && activeSim.bonusDelayOnHit > 0 && t.side === 'enemy') {
-          t.gauge = Math.max(0, t.gauge - activeSim.bonusDelayOnHit);
-        }
-        if (skill.delayAmount && t.side === 'enemy') {
-          const totalDelay = skill.delayAmount + activeSim.extraSkillDelay;
-          t.gauge = Math.max(0, t.gauge - totalDelay);
-        }
-        if (skill.hasteAmount && t.side === 'player' && t.id !== activeSim.id) {
-          const totalHaste = skill.hasteAmount + activeSim.extraSkillHaste;
-          t.gauge = Math.min(150, t.gauge + totalHaste);
-        }
-      }
-      if (skill.summonHasteAmount) {
-        for (const su of simUnits) {
-          if (su.isSummon && su.ownerId === activeSim.id) {
-            su.gauge = Math.min(150, su.gauge + skill.summonHasteAmount);
+        if (skill.freeTurn) {
+          activeSim.freeTurnSim = true;
+        } else {
+          let nextG = activeSim.gauge - (skill.gaugeCost ?? 100);
+          if (skill.hasteAmount && skill.targetType === 'ally_all') {
+            nextG += skill.hasteAmount + activeSim.extraSkillHaste;
           }
+          activeSim.gauge = Math.max(-75, nextG);
         }
+        applyPreviewSkillToSimUnits(simUnits, activeSim, skill, previewAction.targetId);
       }
     }
   }
@@ -723,6 +753,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         side: freeU.side,
         isBoss: freeU.isBoss,
         isCharging: freeU.isCharging,
+        isCasting: freeU.isCasting,
         isCurrent: false,
         isBonusTurn: true,
         gaugeNow: 100,
@@ -753,6 +784,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     const pick = ready[0];
     if (!pick) break;
 
+    const releaseCast = Boolean(pick.isCasting && pick.pendingCastSkillId);
     result.push({
       unitId: pick.id,
       name: pick.name,
@@ -760,11 +792,22 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       side: pick.side,
       isBoss: pick.isBoss,
       isCharging: pick.isCharging,
+      isCasting: releaseCast,
+      isCastRelease: releaseCast,
       isCurrent: false,
       gaugeNow: Math.round(pick.gauge),
     });
 
-    pick.gauge = Math.max(0, pick.gauge - 100);
+    if (releaseCast) {
+      const cSkill = SKILLS[pick.pendingCastSkillId];
+      applyPreviewSkillToSimUnits(simUnits, pick, cSkill, pick.pendingCastTargetId);
+      pick.gauge = Math.max(-75, pick.gauge - (cSkill?.gaugeCost ?? 100));
+      pick.isCasting = false;
+      pick.pendingCastSkillId = null;
+      pick.pendingCastTargetId = null;
+    } else {
+      pick.gauge = Math.max(0, pick.gauge - 100);
+    }
   }
 
   return result;
@@ -800,6 +843,9 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
   if (state.activeUnitId !== actor.id) {
     return { ok: false, reason: 'まだあなたの手番ではありません。' };
   }
+  if (actor.pendingCast) {
+    return { ok: false, reason: '現在は詠唱中です。' };
+  }
 
   const skill = SKILLS[skillId];
   if (!skill || !actor.skills.includes(skillId)) {
@@ -814,13 +860,117 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     return { ok: false, reason: '有効な対象がいません。' };
   }
 
+  // 1ターン詠唱スキルは詠唱開始（必要ならHPコスト先払い＋ゲージ消費）へ移行
+  if ((skill.castTurns || 0) > 0) {
+    const castImpacts = [];
+    if (skill.selfHpCostRatio && actor.hp > 1) {
+      const preEff = getEffectiveStats(actor);
+      const hpCost = Math.min(
+        actor.hp - 1,
+        Math.max(1, Math.round(preEff.maxHp * skill.selfHpCostRatio))
+      );
+      actor.hp -= hpCost;
+      castImpacts.push({
+        targetId: actor.id,
+        targetName: actor.name,
+        damage: hpCost,
+      });
+      appendBattleLog(
+        state,
+        `🩸 ${actor.name}は詠唱の代償として HP ${hpCost} を捧げた！`,
+        'danger'
+      );
+    }
+
+    actor.pendingCast = {
+      skillId: skill.id,
+      skillName: skill.name,
+      icon: skill.icon,
+      targetId: targetId || '',
+    };
+    actor.freeTurnActive = false;
+    actor.gauge = Math.min(140, Math.max(-30, actor.gauge - (skill.castGaugeCost ?? 90)));
+    castImpacts.push({
+      targetId: actor.id,
+      targetName: actor.name,
+      buffName: `🕯詠唱: ${skill.name}`,
+    });
+
+    appendBattleLog(
+      state,
+      `🕯 ${actor.icon} ${actor.name}は『${skill.name}』の詠唱を開始した！（次ターン発動）`,
+      'buff'
+    );
+
+    state.actionSeq += 1;
+    state.lastActionEvent = {
+      seq: state.actionSeq,
+      actorId: actor.id,
+      actorClientId: actor.clientId,
+      actorName: actor.name,
+      side: 'player',
+      isCastStart: true,
+      skillId: skill.id,
+      skillName: skill.name,
+      sfx: 'charge',
+      impacts: castImpacts,
+      statsDelta: {
+        actorClientId: actor.clientId,
+        damage: 0,
+        skillUsed: 0,
+        partyKills: 0,
+      },
+    };
+
+    checkBattleOutcomeOrAdvance(state);
+    return { ok: true, castingStarted: true };
+  }
+
+  return resolveSkillActivationEffects(state, actor, skill, targets, targetId, {
+    isCastRelease: false,
+  });
+}
+
+/**
+ * 詠唱完了状態のプレイヤー手番を自動発動させる（ホスト側タイマーから呼び出し）
+ */
+export function executePendingCastTurn(state) {
+  if (state.phase !== 'battle') return null;
+  const actor = state.players.find(
+    (p) => !p.isSummon && p.id === state.activeUnitId && p.alive && p.hp > 0 && p.pendingCast
+  );
+  if (!actor) return null;
+
+  const castInfo = actor.pendingCast;
+  actor.pendingCast = null;
+  const skill = SKILLS[castInfo.skillId];
+  if (!skill) {
+    checkBattleOutcomeOrAdvance(state);
+    return null;
+  }
+
+  const targets = resolveActualTargets(state, actor, skill, castInfo.targetId);
+  if (targets.length === 0) {
+    checkBattleOutcomeOrAdvance(state);
+    return null;
+  }
+
+  const res = resolveSkillActivationEffects(state, actor, skill, targets, castInfo.targetId, {
+    isCastRelease: true,
+  });
+  return res.event || state.lastActionEvent;
+}
+
+/** スキルの実効効果（ダメージ・遅延・回復・バフ・召喚）を解決してターンを進める共通ヘルパー */
+function resolveSkillActivationEffects(state, actor, skill, targets, targetId, opts = {}) {
+  const isCastRelease = Boolean(opts.isCastRelease);
   const impacts = [];
   let totalDamageDealt = 0;
   let killsThisAction = 0;
   let anyCrit = false;
 
-  // 0. 自傷コスト処理（バーサーカーの『ブラッドレイジ』等）
-  if (skill.selfHpCostRatio && actor.hp > 1) {
+  // 0. 即時発動スキルの自傷コスト処理（詠唱スキルは詠唱開始時に支払い済み）
+  if (!isCastRelease && skill.selfHpCostRatio && actor.hp > 1) {
     const preEff = getEffectiveStats(actor);
     const hpCost = Math.min(actor.hp - 1, Math.max(1, Math.round(preEff.maxHp * skill.selfHpCostRatio)));
     actor.hp -= hpCost;
@@ -912,9 +1062,10 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
 
       const critText = isCrit ? '【CRITICAL!】' : '';
       const delayText = totalDelayApplied > 0 ? ` (ゲージ-${totalDelayApplied})` : '';
+      const castTag = isCastRelease ? '[詠唱発動] ' : '';
       appendBattleLog(
         state,
-        `${actor.icon} ${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
+        `${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
         isCrit ? 'crit' : 'player'
       );
       if (defeated) {
@@ -1057,9 +1208,10 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
       });
     }
     if (skill.id === 'summon_order' && mySummons.length > 0) {
+      const atkPct = Math.round((skill.summonBuff?.value || 0.45) * 100);
       appendBattleLog(
         state,
-        `📣 ${actor.name}の『${skill.name}』！ 召喚獣全員のATK+40% ＆ 行動ゲージ +${skill.summonHasteAmount} 加速！`,
+        `📣 ${actor.name}の『${skill.name}』！ 召喚獣全員のATK+${atkPct}% ＆ 行動ゲージ +${skill.summonHasteAmount} 加速！`,
         'buff'
       );
     }
@@ -1070,12 +1222,12 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     actor.cooldowns[skill.id] = skill.cooldown;
   }
 
-  // 4. 行動後ゲージ処理（二回行動スキル / 双翼のフェザー / アルカナ判定）
+  // 4. 行動後ゲージ処理（二回行動スキル / 双翼のフェザー / アルカナ判定 / 高コスト硬直）
   let triggeredFeather = false;
   if (skill.freeTurn) {
     actor.freeTurnActive = true;
   } else {
-    let nextGauge = Math.max(-55, actor.gauge - (skill.gaugeCost ?? 100));
+    let nextGauge = Math.max(-75, actor.gauge - (skill.gaugeCost ?? 100));
     if (skill.hasteAmount && (skill.targetType === 'ally_all' || targetId === actor.id)) {
       nextGauge += skill.hasteAmount + effActor.extraSkillHaste;
     }
@@ -1095,7 +1247,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
         'buff'
       );
     }
-    actor.gauge = Math.min(140, Math.max(-55, nextGauge));
+    actor.gauge = Math.min(140, Math.max(-75, nextGauge));
   }
 
   const basicActionIds = new Set([
@@ -1119,6 +1271,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     actorName: actor.name,
     side: 'player',
     isSummonCall: Boolean(skill.summonKey),
+    isCastRelease,
     skillId: skill.id,
     skillName: skill.name,
     sfx: anyCrit ? 'crit' : skill.sfx,
@@ -1133,7 +1286,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
   };
 
   checkBattleOutcomeOrAdvance(state);
-  return { ok: true };
+  return { ok: true, event: state.lastActionEvent };
 }
 
 function resolveActualTargets(state, actor, skill, targetId) {
@@ -1396,19 +1549,19 @@ export function executeSummonTurn(state) {
     sfx = 'heavy';
     if (Math.random() < 0.5) {
       actionName = '地獄の業火';
-      power = 1.15;
+      power = 1.7;
       targets = aliveEnemies;
     } else {
       actionName = 'クリムゾンフレイム';
-      power = 1.75;
+      power = 2.6;
       targets = [pickRandomTarget(aliveEnemies)];
     }
   } else if (actor.summonKey === 'fenrir') {
     actionName = '疾風連牙';
     sfx = 'delay';
-    power = 1.28;
-    bonusCritRate = 0.25;
-    delayAmount = 32;
+    power = 1.85;
+    bonusCritRate = 0.4;
+    delayAmount = 45;
     // 最も行動が近い（ゲージが高い）敵を優先して遅延させる
     const fastestEnemy = aliveEnemies.slice().sort((a, b) => b.gauge - a.gauge)[0];
     targets = fastestEnemy ? [fastestEnemy] : [];
@@ -1559,6 +1712,7 @@ function applyDamageToPlayer(player, rawAtk) {
     player.alive = false;
     player.gauge = 0;
     player.freeTurnActive = false;
+    player.pendingCast = null;
   }
   return {
     damage,

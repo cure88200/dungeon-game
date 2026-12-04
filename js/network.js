@@ -86,7 +86,7 @@ export class NetworkManager {
     this.role = 'solo';
     this.transportType = 'solo';
     this.roomCode = 'SOLO';
-    this._emitStatus('ソロモード準備完了');
+    this._emitStatus('ソロプレイ中');
   }
 
   /** ホストとして部屋を作成する */
@@ -102,7 +102,7 @@ export class NetworkManager {
     if (typeof window.Peer === 'undefined') {
       // PeerJS CDNが読み込めないオフライン環境ではローカルチャンネルモードで起動
       this.transportType = 'local-bc';
-      this._emitStatus(`ルーム [${this.roomCode}] 開設（ローカルタブ間通信モード）`);
+      this._emitStatus(`ルーム [${this.roomCode}] で待機中`);
       return { roomCode: this.roomCode, transport: this.transportType };
     }
 
@@ -114,7 +114,7 @@ export class NetworkManager {
         if (!settled) {
           settled = true;
           this.transportType = 'local-bc';
-          this._emitStatus(`ルーム [${this.roomCode}] 開設（ローカル通信フォールバック）`);
+          this._emitStatus(`ルーム [${this.roomCode}] で待機中`);
           resolve({ roomCode: this.roomCode, transport: this.transportType });
         }
       }, 6000);
@@ -128,7 +128,7 @@ export class NetworkManager {
           settled = true;
           clearTimeout(fallbackTimer);
           this.transportType = 'webrtc';
-          this._emitStatus(`ルーム [${this.roomCode}] で待機中 (WebRTC P2P)`);
+          this._emitStatus(`ルーム [${this.roomCode}] で待機中`);
           resolve({ roomCode: this.roomCode, transport: 'webrtc' });
         });
 
@@ -148,7 +148,7 @@ export class NetworkManager {
             }
             settled = true;
             this.transportType = 'local-bc';
-            this._emitStatus(`ルーム [${this.roomCode}] 開設（ローカル通信モード）`);
+            this._emitStatus(`ルーム [${this.roomCode}] で待機中`);
             resolve({ roomCode: this.roomCode, transport: 'local-bc' });
           }
         });
@@ -220,7 +220,7 @@ export class NetworkManager {
             send: (msg) => conn.send(msg),
             close: () => conn.close(),
           };
-          this._emitStatus(`ルーム [${cleanCode}] に参加しました！ (WebRTC P2P)`);
+          this._emitStatus(`ルーム [${cleanCode}] に参加中`);
 
           // 参加リクエスト（アンロックリスト・育成データ付き）を送信
           this.sendToHost({
@@ -396,7 +396,7 @@ export class NetworkManager {
           connected = true;
           clearTimeout(timer);
           this.transportType = 'local-bc';
-          this._emitStatus(`ルーム [${cleanCode}] に参加しました！（ローカル通信）`);
+          this._emitStatus(`ルーム [${cleanCode}] に参加中`);
           resolve();
         }
         this.callbacks.onMessageFromHost?.(packet.msg);
