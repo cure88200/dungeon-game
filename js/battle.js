@@ -42,6 +42,7 @@ export function getEffectiveStats(unit) {
       turnRegenRatio: 0,
       passiveDmgReduction: 0,
       damageBonusMul: 1,
+      relicGemBonus: 0,
     };
   }
 
@@ -52,11 +53,18 @@ export function getEffectiveStats(unit) {
   const vitalCnt = relics.relic_vital_heart || 0;
   const luckyDiceCnt = relics.relic_lucky_dice || 0;
   const ironCnt = relics.relic_iron_plate || 0;
+  const focusCharmCnt = relics.relic_focus_charm || 0;
+  const bucklerCnt = relics.relic_brass_buckler || 0;
+  const scoutCapeCnt = relics.relic_scout_cape || 0;
   const vampCnt = relics.relic_vamp_fang || 0;
   const lensCnt = relics.relic_skill_lens || 0;
   const gloveCnt = relics.relic_assassin_glove || 0;
   const guardianCnt = relics.relic_guardian_emblem || 0;
   const idolCnt = relics.relic_berserk_idol || 0;
+  const bloodChaliceCnt = relics.relic_blood_chalice || 0;
+  const goldPouchCnt = relics.relic_gold_pouch || 0;
+  const thornCnt = relics.relic_counter_thorn || 0;
+  const quiverCnt = relics.relic_quick_quiver || 0;
   const cloakCnt = relics.relic_phantom_cloak || 0;
   const mirrorCnt = relics.relic_mirror_feather || 0;
   const regenCnt = relics.relic_regen_orb || 0;
@@ -64,15 +72,27 @@ export function getEffectiveStats(unit) {
   const gearCnt = relics.relic_chrono_gear || 0;
   const featherCnt = relics.relic_twin_feather || 0;
   const critCnt = relics.relic_crit_lens || 0;
+  const dodgeSandalCnt = relics.relic_dodge_sandal || 0;
+  const tomeCnt = relics.relic_mystic_tome || 0;
+  const moonCnt = relics.relic_moon_pendant || 0;
+  const rageCnt = relics.relic_rage_gauntlet || 0;
+  const bellCnt = relics.relic_miracle_bell || 0;
   const crimsonCnt = relics.relic_crimson_heart || 0;
   const tempestCnt = relics.relic_tempest_core || 0;
   const prismCnt = relics.relic_infinity_prism || 0;
   const crownCnt = relics.relic_abyss_crown || 0;
+  const chronosCnt = relics.relic_chronos_eye || 0;
+  const seraphCnt = relics.relic_seraph_wing || 0;
+  const overloadCnt = relics.relic_overload_core || 0;
 
   const hpMul =
     1 +
     vitalCnt * 0.25 +
     guardianCnt * 0.16 +
+    bucklerCnt * 0.12 +
+    goldPouchCnt * 0.05 +
+    thornCnt * 0.14 +
+    bellCnt * 0.10 +
     crimsonCnt * 0.30 +
     prismCnt * 0.12 +
     crownCnt * 0.20;
@@ -82,25 +102,50 @@ export function getEffectiveStats(unit) {
     1 +
     powerCnt * 0.20 +
     idolCnt * 0.15 +
+    scoutCapeCnt * 0.08 +
+    bloodChaliceCnt * 0.12 +
+    goldPouchCnt * 0.05 +
+    rageCnt * 0.24 +
     crimsonCnt * 0.25 +
     prismCnt * 0.12 +
     crownCnt * 0.20;
   let spdMul =
     1 +
     swiftCnt * 0.16 +
+    focusCharmCnt * 0.06 +
     cloakCnt * 0.08 +
     gloveCnt * 0.10 +
+    goldPouchCnt * 0.05 +
+    quiverCnt * 0.14 +
+    bellCnt * 0.10 +
     tempestCnt * 0.25 +
     prismCnt * 0.12 +
-    crownCnt * 0.20;
-  let evadeAdd = cloakCnt * 0.12 + mirrorCnt * 0.10 + tempestCnt * 0.15;
+    crownCnt * 0.20 +
+    chronosCnt * 0.22;
+  let evadeAdd =
+    cloakCnt * 0.12 +
+    mirrorCnt * 0.10 +
+    scoutCapeCnt * 0.06 +
+    dodgeSandalCnt * 0.14 +
+    moonCnt * 0.08 +
+    tempestCnt * 0.15 +
+    seraphCnt * 0.16;
   let critAdd =
     critCnt * 0.22 +
     luckyDiceCnt * 0.08 +
+    focusCharmCnt * 0.06 +
     gloveCnt * 0.10 +
     mirrorCnt * 0.12 +
-    prismCnt * 0.15;
-  let critDmgAdd = critCnt * 0.40 + luckyDiceCnt * 0.15 + idolCnt * 0.22;
+    tomeCnt * 0.08 +
+    prismCnt * 0.15 +
+    overloadCnt * 0.18;
+  let critDmgAdd =
+    critCnt * 0.40 +
+    luckyDiceCnt * 0.15 +
+    idolCnt * 0.22 +
+    thornCnt * 0.15 +
+    rageCnt * 0.30 +
+    overloadCnt * 0.45;
 
   let hasAtkUpBuff = false;
   for (const b of unit.buffs || []) {
@@ -149,15 +194,29 @@ export function getEffectiveStats(unit) {
     critRate: Math.min(0.95, (unit.baseCritRate || 0.08) + critAdd),
     critDmg: (unit.baseCritDmg || 1.5) + critDmgAdd,
     evadeRate: Math.min(0.75, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
-    lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10,
-    bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10,
-    extraSkillDelay: gearCnt * 15 + (isChrono ? 15 : 0),
+    lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10 + bloodChaliceCnt * 0.08,
+    bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
+    extraSkillDelay: gearCnt * 15 + chronosCnt * 12 + (isChrono ? 15 : 0),
     extraSkillHaste: isChrono ? 15 : 0,
-    featherChance: Math.min(0.85, baseFeatherChance + prismCnt * 0.18),
+    featherChance: Math.min(0.85, baseFeatherChance + prismCnt * 0.18 + bellCnt * 0.12 + seraphCnt * 0.22),
     tricksterChance: isTrickster ? 0.22 : 0,
-    turnRegenRatio: crownCnt * 0.10 + regenCnt * 0.06,
-    passiveDmgReduction: Math.min(0.65, (isKnight ? 0.15 : 0) + ironCnt * 0.07 + guardianCnt * 0.08),
-    damageBonusMul: 1 + lensCnt * 0.12 + echoCnt * 0.18,
+    turnRegenRatio: crownCnt * 0.10 + regenCnt * 0.06 + moonCnt * 0.05 + seraphCnt * 0.08,
+    passiveDmgReduction: Math.min(
+      0.65,
+      (isKnight ? 0.15 : 0) +
+        ironCnt * 0.07 +
+        guardianCnt * 0.08 +
+        bucklerCnt * 0.04 +
+        thornCnt * 0.06
+    ),
+    damageBonusMul:
+      1 +
+      lensCnt * 0.12 +
+      echoCnt * 0.18 +
+      quiverCnt * 0.08 +
+      tomeCnt * 0.22 +
+      overloadCnt * 0.28,
+    relicGemBonus: goldPouchCnt * 0.15,
   };
 }
 
@@ -192,6 +251,7 @@ function createHumanPlayerObject(p, idx = 0) {
     freeTurnActive: false,
     pendingCast: null,
     aimStacks: 0,
+    potions: Math.min(3, Math.max(0, Math.floor(Number(p.potions ?? p.plannedPotions) || 0))),
     skills: [...jobDef.starterSkills],
     cooldowns: {},
     buffs: [],
@@ -519,7 +579,11 @@ export function setupFloorBattle(state, floor) {
     const openingCnt = p.relics?.relic_opening_dash || 0;
     const lensCnt = p.relics?.relic_skill_lens || 0;
     const echoCnt = p.relics?.relic_echo_stone || 0;
-    p.gauge = Math.min(100, 15 + idx * 6 + openingCnt * 35 + lensCnt * 10 + echoCnt * 20);
+    const sandalCnt = p.relics?.relic_dodge_sandal || 0;
+    p.gauge = Math.min(
+      100,
+      15 + idx * 6 + openingCnt * 35 + lensCnt * 10 + echoCnt * 20 + sandalCnt * 18
+    );
     p.freeTurnActive = false;
     p.pendingCast = null;
     p.aimStacks = 0;
@@ -876,6 +940,76 @@ function resolveSimTargets(simUnits, actor, skill, targetId) {
 }
 
 /**
+ * 自分のターン中にターン・CTゲージ消費なしで回復ポーションを使用する（自分・味方・召喚獣対象可）
+ */
+export function useBattlePotion(state, clientId, targetId) {
+  if (!state || state.phase !== 'battle') {
+    return { ok: false, reason: '現在は戦闘フェーズではありません。' };
+  }
+
+  const actor = state.players.find((p) => !p.isSummon && p.clientId === clientId);
+  if (!actor || !actor.alive) {
+    return { ok: false, reason: '行動可能なキャラクターがいません。' };
+  }
+  if (state.activeUnitId !== actor.id) {
+    return { ok: false, reason: 'まだあなたの手番ではありません。' };
+  }
+  if (actor.pendingCast) {
+    return { ok: false, reason: '詠唱中は使用できません。' };
+  }
+  if ((actor.potions || 0) <= 0) {
+    return { ok: false, reason: '持ち込んだポーションが残っていません。' };
+  }
+
+  const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+  const target = alivePlayers.find((p) => p.id === targetId) || actor;
+  const targetEff = getEffectiveStats(target);
+  target.maxHp = targetEff.maxHp;
+
+  if (target.hp >= target.maxHp) {
+    return { ok: false, reason: `${target.name}のHPはすでに満タンです。` };
+  }
+
+  const entryBaseHp = target.baseMaxHp || target.maxHp;
+  const healAmt = Math.max(1, Math.round(entryBaseHp * 0.2));
+  target.hp = Math.min(target.maxHp, target.hp + healAmt);
+  actor.potions -= 1;
+
+  appendBattleLog(
+    state,
+    `🧪 ${actor.name}はポーションを使用（ターン消費なし）！ ${target.name}のHPが ${healAmt} 回復した！（残 ${actor.potions}個）`,
+    'heal'
+  );
+
+  state.actionSeq += 1;
+  state.lastActionEvent = {
+    seq: state.actionSeq,
+    actorId: actor.id,
+    actorClientId: actor.clientId,
+    actorName: actor.name,
+    side: 'player',
+    isPotionUse: true,
+    sfx: 'heal',
+    impacts: [
+      {
+        targetId: target.id,
+        targetName: target.name,
+        heal: healAmt,
+      },
+    ],
+    statsDelta: {
+      actorClientId: actor.clientId,
+      damage: 0,
+      skillUsed: 0,
+      partyKills: 0,
+    },
+  };
+
+  state.timeline = predictTimeline(state);
+  return { ok: true, healAmt, remainingPotions: actor.potions, event: state.lastActionEvent };
+}
+
+/**
  * プレイヤーのコマンド選択を実行する（ホスト側で検証・計算）
  */
 export function executePlayerAction(state, clientId, skillId, targetId) {
@@ -1062,22 +1196,37 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
 
     const totalCritRate = Math.min(0.98, effActor.critRate + (skill.bonusCritRate || 0));
+    const hitMin = Math.max(1, skill.randomHits?.min || skill.hitCount || 1);
+    const hitMax = Math.max(hitMin, skill.randomHits?.max || skill.hitCount || 1);
+    const plannedHits =
+      hitMin === hitMax
+        ? hitMin
+        : hitMin + Math.floor(Math.random() * (hitMax - hitMin + 1));
 
     for (const target of targets) {
-      const isCrit = Math.random() < totalCritRate;
-      if (isCrit) anyCrit = true;
-
+      let dmg = 0;
+      let isCrit = false;
+      let critCount = 0;
       const chargeBreakMul = target.isCharging && skill.delayAmount ? 1.3 : 1.0;
-      const variance = 0.94 + Math.random() * 0.12;
-      let rawDmg =
-        effActor.atk *
-        effectivePower *
-        (effActor.damageBonusMul || 1) *
-        chargeBreakMul *
-        variance;
-      if (isCrit) rawDmg *= effActor.critDmg;
 
-      const dmg = Math.max(1, Math.round(rawDmg));
+      for (let h = 0; h < plannedHits; h++) {
+        const hitCrit = Math.random() < totalCritRate;
+        if (hitCrit) {
+          isCrit = true;
+          anyCrit = true;
+          critCount += 1;
+        }
+        const variance = 0.94 + Math.random() * 0.12;
+        let rawDmg =
+          effActor.atk *
+          effectivePower *
+          (effActor.damageBonusMul || 1) *
+          chargeBreakMul *
+          variance;
+        if (hitCrit) rawDmg *= effActor.critDmg;
+        dmg += Math.max(1, Math.round(rawDmg));
+      }
+
       target.hp = Math.max(0, target.hp - dmg);
       totalDamageDealt += dmg;
 
@@ -1107,19 +1256,30 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         targetName: target.name,
         damage: dmg,
         isCrit,
+        hitCount: plannedHits,
+        critCount,
         delay: totalDelayApplied,
         chargeBreak: chargeBreakMul > 1,
         defeated,
       });
 
-      const critText = isCrit ? '【CRITICAL!】' : '';
-      const delayText = totalDelayApplied > 0 ? ` (ゲージ-${totalDelayApplied})` : '';
       const castTag = isCastRelease ? '[詠唱発動] ' : '';
-      appendBattleLog(
-        state,
-        `${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
-        isCrit ? 'crit' : 'player'
-      );
+      const delayText = totalDelayApplied > 0 ? ` (ゲージ-${totalDelayApplied})` : '';
+      if (plannedHits > 1) {
+        const multiCritText = critCount > 0 ? `【CRITICAL ×${critCount}!】` : '';
+        appendBattleLog(
+          state,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』(${plannedHits}連射)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${delayText}`,
+          isCrit ? 'crit' : 'player'
+        );
+      } else {
+        const critText = isCrit ? '【CRITICAL!】' : '';
+        appendBattleLog(
+          state,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
+          isCrit ? 'crit' : 'player'
+        );
+      }
       if (defeated) {
         appendBattleLog(state, `✨ ${target.name} を撃破した！`, 'kill');
       }
@@ -1154,7 +1314,32 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         targetName: actor.name,
         heal: vampHeal,
       });
-      appendBattleLog(state, `🦇 紅月の牙で ${actor.name} のHPが ${vampHeal} 吸収回復！`, 'heal');
+      appendBattleLog(state, `🩸 HP吸収で ${actor.name} のHPが ${vampHeal} 回復！`, 'heal');
+    }
+
+    // スキル固有の自己回復（紅蓮の蝕光など）
+    if (skill.selfHealRatioOnCast && actor.alive) {
+      const castHeal = Math.max(1, Math.round(effActor.maxHp * skill.selfHealRatioOnCast));
+      actor.maxHp = effActor.maxHp;
+      actor.hp = Math.min(actor.maxHp, actor.hp + castHeal);
+      impacts.push({ targetId: actor.id, targetName: actor.name, heal: castHeal });
+      appendBattleLog(state, `🌑 『${skill.name}』の効果で ${actor.name} のHPが ${castHeal} 回復！`, 'heal');
+    }
+
+    // 攻撃と同時に味方全体ゲージ加速を行うスキル（星屑のオーバードライブ等）
+    if (skill.partyHasteAmount) {
+      const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+      for (const p of alivePlayers) {
+        if (p.id !== actor.id) {
+          p.gauge = Math.min(145, p.gauge + skill.partyHasteAmount);
+        }
+        impacts.push({ targetId: p.id, targetName: p.name, haste: skill.partyHasteAmount });
+      }
+      appendBattleLog(
+        state,
+        `🌠 『${skill.name}』の余波で味方全体の行動ゲージが +${skill.partyHasteAmount} 加速！`,
+        'buff'
+      );
     }
 
     // アルカナ『デスティニードロー』のランダム味方全体支援効果
@@ -1298,6 +1483,9 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
     if (skill.randomPartyBonus && impacts.some((imp) => imp.haste === 35 && imp.targetId === actor.id)) {
       nextGauge += 35;
+    }
+    if (skill.partyHasteAmount) {
+      nextGauge += skill.partyHasteAmount;
     }
 
     if (effActor.featherChance > 0 && Math.random() < effActor.featherChance) {

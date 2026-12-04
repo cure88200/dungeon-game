@@ -8,6 +8,7 @@ import {
   JOBS,
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
+  SHOP_ITEMS,
   getInitialUnlockedIds,
 } from './data.js';
 import { extractSingleEmoji } from './emojis.js';
@@ -66,6 +67,7 @@ export function createDefaultSave() {
     selectedJobId: 'swordmaster',
     preferredDifficulty: 'normal',
     gems: 20, // 初回から少し育成を試せるよう初期魔石を20付与
+    potionStock: 0, // 拠点ショップで購入・保管できる回復ポーションストック
     jobUpgrades,
     stats: {
       totalKills: 0,
@@ -138,6 +140,7 @@ export function normalizeSaveData(raw) {
     selectedJobId: validJobId,
     preferredDifficulty: validDifficulty,
     gems: Math.max(0, Math.floor(Number(raw.gems ?? def.gems) || 0)),
+    potionStock: Math.max(0, Math.floor(Number(raw.potionStock) || 0)),
     jobUpgrades: normalizedJobUpgrades,
     stats: {
       totalKills: Math.max(0, Math.floor(Number(raw.stats?.totalKills) || 0)),
@@ -270,6 +273,45 @@ export function purchaseUpgrade(jobId, upgradeId) {
   save.jobUpgrades[jobId][upgradeId] = curLv + 1;
   const saved = saveDataToStorage(save);
   return { ok: true, save: saved, newLevel: curLv + 1 };
+}
+
+/** 拠点ショップで回復ポーション3個セットを購入する（◆3 で 3つ増加） */
+export function purchasePotionPack() {
+  const save = loadSaveData();
+  const pack = SHOP_ITEMS.potion_pack;
+  const cost = pack?.costGems ?? 3;
+  const qty = pack?.packQuantity ?? 3;
+  if (save.gems < cost) {
+    return { ok: false, reason: `星屑の魔石が足りません（必要: ◆${cost}）`, save };
+  }
+  save.gems -= cost;
+  save.potionStock = (save.potionStock || 0) + qty;
+  const saved = saveDataToStorage(save);
+  return { ok: true, save: saved, added: qty, cost };
+}
+
+/** ダンジョン出撃時に拠点ストックから最大 maxCarry 個まで持ち込み分を引き落とす */
+export function consumeRunEntryPotions(maxCarry = 3) {
+  const save = loadSaveData();
+  const cap = Math.max(0, Math.floor(Number(maxCarry) || 0));
+  const stock = Math.max(0, Math.floor(Number(save.potionStock) || 0));
+  const brought = Math.min(cap, stock);
+  if (brought > 0) {
+    save.potionStock = stock - brought;
+    saveDataToStorage(save);
+  }
+  return { brought, save: loadSaveData() };
+}
+
+/** ダンジョン帰還・終了時に未使用のポーションを拠点ストックへ返却する */
+export function returnUnusedPotionsToStock(remainingCount = 0) {
+  const safeRem = Math.max(0, Math.floor(Number(remainingCount) || 0));
+  const save = loadSaveData();
+  if (safeRem > 0) {
+    save.potionStock = (save.potionStock || 0) + safeRem;
+    return saveDataToStorage(save);
+  }
+  return save;
 }
 
 /** そのジョブの恒久育成＋ジョブ補正を反映したプレイヤー初期戦闘ステータスを算出 */

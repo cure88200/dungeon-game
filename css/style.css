@@ -843,7 +843,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .entry-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 1rem;
 }
 
@@ -852,10 +853,21 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 1.1rem;
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.entry-box-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.entry-box-actions {
+  margin-top: auto;
 }
 
 .entry-badge {
@@ -1208,6 +1220,31 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   justify-content: space-between;
   gap: 0.6rem;
   flex-wrap: wrap;
+}
+
+.shop-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.75rem;
+}
+
+.shop-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.shop-stock-pill {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--fg-emphasis);
+  margin-top: 0.15rem;
 }
 
 .upgrades-grid {
@@ -1880,15 +1917,43 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border-top: 1px solid var(--border-muted);
 }
 
-.relic-mini {
+.relic-mini,
+.relic-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 700;
   background: var(--bg-default);
   color: var(--fg-emphasis);
-  padding: 0.08rem 0.38rem;
+  padding: 0.12rem 0.42rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-default);
+  border: 1.5px solid var(--border-default);
+}
+
+.relic-mini-btn {
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.1s ease, outline-color 0.1s ease;
+}
+
+.relic-mini-btn:hover,
+.relic-mini-btn:focus-visible {
+  background: var(--bg-hover);
+  outline: 2px solid var(--border-emphasis);
+  outline-offset: 1px;
+}
+
+.relic-mini-btn.rarity-uncommon {
+  border-color: var(--rarity-uncommon-border);
+}
+
+.relic-mini-btn.rarity-rare {
+  border-color: var(--rarity-rare-border);
+}
+
+.relic-mini-btn.rarity-legendary {
+  border-color: var(--rarity-legendary-border);
 }
 
 /* ダメージ・回復ポップアップ演出（高コントラストピルタグでどの背景上でも鮮明） */
@@ -1987,6 +2052,28 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .turn-banner.my-turn .turn-banner-sub {
   color: var(--fg-default);
+}
+
+.battle-item-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.potion-use-btn {
+  font-family: var(--font-mono);
+  font-weight: 800;
+}
+
+.potion-hint {
+  font-size: 0.76rem;
+  color: var(--fg-muted);
 }
 
 .skills-grid {
@@ -2823,6 +2910,10 @@ details[open] > .accordion-summary .accordion-chevron {
 
 /* ---------- レスポンシブ対応 ---------- */
 @media (max-width: 720px) {
+  .entry-grid {
+    grid-template-columns: 1fr;
+  }
+
   .comm-acc-body {
     height: 280px;
   }

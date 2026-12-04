@@ -9,6 +9,7 @@ import {
   JOBS,
   SKILLS,
   RELICS,
+  SHOP_ITEMS,
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
@@ -28,6 +29,9 @@ import {
   getJobTotalUpgradeLevel,
   getUpgradeCost,
   purchaseUpgrade,
+  purchasePotionPack,
+  consumeRunEntryPotions,
+  returnUnusedPotionsToStock,
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
@@ -38,6 +42,7 @@ import {
   addLateJoinerToRun,
   predictTimeline,
   executePlayerAction,
+  useBattlePotion,
   executePendingCastTurn,
   executeEnemyTurn,
   executeSummonTurn,
@@ -69,6 +74,7 @@ const DEFAULT_CARD_ORDER = [
   'job',
   'room',
   'sortie',
+  'shop',
   'upgrades',
   'comm',
   'achievements',
@@ -124,6 +130,7 @@ const appState = {
   lastObservedFloor: 0,
   lastVibratedTurnKey: '',
   resultProcessedForRun: false,
+  localRunPotionsConsumed: false,
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
   renderedLogIds: new Set(),
   activeEmojiCatId: EMOJI_CATEGORIES[0].id,
@@ -328,6 +335,11 @@ function bindUIEvents() {
     if (net.role !== 'host') return;
     sound.play('click');
     launchDungeonFromHost();
+  });
+
+  // バトル中ポーション使用ボタン（自分のターンにターン消費なし）
+  $('btn-use-potion')?.addEventListener('click', () => {
+    triggerUsePotion();
   });
 
   // ロビーカードのドラッグ＆キーボード任意並び替え ＆ 並び順リセット
@@ -598,6 +610,7 @@ function buildMyParticipantProfile(isHostFlag = false) {
     jobId: validJobId,
     unlockedIds: [...saveData.unlockedIds],
     upgrades: getJobUpgrades(saveData, validJobId),
+    plannedPotions: Math.min(3, Math.max(0, Math.floor(Number(saveData.potionStock) || 0))),
     isHost: isHostFlag,
     disconnected: false,
   };
@@ -904,6 +917,19 @@ function handleHostReceiveMessage(senderClientId, msg) {
       break;
     }
 
+    case 'USE_POTION': {
+      if (!appState.gameState || !payload) return;
+      const res = useBattlePotion(
+        appState.gameState,
+        senderClientId,
+        typeof payload.targetId === 'string' ? payload.targetId : ''
+      );
+      if (res.ok) {
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
     case 'REWARD_SELECT': {
       if (!appState.gameState || !payload) return;
       const res = selectPlayerReward(
@@ -1022,6 +1048,15 @@ function handleGuestReceiveMessage(msg) {
       if (isFreshEntry) {
         resetPerRunTracking();
       }
+      if (!appState.localRunPotionsConsumed && payload.phase !== 'result') {
+        const myUnitInRun = payload.players?.find((p) => !p.isSummon && p.clientId === clientId);
+        if (myUnitInRun) {
+          const bringCap = Math.min(3, Math.max(0, Math.floor(Number(myUnitInRun.potions) || 0)));
+          const { save } = consumeRunEntryPotions(bringCap);
+          saveData = save;
+          appState.localRunPotionsConsumed = true;
+        }
+      }
       // 途中参加で初めてゲーム画面に入る際、過去ターンのSE・振動が一斉再生されないようスキップ
       if (!wasBattleScreen && (payload.actionSeq || 0) > appState.lastProcessedActionSeq) {
         appState.lastProcessedActionSeq = payload.actionSeq || 0;
@@ -1113,6 +1148,7 @@ function resetPerRunTracking() {
   appState.lastObservedFloor = 0;
   appState.lastVibratedTurnKey = '';
   appState.resultProcessedForRun = false;
+  appState.localRunPotionsConsumed = false;
   appState.runNewUnlocks = [];
   appState.selectedEnemyId = null;
   appState.selectedAllyId = clientId;
@@ -1128,11 +1164,16 @@ function resetPerRunTracking() {
 
 function startSoloRun() {
   net.startSolo(clientId);
+  resetPerRunTracking();
+  const { brought, save } = consumeRunEntryPotions(3);
+  saveData = save;
+  appState.localRunPotionsConsumed = true;
+
   const soloParticipant = buildMyParticipantProfile(true);
+  soloParticipant.potions = brought;
   appState.roomParticipants = [soloParticipant];
   recomputeHostUnionPool();
 
-  resetPerRunTracking();
   appState.gameState = createRunState(
     appState.roomParticipants,
     appState.unionUnlockedIds,
@@ -1146,15 +1187,21 @@ function startSoloRun() {
 
 function launchDungeonFromHost() {
   if (net.role !== 'host') return;
+  resetPerRunTracking();
+  const { brought, save } = consumeRunEntryPotions(3);
+  saveData = save;
+  appState.localRunPotionsConsumed = true;
+
   const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
   if (meIdx >= 0) {
-    appState.roomParticipants[meIdx] = buildMyParticipantProfile(true);
+    const hostProf = buildMyParticipantProfile(true);
+    hostProf.potions = brought;
+    appState.roomParticipants[meIdx] = hostProf;
   }
   const activeMembers = appState.roomParticipants.filter((p) => !p.disconnected);
   if (activeMembers.length === 0) return;
 
   recomputeHostUnionPool();
-  resetPerRunTracking();
 
   appState.gameState = createRunState(
     activeMembers,
@@ -1269,6 +1316,12 @@ function resolvePersistentAllySelection(state) {
     null;
 }
 
+function computeUnitGemBonusRatio(unit) {
+  if (!unit) return 0;
+  const eff = getEffectiveStats(unit);
+  return (unit.gemBonusRatio || 0) + (eff.relicGemBonus || 0);
+}
+
 /**
  * ホスト・ゲスト共通：最新の gameState を受け取ってログ・エフェクト・実績・画面描画を更新
  */
@@ -1331,9 +1384,18 @@ function processIncomingGameState(state) {
 
   if (state.phase === 'result' && state.resultSummary && !appState.resultProcessedForRun) {
     appState.resultProcessedForRun = true;
-    const myUnit = state.players.find((p) => p.clientId === clientId);
-    const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
+    const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
+    const bonusMul = 1 + computeUnitGemBonusRatio(myUnit);
     const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
+
+    if (appState.localRunPotionsConsumed && myUnit) {
+      const unusedPotions = Math.max(0, Math.floor(Number(myUnit.potions) || 0));
+      if (unusedPotions > 0) {
+        saveData = returnUnusedPotionsToStock(unusedPotions);
+        appendFeedItem(`🧪 未使用ポーション ${unusedPotions}個を拠点ストックへ持ち帰りました。`, 'system');
+      }
+      appState.localRunPotionsConsumed = false;
+    }
 
     const isVictory = Boolean(state.resultSummary.victory);
     const isRetreat = Boolean(state.resultSummary.retreated);
@@ -1463,6 +1525,33 @@ function triggerSkillCommand(skillId) {
       payload: {
         actorClientId: clientId,
         skillId,
+        targetId,
+      },
+    });
+  }
+}
+
+function triggerUsePotion() {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'battle') return;
+
+  const activePlayer = getControllableActivePlayer(state);
+  if (!activePlayer) return;
+
+  const targetId = appState.selectedAllyId || activePlayer.id;
+  appState.hoveredSkillId = null;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = useBattlePotion(state, activePlayer.clientId, targetId);
+    if (res.ok) {
+      onHostGameStateUpdated();
+    } else if (res.reason) {
+      showToast('使用不可', res.reason);
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'USE_POTION',
+      payload: {
         targetId,
       },
     });
@@ -2049,8 +2138,68 @@ function refreshAllLobbyUI() {
     renderWaitingRoomPanel();
   }
 
+  renderShopCard();
   renderUpgradesTab();
   renderAchievementsAndCodexTab();
+}
+
+/** ロビーの拠点ショップカードを描画する */
+function renderShopCard() {
+  const stock = Math.max(0, Math.floor(Number(saveData.potionStock) || 0));
+  const summaryMain = $('acc-shop-summary-main');
+  if (summaryMain) {
+    summaryMain.textContent = `ポーション所持 ${stock}個 ・ 魔石 ◆${saveData.gems.toLocaleString()}`;
+  }
+
+  const grid = $('shop-items-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  const item = SHOP_ITEMS.potion_pack;
+  if (!item) return;
+  const canBuy = saveData.gems >= item.costGems;
+
+  const card = document.createElement('div');
+  card.className = 'shop-card';
+  card.innerHTML = `
+    <div>
+      <div class="upgrade-top">
+        <span class="upgrade-icon" aria-hidden="true">${item.icon}</span>
+        <div>
+          <strong>${escapeHtml(item.name)}</strong>
+          <div class="shop-stock-pill">現在の拠点ストック: ${stock} 個（1探索の持込上限: ${item.maxCarryPerRun}個）</div>
+        </div>
+      </div>
+      <p class="upgrade-desc">${escapeHtml(item.description)}</p>
+    </div>
+    <button
+      id="btn-buy-potion-pack"
+      class="btn ${canBuy ? 'btn-primary' : 'btn-secondary'} btn-sm full-width"
+      type="button"
+      ${canBuy ? '' : 'disabled'}
+    >
+      ◆ ${item.costGems} 魔石で ${item.packQuantity}個 購入する
+    </button>
+  `;
+
+  card.querySelector('#btn-buy-potion-pack').addEventListener('click', () => {
+    const res = purchasePotionPack();
+    if (res.ok) {
+      saveData = res.save;
+      sound.play('buff');
+      sound.haptic('tap');
+      syncLocalProfileChange();
+      refreshAllLobbyUI();
+      showToast(
+        '購入完了',
+        `${item.icon} 回復ポーションを ${res.added}個 購入しました（拠点ストック: ${saveData.potionStock}個）`
+      );
+    } else if (res.reason) {
+      showToast('購入不可', res.reason);
+    }
+  });
+
+  grid.appendChild(card);
 }
 
 /** ロビーのジョブ（職業）選択グリッド＆詳細バーを描画 */
@@ -2364,6 +2513,7 @@ function renderUpgradesTab() {
 function renderAchievementsAndCodexTab() {
   const s = saveData.stats;
   $('lifetime-stats-bar').innerHTML = `
+    <span class="stat-pill">出撃回数<strong>${s.totalRuns || 0}回</strong></span>
     <span class="stat-pill">累計撃破数<strong>${s.totalKills}体</strong></span>
     <span class="stat-pill">最高到達階層<strong>Floor ${s.maxFloor}</strong></span>
     <span class="stat-pill">特殊スキル使用<strong>${s.totalSkillsUsed}回</strong></span>
@@ -2627,9 +2777,14 @@ function renderBattleUI() {
         const def = RELICS[rId];
         if (!def) return '';
         const safeCnt = Math.max(1, Math.floor(Number(cnt) || 1));
-        return `<span class="relic-mini" title="${escapeHtml(def.name)}: ${escapeHtml(
-          def.description
-        )}">${escapeHtml(def.icon)}${safeCnt > 1 ? `×${safeCnt}` : ''}</span>`;
+        const rarity = def.rarity || 'common';
+        return `<button
+          type="button"
+          class="relic-mini-btn rarity-${rarity}"
+          data-relic-id="${escapeHtml(rId)}"
+          title="${escapeHtml(def.name)}: ${escapeHtml(def.description)}（クリックで詳細・影響ステータス表示）"
+          aria-label="${escapeHtml(p.name)}の所持レリック ${escapeHtml(def.name)} ×${safeCnt} の詳細を表示"
+        >${escapeHtml(def.icon)}${safeCnt > 1 ? `×${safeCnt}` : ''}</button>`;
       })
       .join('');
 
@@ -2673,7 +2828,9 @@ function renderBattleUI() {
           </div>
           <div class="unit-spd-meta">${escapeHtml(jobLabel)} / ATK ${Number(eff.atk) || 0} / SPD ${
       Number(eff.spd) || 0
-    } / 回避 ${Math.round((eff.evadeRate || 0) * 100)}%</div>
+    } / 回避 ${Math.round((eff.evadeRate || 0) * 100)}%${
+      !isSummon ? ` / 🧪${Math.max(0, Number(p.potions) || 0)}` : ''
+    }</div>
         </div>
       </div>
 
@@ -2715,6 +2872,13 @@ function renderBattleUI() {
       ${relicsHtml ? `<div class="unit-relics-strip">${relicsHtml}</div>` : ''}
     `;
 
+    card.querySelectorAll('.relic-mini-btn').forEach((rBtn) => {
+      rBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        inspectUnitRelic(p, rBtn.dataset.relicId);
+      });
+    });
+
     if (p.alive) {
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
@@ -2737,6 +2901,7 @@ function renderBattleUI() {
       };
       card.addEventListener('click', selectThisAlly);
       card.addEventListener('keydown', (e) => {
+        if (e.target !== card) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           selectThisAlly();
@@ -2762,12 +2927,137 @@ function renderBattleUI() {
 
   $('overlay-result').classList.toggle('hidden', state.phase !== 'result');
   if (state.phase === 'result' && appState.resultProcessedForRun) {
-    const myUnit = state.players.find((p) => p.clientId === clientId);
+    const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
     const earned = Math.round(
-      (state.resultSummary?.baseGems || 0) * (1 + (myUnit?.gemBonusRatio || 0))
+      (state.resultSummary?.baseGems || 0) * (1 + computeUnitGemBonusRatio(myUnit))
     );
     renderResultOverlay(state, earned);
   }
+}
+
+/** 所持レリックの影響ステータスを計算して分かりやすく要約する */
+function buildRelicImpactSummary(unit, relicId, count) {
+  const eff = getEffectiveStats(unit);
+  const c = Math.max(1, Number(count) || 1);
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const parts = [];
+  const handlers = {
+    relic_power_ring: () => parts.push(`攻撃力 +${c * 20}% (現在 ATK ${eff.atk})`),
+    relic_swift_boots: () => parts.push(`素早さ +${c * 16}% (現在 SPD ${eff.spd})`),
+    relic_vital_heart: () => parts.push(`最大HP +${c * 25}% (現在 最大HP ${eff.maxHp})`),
+    relic_lucky_dice: () =>
+      parts.push(`会心率 +${c * 8}% (現在 ${pct(eff.critRate)}) ／ 会心威力 +${c * 15}% (現在 ${pct(eff.critDmg)})`),
+    relic_iron_plate: () =>
+      parts.push(`被ダメ軽減 +${c * 7}% (合計軽減 ${pct(eff.passiveDmgReduction)})`),
+    relic_focus_charm: () =>
+      parts.push(`会心率 +${c * 6}% (現在 ${pct(eff.critRate)}) ／ 素早さ +${c * 6}% (現在 SPD ${eff.spd})`),
+    relic_brass_buckler: () =>
+      parts.push(`最大HP +${c * 12}% (現在 ${eff.maxHp}) ／ 被ダメ軽減 +${c * 4}% (合計 ${pct(eff.passiveDmgReduction)})`),
+    relic_scout_cape: () =>
+      parts.push(`回避率 +${c * 6}% (現在 ${pct(eff.evadeRate)}) ／ 攻撃力 +${c * 8}% (現在 ATK ${eff.atk})`),
+    relic_vamp_fang: () => parts.push(`HP吸収 +${c * 15}% (合計吸収 ${pct(eff.lifesteal)})`),
+    relic_opening_dash: () => parts.push(`開始時ゲージ +${c * 35}`),
+    relic_skill_lens: () =>
+      parts.push(`総与ダメ +${c * 12}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 開始ゲージ +${c * 10}`),
+    relic_assassin_glove: () =>
+      parts.push(`会心率 +${c * 10}% (現在 ${pct(eff.critRate)}) ／ 素早さ +${c * 10}% (現在 SPD ${eff.spd})`),
+    relic_guardian_emblem: () =>
+      parts.push(`最大HP +${c * 16}% (現在 ${eff.maxHp}) ／ 被ダメ軽減 +${c * 8}% (合計 ${pct(eff.passiveDmgReduction)})`),
+    relic_berserk_idol: () =>
+      parts.push(`攻撃力 +${c * 15}% (現在 ATK ${eff.atk}) ／ 会心威力 +${c * 22}% (現在 ${pct(eff.critDmg)})`),
+    relic_blood_chalice: () =>
+      parts.push(`攻撃力 +${c * 12}% (現在 ATK ${eff.atk}) ／ HP吸収 +${c * 8}% (合計 ${pct(eff.lifesteal)})`),
+    relic_gold_pouch: () =>
+      parts.push(
+        `HP/ATK/SPD +${c * 5}% (HP ${eff.maxHp}・ATK ${eff.atk}・SPD ${eff.spd}) ／ 獲得魔石 +${c * 15}% (個人倍率 ${Math.round((1 + computeUnitGemBonusRatio(unit)) * 100)}%)`
+      ),
+    relic_counter_thorn: () =>
+      parts.push(
+        `最大HP +${c * 14}% (現在 ${eff.maxHp}) ／ 被ダメ軽減 +${c * 6}% ／ 会心威力 +${c * 15}% (現在 ${pct(eff.critDmg)})`
+      ),
+    relic_quick_quiver: () =>
+      parts.push(`素早さ +${c * 14}% (現在 SPD ${eff.spd}) ／ 総与ダメ +${c * 8}% (現在 ${eff.damageBonusMul.toFixed(2)}x)`),
+    relic_phantom_cloak: () =>
+      parts.push(`回避率 +${c * 12}% (現在 ${pct(eff.evadeRate)}) ／ 素早さ +${c * 8}% (現在 SPD ${eff.spd})`),
+    relic_mirror_feather: () =>
+      parts.push(`回避率 +${c * 10}% (現在 ${pct(eff.evadeRate)}) ／ 会心率 +${c * 12}% (現在 ${pct(eff.critRate)})`),
+    relic_regen_orb: () => parts.push(`毎ターンHP再生 +${c * 6}% (合計 ${pct(eff.turnRegenRatio)}/T)`),
+    relic_echo_stone: () =>
+      parts.push(`総与ダメ +${c * 18}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 開始ゲージ +${c * 20}`),
+    relic_chrono_gear: () =>
+      parts.push(
+        `攻撃時遅延 +${c * 12} (合計 -${eff.bonusDelayOnHit}) ／ 遅延スキル強化 +${c * 15} (合計 +${eff.extraSkillDelay})`
+      ),
+    relic_twin_feather: () =>
+      parts.push(`行動後ゲージ50維持確率 (合計 ${pct(eff.featherChance)})`),
+    relic_crit_lens: () =>
+      parts.push(`会心率 +${c * 22}% (現在 ${pct(eff.critRate)}) ／ 会心威力 +${c * 40}% (現在 ${pct(eff.critDmg)})`),
+    relic_dodge_sandal: () =>
+      parts.push(`回避率 +${c * 14}% (現在 ${pct(eff.evadeRate)}) ／ 開始ゲージ +${c * 18}`),
+    relic_mystic_tome: () =>
+      parts.push(`総与ダメ +${c * 22}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 会心率 +${c * 8}% (現在 ${pct(eff.critRate)})`),
+    relic_moon_pendant: () =>
+      parts.push(`毎ターン再生 +${c * 5}% (合計 ${pct(eff.turnRegenRatio)}/T) ／ 回避率 +${c * 8}% (現在 ${pct(eff.evadeRate)})`),
+    relic_rage_gauntlet: () =>
+      parts.push(`攻撃力 +${c * 24}% (現在 ATK ${eff.atk}) ／ 会心威力 +${c * 30}% (現在 ${pct(eff.critDmg)})`),
+    relic_miracle_bell: () =>
+      parts.push(
+        `最大HP/SPD +${c * 10}% (HP ${eff.maxHp}・SPD ${eff.spd}) ／ ゲージ50維持確率 +${c * 12}% (合計 ${pct(eff.featherChance)})`
+      ),
+    relic_crimson_heart: () =>
+      parts.push(
+        `最大HP +${c * 30}% (現在 ${eff.maxHp}) ／ 攻撃力 +${c * 25}% (現在 ATK ${eff.atk}) ／ HP吸収 +${c * 10}% (合計 ${pct(eff.lifesteal)})`
+      ),
+    relic_tempest_core: () =>
+      parts.push(
+        `素早さ +${c * 25}% (現在 SPD ${eff.spd}) ／ 回避率 +${c * 15}% (現在 ${pct(eff.evadeRate)}) ／ 攻撃時遅延 -${c * 10} (合計 -${eff.bonusDelayOnHit})`
+      ),
+    relic_infinity_prism: () =>
+      parts.push(
+        `HP/ATK/SPD +${c * 12}% (HP ${eff.maxHp}・ATK ${eff.atk}・SPD ${eff.spd}) ／ 会心率 +${c * 15}% (現在 ${pct(eff.critRate)}) ／ ゲージ50維持合計 ${pct(eff.featherChance)}`
+      ),
+    relic_abyss_crown: () =>
+      parts.push(
+        `HP/ATK/SPD +${c * 20}% (HP ${eff.maxHp}・ATK ${eff.atk}・SPD ${eff.spd}) ／ 毎ターン再生 +${c * 10}% (合計 ${pct(eff.turnRegenRatio)}/T)`
+      ),
+    relic_chronos_eye: () =>
+      parts.push(
+        `素早さ +${c * 22}% (現在 SPD ${eff.spd}) ／ 攻撃時遅延 -${c * 14} (合計 -${eff.bonusDelayOnHit}) ／ 遅延スキル +${c * 12}`
+      ),
+    relic_seraph_wing: () =>
+      parts.push(
+        `回避率 +${c * 16}% (現在 ${pct(eff.evadeRate)}) ／ 毎ターン再生 +${c * 8}% (合計 ${pct(eff.turnRegenRatio)}/T) ／ ゲージ50維持合計 ${pct(eff.featherChance)}`
+      ),
+    relic_overload_core: () =>
+      parts.push(
+        `総与ダメ +${c * 28}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 会心率 +${c * 18}% (現在 ${pct(eff.critRate)}) ／ 会心威力 +${c * 45}% (現在 ${pct(eff.critDmg)})`
+      ),
+  };
+  if (handlers[relicId]) {
+    handlers[relicId]();
+  }
+  return parts.join(' ／ ');
+}
+
+/** ダンジョン中で所持アイテムをクリックした時にポップアップ＆ログへ説明・影響ステータスを出力 */
+function inspectUnitRelic(unit, relicId) {
+  const def = RELICS[relicId];
+  if (!unit || !def) return;
+  const count = Math.max(1, Math.floor(Number(unit.relics?.[relicId]) || 1));
+  const rarityLabel = RARITY_LABELS[def.rarity || 'common'] || 'COMMON';
+  const impactText = buildRelicImpactSummary(unit, relicId, count);
+
+  sound.play('click');
+  sound.haptic('tap');
+
+  const bodyText = impactText
+    ? `${def.description} ｜ 影響: ${impactText}`
+    : def.description;
+  showToast(`${def.icon} ${def.name}×${count} [${rarityLabel}]（${unit.name}）`, bodyText);
+  appendFeedItem(
+    `🎒 [${unit.name}] ${def.icon} ${def.name}×${count} (${rarityLabel}): ${bodyText}`,
+    'system'
+  );
 }
 
 /**
@@ -2921,6 +3211,35 @@ function renderCommandPanel(state) {
 
   if (!displayPlayer) return;
 
+  // ポーションボタン更新（自分のターンにターン消費なしで味方・自分に使用可能）
+  const potionBtn = $('btn-use-potion');
+  const potionHint = $('potion-target-hint');
+  if (potionBtn && potionHint) {
+    const remPotions = Math.max(0, Math.floor(Number(displayPlayer.potions) || 0));
+    const allyTarget =
+      state.players.find((p) => p.id === appState.selectedAllyId && p.alive) || displayPlayer;
+    const targetEff = getEffectiveStats(allyTarget);
+    const healPreview = Math.max(
+      1,
+      Math.round((allyTarget.baseMaxHp || allyTarget.maxHp || 100) * 0.2)
+    );
+    const isTargetFull = allyTarget.hp >= targetEff.maxHp;
+    const canPotion = Boolean(controllable) && remPotions > 0 && allyTarget.alive && !isTargetFull;
+
+    potionBtn.textContent = `🧪 ポーション (残 ${remPotions}/3)`;
+    potionBtn.disabled = !canPotion;
+
+    if (remPotions <= 0) {
+      potionHint.textContent = 'ポーション残量なし（拠点ショップで魔石◆3→3個購入可能）';
+    } else if (!controllable) {
+      potionHint.textContent = '自分のターンになるとターン消費なしで使用できます';
+    } else if (isTargetFull) {
+      potionHint.textContent = `${allyTarget.name} のHPは満タンです（負傷した味方を選択可）`;
+    } else {
+      potionHint.textContent = `ターン消費なし → ${allyTarget.name} のHPを +${healPreview} 回復（基礎HPの20%）`;
+    }
+  }
+
   for (const skId of displayPlayer.skills) {
     const sk = SKILLS[skId];
     if (!sk) continue;
@@ -3049,7 +3368,7 @@ function renderContinueOverlay(state) {
   const interval = state.bossInterval || 5;
   const nextBossFloor = state.floor + interval;
   const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
-  const bonusMul = 1 + (myUnit?.gemBonusRatio || 0);
+  const bonusMul = 1 + computeUnitGemBonusRatio(myUnit);
   const estClearGems = Math.round(previewCurrentBaseGems(state, 'boss_clear') * bonusMul);
 
   $('continue-title').textContent = `Floor ${state.floor} ボス討伐完了！どうしますか？`;
@@ -3219,11 +3538,14 @@ function playActionVisuals(ev) {
       void unitEl.offsetWidth;
       unitEl.classList.add('unit-hit-shake');
 
-      const txt = imp.isCrit
-        ? `CRIT! -${imp.damage}`
-        : imp.guarded
-        ? `軽減 -${imp.damage}`
-        : `-${imp.damage}`;
+      const txt =
+        imp.hitCount > 1
+          ? `${imp.hitCount}連射! -${imp.damage}${imp.critCount > 0 ? ` (CRIT×${imp.critCount})` : ''}`
+          : imp.isCrit
+          ? `CRIT! -${imp.damage}`
+          : imp.guarded
+          ? `軽減 -${imp.damage}`
+          : `-${imp.damage}`;
       spawnFloatingText(unitEl, txt, imp.isCrit ? 'pop-crit' : 'pop-dmg');
     }
 

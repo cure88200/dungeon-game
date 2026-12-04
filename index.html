@@ -220,18 +220,24 @@
           <!-- A. 未入室モード（ソロ出撃 / 部屋作成 / ルーム参加） -->
           <div id="lobby-entry-panel" class="entry-grid">
             <div class="entry-box entry-solo">
-              <div class="entry-badge">SOLO PLAY</div>
-              <h2>⚡ ソロで即ダンジョン出撃</h2>
-              <button id="btn-start-solo" class="btn btn-primary btn-lg full-width" type="button">
-                ソロで今すぐ出撃する →
-              </button>
+              <div class="entry-box-head">
+                <div class="entry-badge">SOLO PLAY</div>
+                <h2>⚡ ソロで即ダンジョン出撃</h2>
+              </div>
+              <div class="entry-box-actions">
+                <button id="btn-start-solo" class="btn btn-primary btn-lg full-width" type="button">
+                  ソロで今すぐ出撃する →
+                </button>
+              </div>
             </div>
 
             <div class="entry-box entry-multi">
-              <div class="entry-badge badge-coop">MULTI PLAY</div>
-              <h2>🤝 ルーム作成 ／ 合流</h2>
-              <p>部屋を立てて招待URLを送るだけで合流。ダンジョン探索中の途中参加にも対応しています。</p>
-              <div class="multi-actions">
+              <div class="entry-box-head">
+                <div class="entry-badge badge-coop">MULTI PLAY</div>
+                <h2>🤝 ルーム作成 ／ 合流</h2>
+                <p>部屋を立てて招待URLを送るだけで合流。ダンジョン探索中の途中参加にも対応しています。</p>
+              </div>
+              <div class="entry-box-actions multi-actions">
                 <button id="btn-create-room" class="btn btn-primary full-width" type="button">
                   ＋ 新しく部屋を作る（ホスト）
                 </button>
@@ -263,7 +269,30 @@
           </div>
         </section>
 
-        <!-- 枠5: ジョブ別恒久育成（独立カード＆アコーディオン・初期折りたたみ） -->
+        <!-- 枠5: 拠点ショップ（育成カードの上に配置） -->
+        <details id="acc-shop" class="card lobby-acc-card sortable-card" data-card-id="shop">
+          <summary class="lobby-acc-summary">
+            <span class="acc-title-group">
+              <span class="acc-label">🛒 ショップ</span>
+              <strong id="acc-shop-summary-main" class="acc-summary-main">ポーション所持 0個 ・ 魔石 ◆0</strong>
+            </span>
+            <span class="acc-right-group">
+              <span class="acc-summary-sub">購入する</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="ショップカードの並び順を変更">⋮⋮</span>
+            </span>
+          </summary>
+          <div class="lobby-acc-body">
+            <div class="pane-intro">
+              <p><strong>◆ 星屑の魔石</strong> を使って回復ポーションを拠点ストックに補充できます（全ジョブで <strong>最大3つまで</strong> ダンジョンへ持ち込めます）。</p>
+            </div>
+            <div id="shop-items-grid" class="shop-items-grid">
+              <!-- JSでショップ商品カード描画 -->
+            </div>
+          </div>
+        </details>
+
+        <!-- 枠6: ジョブ別恒久育成（独立カード＆アコーディオン・初期折りたたみ） -->
         <details id="acc-upgrades" class="card lobby-acc-card sortable-card" data-card-id="upgrades">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
@@ -367,6 +396,14 @@
         <div class="card command-card">
           <div id="turn-status-banner" class="turn-banner" role="status" aria-live="polite">
             <!-- JSで現在誰のターンか＆選択中ターゲットを表示 -->
+          </div>
+          <div id="battle-item-bar" class="battle-item-bar">
+            <button id="btn-use-potion" class="btn btn-secondary btn-sm potion-use-btn" type="button">
+              🧪 ポーション (残 0/3)
+            </button>
+            <span id="potion-target-hint" class="potion-hint">
+              自分のターンにターン消費なしで使用可（対象基礎HPの20%回復）
+            </span>
           </div>
           <div id="skills-command-grid" class="skills-grid" role="group" aria-label="バトルスキルコマンド">
             <!-- JSでスキルコマンドボタン描画 -->
