@@ -99,7 +99,8 @@ export class NetworkManager {
     // 同一ブラウザ内オフライン時の保険として BroadcastChannel も待機させておく
     this._setupHostBroadcastFallback(this.roomCode);
 
-    if (typeof window.Peer === 'undefined') {
+    const hasPeerLib = await this._waitForPeerReady(5000);
+    if (!hasPeerLib || typeof window.Peer === 'undefined') {
       // PeerJS CDNが読み込めないオフライン環境ではローカルチャンネルモードで起動
       this.transportType = 'local-bc';
       this._emitStatus(`ルーム [${this.roomCode}] で待機中`);
@@ -117,7 +118,7 @@ export class NetworkManager {
           this._emitStatus(`ルーム [${this.roomCode}] で待機中`);
           resolve({ roomCode: this.roomCode, transport: this.transportType });
         }
-      }, 6000);
+      }, 9000);
 
       try {
         const peer = new window.Peer(fullPeerId, { debug: 1 });
@@ -163,6 +164,16 @@ export class NetworkManager {
     });
   }
 
+  /** PeerJSスクリプト読込完了を待機する（招待URL直後の競合防止） */
+  async _waitForPeerReady(timeoutMs = 5000) {
+    if (typeof window.Peer !== 'undefined') return true;
+    const deadline = Date.now() + timeoutMs;
+    while (typeof window.Peer === 'undefined' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return typeof window.Peer !== 'undefined';
+  }
+
   /** ゲストとして指定ルームIDへ接続する */
   async joinRoom(localClientId, roomCode, joinPayload) {
     const cleanCode = normalizeRoomCode(roomCode);
@@ -176,18 +187,24 @@ export class NetworkManager {
     this.roomCode = cleanCode;
     this._emitStatus(`ルーム [${cleanCode}] に接続中...`);
 
-    if (typeof window.Peer !== 'undefined') {
-      try {
-        await this._joinViaWebRTC(cleanCode, joinPayload);
-        return { roomCode: cleanCode, transport: 'webrtc' };
-      } catch (webrtcErr) {
-        console.warn('WebRTC接続失敗、同一ブラウザBroadcastChannelを試行します:', webrtcErr);
+    try {
+      const hasPeerLib = await this._waitForPeerReady(5000);
+      if (hasPeerLib && typeof window.Peer !== 'undefined') {
+        try {
+          await this._joinViaWebRTC(cleanCode, joinPayload);
+          return { roomCode: cleanCode, transport: 'webrtc' };
+        } catch (webrtcErr) {
+          console.warn('WebRTC接続失敗、同一ブラウザBroadcastChannelを試行します:', webrtcErr);
+        }
       }
-    }
 
-    // フォールバック：同一ブラウザ別タブのホストを探す
-    await this._joinViaBroadcastChannel(cleanCode, joinPayload);
-    return { roomCode: cleanCode, transport: 'local-bc' };
+      // フォールバック：同一ブラウザ別タブのホストを探す
+      await this._joinViaBroadcastChannel(cleanCode, joinPayload);
+      return { roomCode: cleanCode, transport: 'local-bc' };
+    } catch (err) {
+      this.cleanup();
+      throw err;
+    }
   }
 
   _joinViaWebRTC(cleanCode, joinPayload) {
@@ -197,16 +214,22 @@ export class NetworkManager {
       const peer = new window.Peer({ debug: 1 });
       this.peer = peer;
 
+      const releasePeer = () => {
+        try {
+          peer.destroy();
+        } catch (_) {}
+        if (this.peer === peer) {
+          this.peer = null;
+        }
+      };
+
       const timer = setTimeout(() => {
         if (!settled) {
           settled = true;
-          try {
-            peer.destroy();
-          } catch (_) {}
-          this.peer = null;
+          releasePeer();
           reject(new Error('WebRTC接続がタイムアウトしました。'));
         }
-      }, 6500);
+      }, 12000);
 
       peer.on('open', () => {
         const conn = peer.connect(targetPeerId, { reliable: true });
@@ -244,6 +267,7 @@ export class NetworkManager {
           if (!settled) {
             settled = true;
             clearTimeout(timer);
+            releasePeer();
             reject(err);
           }
         });
@@ -253,6 +277,7 @@ export class NetworkManager {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
+          releasePeer();
           reject(err);
         }
       });

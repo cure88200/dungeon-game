@@ -33,6 +33,16 @@
       </div>
 
       <button
+        id="btn-open-guide"
+        class="btn btn-secondary btn-sm header-mode-btn"
+        type="button"
+        title="ゲームルール・CTゲージ・ステータスの解説を開く"
+        aria-label="ゲーム解説メニューを開く"
+      >
+        📖 ルール
+      </button>
+
+      <button
         id="btn-theme-toggle"
         class="btn btn-secondary btn-sm"
         type="button"
@@ -167,128 +177,141 @@
           </div>
         </details>
 
-        <!-- 枠3: ルーム待機室（入室中のみ表示） -->
-        <section id="lobby-room-panel" class="card room-waiting-panel sortable-card hidden" data-card-id="room" aria-label="ルーム情報">
-          <div class="room-header-banner">
-            <div class="room-code-box">
-              <span class="room-code-label">ROOM ID</span>
-              <strong id="display-room-code" class="room-code-value">------</strong>
-            </div>
-            <div class="room-share-btns">
-              <button id="btn-copy-code" class="btn btn-secondary btn-sm" type="button">
-                IDコピー
-              </button>
-              <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">
-                招待URLコピー
-              </button>
-              <button id="btn-room-exit" class="btn btn-secondary btn-sm" type="button">
-                ルームを抜ける
-              </button>
+        <!-- 枠3: ルーム待機室（入室中のみ表示・アコーディオン折りたたみ対応） -->
+        <details id="lobby-room-panel" class="card lobby-acc-card room-waiting-panel sortable-card hidden" data-card-id="room" open aria-label="ルーム情報">
+          <summary class="lobby-acc-summary">
+            <span class="acc-title-group">
+              <span class="acc-label">MULTI</span>
+              <strong id="acc-room-summary-main" class="acc-summary-main">ルーム [------]</strong>
+            </span>
+            <span class="acc-right-group">
+              <span id="acc-room-summary-sub" class="acc-summary-sub">1 / 4人</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
               <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="ルームカードの並び順を変更">⋮⋮</span>
+            </span>
+          </summary>
+          <div class="lobby-acc-body">
+            <div class="room-header-banner">
+              <div class="room-code-box">
+                <span class="room-code-label">ROOM ID</span>
+                <strong id="display-room-code" class="room-code-value">------</strong>
+              </div>
+              <div class="room-share-btns">
+                <button id="btn-copy-code" class="btn btn-secondary btn-sm" type="button">
+                  IDコピー
+                </button>
+                <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">
+                  招待URLコピー
+                </button>
+                <button id="btn-room-exit" class="btn btn-secondary btn-sm" type="button">
+                  ルームを抜ける
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div class="room-members-section">
-            <div class="section-heading-row">
-              <h3>パーティメンバー (<span id="member-count">1</span>/4)</h3>
-              <span id="room-prefs-summary" class="pool-count-badge">速度: 通常 / 表示: 順番</span>
-            </div>
-            <div id="room-member-list" class="member-cards-grid">
-              <!-- JSで参加者カード描画 -->
-            </div>
-          </div>
-
-          <!-- 参加者全員のアンロック和集合（Union）ドロッププール表示 -->
-          <div class="union-pool-box">
-            <div class="section-heading-row">
-              <h3>共有ドロッププール（全員の解放アイテム合算）</h3>
-              <span id="union-pool-count" class="pool-count-badge">0 / 0 解放済み</span>
-            </div>
-            <div id="union-pool-icons" class="union-icons-row">
-              <!-- JSで解放済みレリック・スキルアイコンを並べる -->
-            </div>
-          </div>
-        </section>
-
-        <!-- 枠4: 難易度アコーディオン ＋ 出撃操作枠（出発ボタンの直上に難易度配置） -->
-        <section id="lobby-sortie-card" class="card sortie-card sortable-card" data-card-id="sortie" aria-label="ダンジョン出撃設定">
-          <details id="acc-difficulty" class="difficulty-acc">
-            <summary class="lobby-acc-summary compact-summary">
-              <span class="acc-title-group">
-                <span class="acc-label">難易度</span>
-                <strong id="acc-difficulty-summary-main" class="acc-summary-main">NORMAL（ノーマル）</strong>
-              </span>
-              <span class="acc-right-group">
-                <span id="acc-difficulty-summary-sub" class="acc-summary-sub">変更</span>
-                <span class="accordion-chevron" aria-hidden="true">▸</span>
-                <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="出撃カードの並び順を変更">⋮⋮</span>
-              </span>
-            </summary>
-            <div id="difficulty-selector-section" class="difficulty-section">
+            <div class="room-members-section">
               <div class="section-heading-row">
-                <h2>ダンジョン難易度</h2>
-                <span id="difficulty-host-hint" class="hint-text">高難易度ほど敵ステータス・獲得魔石が増加します</span>
+                <h3>パーティメンバー (<span id="member-count">1</span>/4)</h3>
+                <span id="room-prefs-summary" class="pool-count-badge">速度: 通常 / 表示: 順番</span>
               </div>
-              <div id="difficulty-options-grid" class="difficulty-grid" role="radiogroup" aria-label="ダンジョン難易度">
-                <!-- JSで CASUAL / NORMAL / HARD / INFERNO 描画 -->
-              </div>
-              <div id="difficulty-detail-bar" class="difficulty-detail-bar" aria-live="polite">
-                <!-- JSで選択中難易度の詳細を表示 -->
+              <div id="room-member-list" class="member-cards-grid">
+                <!-- JSで参加者カード描画 -->
               </div>
             </div>
-          </details>
+          </div>
+        </details>
 
-          <!-- A. 未入室モード（ソロ出撃 / 部屋作成 / ルーム参加） -->
-          <div id="lobby-entry-panel" class="entry-grid">
-            <div class="entry-box entry-solo">
-              <div class="entry-box-head">
-                <div class="entry-badge">SOLO PLAY</div>
-                <h2>⚡ ソロで即ダンジョン出撃</h2>
+        <!-- 枠4: 難易度アコーディオン ＋ 出撃・ルーム合流操作枠（カード全体も折りたたみ可能） -->
+        <details id="lobby-sortie-card" class="card lobby-acc-card sortie-card sortable-card" data-card-id="sortie" open aria-label="ダンジョン出撃設定">
+          <summary class="lobby-acc-summary">
+            <span class="acc-title-group">
+              <span class="acc-label">出撃</span>
+              <strong id="acc-sortie-summary-main" class="acc-summary-main">ダンジョン出撃 ／ ルーム作成・合流</strong>
+            </span>
+            <span class="acc-right-group">
+              <span id="acc-sortie-summary-sub" class="acc-summary-sub">難易度: NORMAL</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="出撃カードの並び順を変更">⋮⋮</span>
+            </span>
+          </summary>
+          <div class="lobby-acc-body">
+            <details id="acc-difficulty" class="difficulty-acc">
+              <summary class="lobby-acc-summary compact-summary">
+                <span class="acc-title-group">
+                  <span class="acc-label">難易度</span>
+                  <strong id="acc-difficulty-summary-main" class="acc-summary-main">NORMAL（ノーマル）</strong>
+                </span>
+                <span class="acc-right-group">
+                  <span id="acc-difficulty-summary-sub" class="acc-summary-sub">変更</span>
+                  <span class="accordion-chevron" aria-hidden="true">▸</span>
+                </span>
+              </summary>
+              <div id="difficulty-selector-section" class="difficulty-section">
+                <div class="section-heading-row">
+                  <h2>ダンジョン難易度</h2>
+                  <span id="difficulty-host-hint" class="hint-text">高難易度ほど敵ステータス・獲得魔石が増加します</span>
+                </div>
+                <div id="difficulty-options-grid" class="difficulty-grid" role="radiogroup" aria-label="ダンジョン難易度">
+                  <!-- JSで CASUAL / NORMAL / HARD / INFERNO 描画 -->
+                </div>
+                <div id="difficulty-detail-bar" class="difficulty-detail-bar" aria-live="polite">
+                  <!-- JSで選択中難易度の詳細を表示 -->
+                </div>
               </div>
-              <div class="entry-box-actions">
-                <button id="btn-start-solo" class="btn btn-primary btn-lg full-width" type="button">
-                  ソロで今すぐ出撃する →
-                </button>
-              </div>
-            </div>
+            </details>
 
-            <div class="entry-box entry-multi">
-              <div class="entry-box-head">
-                <div class="entry-badge badge-coop">MULTI PLAY</div>
-                <h2>🤝 ルーム作成 ／ 合流</h2>
-                <p>部屋を立てて招待URLを送るだけで合流。ダンジョン探索中の途中参加にも対応しています。</p>
-              </div>
-              <div class="entry-box-actions multi-actions">
-                <button id="btn-create-room" class="btn btn-primary full-width" type="button">
-                  ＋ 新しく部屋を作る（ホスト）
-                </button>
-                <div class="join-row">
-                  <label for="input-room-code" class="sr-only">ルームID</label>
-                  <input
-                    id="input-room-code"
-                    class="text-input mono-input"
-                    type="text"
-                    maxlength="16"
-                    placeholder="ルームID (例: A7K9P2)"
-                  />
-                  <button id="btn-join-room" class="btn btn-secondary" type="button">
-                    合流する
+            <!-- A. 未入室モード（ソロ出撃 / 部屋作成 / ルーム参加） -->
+            <div id="lobby-entry-panel" class="entry-grid">
+              <div class="entry-box entry-solo">
+                <div class="entry-box-head">
+                  <div class="entry-badge">SOLO PLAY</div>
+                  <h2>⚡ ソロで即ダンジョン出撃</h2>
+                </div>
+                <div class="entry-box-actions">
+                  <button id="btn-start-solo" class="btn btn-primary btn-lg full-width" type="button">
+                    ソロで今すぐ出撃する →
                   </button>
                 </div>
               </div>
+
+              <div class="entry-box entry-multi">
+                <div class="entry-box-head">
+                  <div class="entry-badge badge-coop">MULTI PLAY</div>
+                  <h2>🤝 ルーム作成 ／ 合流</h2>
+                  <p>部屋を立てて招待URLを送るだけで合流。ダンジョン探索中の途中参加にも対応しています。</p>
+                </div>
+                <div class="entry-box-actions multi-actions">
+                  <button id="btn-create-room" class="btn btn-primary full-width" type="button">
+                    ＋ 新しく部屋を作る（ホスト）
+                  </button>
+                  <div class="join-row">
+                    <label for="input-room-code" class="sr-only">ルームID</label>
+                    <input
+                      id="input-room-code"
+                      class="text-input mono-input"
+                      type="text"
+                      maxlength="16"
+                      placeholder="ルームID (例: A7K9P2)"
+                    />
+                    <button id="btn-join-room" class="btn btn-secondary" type="button">
+                      合流する
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- B. 入室中モードの出撃バー -->
+            <div id="lobby-room-launch-bar" class="room-launch-bar hidden">
+              <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
+                このメンバーでダンジョンへ出撃！ →
+              </button>
+              <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
+                ホストが出撃ボタンを押すのを待っています…（ジョブ変更や育成・チャットが可能です）
+              </p>
             </div>
           </div>
-
-          <!-- B. 入室中モードの出撃バー -->
-          <div id="lobby-room-launch-bar" class="room-launch-bar hidden">
-            <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
-              このメンバーでダンジョンへ出撃！ →
-            </button>
-            <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
-              ホストが出撃ボタンを押すのを待っています…（ジョブ変更や育成・チャットが可能です）
-            </p>
-          </div>
-        </section>
+        </details>
 
         <!-- 枠5: 拠点ショップ（育成カードの上に配置） -->
         <details id="acc-shop" class="card lobby-acc-card sortable-card" data-card-id="shop">
@@ -714,6 +737,66 @@
 
       <div id="emoji-picker-grid" class="emoji-picker-grid" role="listbox" aria-label="絵文字一覧">
         <!-- JSで大量の絵文字ボタン描画 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ゲームルール＆ステータス解説モーダル -->
+  <div
+    id="modal-game-guide"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="guide-modal-title"
+  >
+    <div class="emoji-modal-box guide-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="guide-modal-title">📖 ルール・ゲージ・ステータス解説</h2>
+        <button id="btn-close-guide" class="btn btn-secondary btn-sm" type="button">
+          ✕ 閉じる
+        </button>
+      </div>
+
+      <div class="guide-scroll-body">
+        <section class="guide-section">
+          <h3>⏱ 行動ゲージ（CTB）・素早さ（SPD）・スキルCT の違い</h3>
+          <dl class="guide-def-list">
+            <dt>行動ゲージ（行動バー 0%〜100%）</dt>
+            <dd>味方や敵のカード下部に表示されるゲージです。<strong>100%に到達すると行動ターン</strong>が回ってきます。敵味方が交互ではなく、溜まった順に連続で動くこともあります。</dd>
+            <dt>素早さ（SPD）</dt>
+            <dd>行動ゲージが<strong>溜まる速度</strong>です。SPDが高いほど短い間隔で何度も手番が回ります。遅延攻撃（ゲージ削り）を受けると一時的に後退します。</dd>
+            <dt>スキルCT（クールタイム / 例: <code>CT:2T</code>）</dt>
+            <dd>大技や強力な補助スキルを使ったあとの<strong>再使用までの待機ターン数</strong>です。行動ゲージではなく「<strong>自分のターンが何回経過するとまた使えるか</strong>」を表します（通常攻撃などを使えば進みます）。</dd>
+            <dt>詠唱（1ターン準備）と 行動後硬直（マイナスゲージ）</dt>
+            <dd>魔術系・召喚系などの強力なスキルは、選択したターンは詠唱準備に入り、<strong>次の手番が回った瞬間に自動発動</strong>します。また、一部の超高火力技の後はゲージがマイナス（例: -30%）から再スタートし、次の行動まで少し時間がかかります。</dd>
+          </dl>
+        </section>
+
+        <section class="guide-section">
+          <h3>📊 ステータス・ジョブ上限会心・装備＆消耗品</h3>
+          <dl class="guide-def-list">
+            <dt>HP / ATK / SPD（基礎＆恒久育成）</dt>
+            <dd>ダンジョンで獲得した <strong>◆ 星屑の魔石</strong> で、ジョブごとに個別レベル（最大Lv.999）を恒久強化できます。</dd>
+            <dt>会心率のジョブ上限 ＆ 超過分の会心ダメージ変換</dt>
+            <dd>各ジョブには<strong>最大会心率（55%〜90%）</strong>が設定されています。育成・レリック・バフ・スキル補正などで最大会心率を超えた場合、<strong>超過した確率の半分（50%）が自動で会心威力（+〇〇%）へ上乗せ</strong>されます。</dd>
+            <dt>回避率・被ダメ軽減・バフ/デバフ</dt>
+            <dd>回避率が高いジョブは敵の攻撃を無効化（MISS）できます。ガードやナイトのパッシブ・レリックによる被ダメ軽減はダメージを割合で減少させます。</dd>
+            <dt>回復ポーション（最大3個持ち込み）</dt>
+            <dd>拠点ショップで <strong>◆ 魔石3個 → ポーション3個</strong> を補充できます。戦闘中、<strong>自分のターンを消費せず</strong>に自分または支援対象の味方の基礎最大HPの20%を回復できます。</dd>
+          </dl>
+        </section>
+
+        <section class="guide-section">
+          <h3>🗺 ダンジョン探索・レリック・マルチプレイ</h3>
+          <dl class="guide-def-list">
+            <dt>フロア進行と帰還レート（100% / 75% / 50%）</dt>
+            <dd>通常戦闘や中ボス（5F）・ラスボス（10F）を倒すと報酬でレリック・新スキル・魔石を獲得します。拠点へ持ち帰れる魔石は <strong>ボス撃破帰還 100% ／ 自主帰還 75% ／ 全滅帰還 50%</strong> です。</dd>
+            <dt>レリックとレア度（4等級）</dt>
+            <dd>ドロップ・所持レリックは <strong>COMMON / UNCOMMON / RARE / LEGENDARY</strong> の4等級に色分けされます。戦闘中に所持アイテムアイコンをタップすると効果と現在の影響数値を確認できます。</dd>
+            <dt>マルチプレイ・途中参加・速度/表示の多数決</dt>
+            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。探索中の途中合流は階層に応じた一時デバフ付きで即参戦でき、切断時は味方が代理操作できます。ヘッダーの「<strong>速度</strong>（通常/倍速・同数は倍速優先）」と「<strong>表示</strong>（順番/同時・同数は同時優先）」はルーム内の多数決で決まります。</dd>
+          </dl>
+        </section>
       </div>
     </div>
   </div>

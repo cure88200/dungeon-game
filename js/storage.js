@@ -318,7 +318,7 @@ export function returnUnusedPotionsToStock(remainingCount = 0) {
 export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
   const base = GAME_CONFIG.BASE_PLAYER_STATS;
   const job = JOBS[jobId] || JOBS.swordmaster;
-  const mods = job.statMods || { hpMul: 1, atkMul: 1, spdMul: 1, critAdd: 0 };
+  const mods = job.statMods || { hpMul: 1, atkMul: 1, spdMul: 1, critAdd: 0, maxCritRate: 0.75 };
 
   const hpLv = Number(upgrades?.hp) || 0;
   const atkLv = Number(upgrades?.atk) || 0;
@@ -329,12 +329,21 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
   const rawAtk = (base.atk + atkLv * 3) * mods.atkMul;
   const rawSpd = (base.spd + spdLv * 2) * mods.spdMul;
 
+  const maxCritRate = mods.maxCritRate ?? 0.75;
+  const rawCritRate = Math.max(0, base.critRate + luckLv * 0.03 + (mods.critAdd || 0));
+  const critOverflow = Math.max(0, rawCritRate - maxCritRate);
+  const pureCritDmg = base.critDmg + (jobId === 'trickster' ? 0.35 : 0);
+
   return {
     maxHp: Math.max(10, Math.round(rawHp)),
     atk: Math.max(1, Math.round(rawAtk)),
     spd: Math.max(5, Math.round(rawSpd)),
-    critRate: Math.min(0.85, base.critRate + luckLv * 0.03 + (mods.critAdd || 0)),
-    critDmg: base.critDmg + (jobId === 'trickster' ? 0.35 : 0),
+    rawCritRate,
+    maxCritRate,
+    critOverflow,
+    pureCritDmg,
+    critRate: Math.min(maxCritRate, rawCritRate),
+    critDmg: pureCritDmg + critOverflow * 0.5,
     evadeRate: Math.min(0.65, mods.evadeRate ?? base.evadeRate ?? 0.08),
     gemBonusRatio: luckLv * 0.1,
   };

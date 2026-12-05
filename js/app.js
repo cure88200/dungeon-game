@@ -310,15 +310,12 @@ window.addEventListener('DOMContentLoaded', () => {
   updateVibrateButtonUI();
   updateBattlePrefButtonsUI();
 
-  // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流試行
+  // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流試行（ロード完了待機＋自動リトライ付き）
   const roomParam = normalizeRoomCode(urlParams.get('room') || '');
   if (roomParam) {
     const roomInput = $('input-room-code');
     if (roomInput) roomInput.value = roomParam;
-    appendFeedItem(`🔗 招待URLを検知しました。ルーム [${roomParam}] への合流を試みます...`, 'system');
-    setTimeout(() => {
-      joinRoomFlow(roomParam);
-    }, 350);
+    autoJoinFromInviteUrl(roomParam);
   }
 });
 
@@ -328,6 +325,23 @@ function bindUIEvents() {
   $('btn-theme-toggle').addEventListener('click', () => {
     sound.play('click');
     applyTheme(currentTheme === 'dark-hc' ? 'light-hc' : 'dark-hc');
+  });
+
+  // ゲームルール＆ステータス解説モーダル開閉
+  $('btn-open-guide')?.addEventListener('click', () => {
+    sound.play('click');
+    openGameGuideModal();
+  });
+
+  $('btn-close-guide')?.addEventListener('click', () => {
+    sound.play('click');
+    closeGameGuideModal();
+  });
+
+  $('modal-game-guide')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-game-guide')) {
+      closeGameGuideModal();
+    }
   });
 
   // ゲームスピード切替（通常 / 倍速）
@@ -370,8 +384,14 @@ function bindUIEvents() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('modal-emoji-picker').classList.contains('hidden')) {
-      closeEmojiPickerModal();
+    if (e.key === 'Escape') {
+      if (!$('modal-emoji-picker').classList.contains('hidden')) {
+        closeEmojiPickerModal();
+      }
+      const guideModal = $('modal-game-guide');
+      if (guideModal && !guideModal.classList.contains('hidden')) {
+        closeGameGuideModal();
+      }
     }
   });
 
@@ -680,6 +700,16 @@ function renderEmojiPickerGrid() {
   grid.appendChild(frag);
 }
 
+function openGameGuideModal() {
+  const modal = $('modal-game-guide');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeGameGuideModal() {
+  const modal = $('modal-game-guide');
+  if (modal) modal.classList.add('hidden');
+}
+
 function selectMyEmoji(emojiStr) {
   sound.play('click');
   sessionAvatar = extractSingleEmoji(emojiStr, '🗡️');
@@ -804,25 +834,71 @@ async function createRoomFlow() {
   }
 }
 
-async function joinRoomFlow(rawCode) {
+async function autoJoinFromInviteUrl(roomParam) {
+  appendFeedItem(`🔗 招待URLを検知しました。ルーム [${roomParam}] への合流を試みます...`, 'system');
+
+  // deferスクリプト・ネットワーク準備完了を待つ（最大4.5秒）
+  if (document.readyState !== 'complete') {
+    await new Promise((resolve) => {
+      const done = () => resolve();
+      window.addEventListener('load', done, { once: true });
+      setTimeout(done, 4500);
+    });
+  }
+  await new Promise((r) => setTimeout(r, 400));
+
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // すでにユーザーが別ルーム参加／ソロ戦闘開始済みの場合は中断
+    if (appState.inWaitingRoom || appState.screen === 'battle') return;
+
+    const isLast = attempt === maxAttempts;
+    const ok = await joinRoomFlow(roomParam, {
+      suppressErrorToast: !isLast,
+      attemptLabel: attempt > 1 ? `自動再接続 (${attempt}/${maxAttempts})` : '',
+    });
+    if (ok) return;
+
+    if (!isLast) {
+      appendFeedItem(
+        `🔄 接続準備中のため再試行します (${attempt + 1}/${maxAttempts})...`,
+        'system'
+      );
+      await new Promise((r) => setTimeout(r, attempt * 1200));
+    }
+  }
+}
+
+async function joinRoomFlow(rawCode, options = {}) {
   const clean = normalizeRoomCode(rawCode);
   if (!clean) {
     showToast('入力確認', '合流するルームIDを入力してください。');
-    return;
+    return false;
+  }
+  if (net.role === 'guest' && net.roomCode === clean && appState.inWaitingRoom) {
+    return true;
   }
   const btn = $('btn-join-room');
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
   try {
     const myProfile = buildMyParticipantProfile(false);
     await net.joinRoom(clientId, clean, myProfile);
     appState.inWaitingRoom = true;
     appendFeedItem(`🤝 ルーム [${clean}] に合流しました！`, 'system');
     refreshAllLobbyUI();
+    return true;
   } catch (err) {
-    showToast('合流エラー', err.message || 'ルームに接続できませんでした。');
-    appendFeedItem(`⚠️ ルーム [${clean}] への接続に失敗しました: ${err.message}`, 'danger');
+    if (!options.suppressErrorToast) {
+      showToast('合流エラー', err.message || 'ルームに接続できませんでした。');
+    }
+    const prefix = options.attemptLabel ? `（${options.attemptLabel}）` : '';
+    appendFeedItem(
+      `⚠️ ルーム [${clean}] への接続に失敗しました${prefix}: ${err.message}`,
+      'danger'
+    );
+    return false;
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -2552,7 +2628,10 @@ function refreshAllLobbyUI() {
     <span class="stat-pill">HP<strong>${baseStats.maxHp}</strong></span>
     <span class="stat-pill">ATK<strong>${baseStats.atk}</strong></span>
     <span class="stat-pill">SPD<strong>${baseStats.spd}</strong></span>
-    <span class="stat-pill">会心<strong>${Math.round(baseStats.critRate * 100)}%</strong></span>
+    <span class="stat-pill">会心<strong>${Math.round(baseStats.critRate * 100)}%</strong>/${Math.round(
+    (baseStats.maxCritRate ?? 0.75) * 100
+  )}%</span>
+    <span class="stat-pill">会心威力<strong>${Math.round(baseStats.critDmg * 100)}%</strong></span>
     <span class="stat-pill">回避<strong>${Math.round((baseStats.evadeRate || 0) * 100)}%</strong></span>
   `;
 
@@ -2726,6 +2805,7 @@ function renderJobSelector() {
     })
     .join('');
 
+  const maxCritPct = Math.round((selJob.statMods?.maxCritRate ?? 0.75) * 100);
   detailBar.innerHTML = `
     <div>
       <strong>${selJob.icon} ${escapeHtml(selJob.name)}</strong> — ${escapeHtml(selJob.description)}
@@ -2733,6 +2813,9 @@ function renderJobSelector() {
     <div>
       <span class="role-tag">固有パッシブ：${escapeHtml(selJob.passiveName)}</span>
       <span style="margin-left: 0.35rem;">${escapeHtml(selJob.passiveDesc)}</span>
+    </div>
+    <div>
+      <span class="hint-text">最大会心率: <strong>${maxCritPct}%</strong>（上限を超えた会心率の50%は自動で会心ダメージへ加算）</span>
     </div>
     <div class="job-detail-skills">
       <span class="hint-text" style="align-self: center;">初期スキル:</span>
@@ -2790,6 +2873,11 @@ function renderDifficultySelector() {
     )} / 魔石×${curDiff.gemMul.toFixed(1)}`;
   }
 
+  const sortieSub = $('acc-sortie-summary-sub');
+  if (sortieSub) {
+    sortieSub.textContent = `難易度: ${curDiff.label}`;
+  }
+
   const launchBtn = $('btn-launch-coop');
   if (launchBtn) {
     launchBtn.textContent = `このメンバーでダンジョンへ出撃！（${curDiff.label}・${curDiff.bossInterval}F毎ボス） →`;
@@ -2830,35 +2918,13 @@ function renderWaitingRoomPanel() {
     memberGrid.appendChild(card);
   }
 
-  // 合算アンロックプール（Union：ダンジョン報酬に出るレリック・報酬スキル）描画
-  const unionSet = new Set(appState.unionUnlockedIds);
-  const allPoolItems = [
-    ...Object.values(RELICS).map((r) => ({ ...r, kind: 'relic' })),
-    ...Object.values(SKILLS)
-      .filter((s) => s.rewardPool)
-      .map((s) => ({ ...s, kind: 'skill' })),
-  ];
-  const unlockedCount = allPoolItems.filter(
-    (item) => item.initialUnlocked || unionSet.has(item.id)
-  ).length;
-  $('union-pool-count').textContent = `${unlockedCount} / ${allPoolItems.length} 種解放済み`;
-
-  const poolRow = $('union-pool-icons');
-  poolRow.innerHTML = '';
-  for (const item of allPoolItems) {
-    const isOpen = item.initialUnlocked || unionSet.has(item.id);
-    const owners = appState.unlockOwnersMap?.[item.id] || [];
-    const chip = document.createElement('span');
-    chip.className = `pool-chip ${
-      !isOpen ? 'locked' : !item.initialUnlocked ? 'unlocked-special' : ''
-    }`;
-    chip.title = isOpen
-      ? `${item.name}：${item.description}${
-          !item.initialUnlocked && owners.length ? `（解放者: ${owners.join(', ')}）` : ''
-        }`
-      : `未解放（${item.unlockHint || '実績で解放'}）`;
-    chip.textContent = isOpen ? `${item.icon} ${item.name}` : `🔒 ???`;
-    poolRow.appendChild(chip);
+  const roomMain = $('acc-room-summary-main');
+  if (roomMain) {
+    roomMain.textContent = `ルーム [${net.roomCode || '------'}]`;
+  }
+  const roomSub = $('acc-room-summary-sub');
+  if (roomSub) {
+    roomSub.textContent = `${activeList.length} / 4人`;
   }
 
   const isHost = net.role === 'host';
@@ -2918,7 +2984,10 @@ function renderUpgradesTab() {
       <span class="stat-pill">HP<strong>${targetStats.maxHp}</strong></span>
       <span class="stat-pill">ATK<strong>${targetStats.atk}</strong></span>
       <span class="stat-pill">SPD<strong>${targetStats.spd}</strong></span>
-      <span class="stat-pill">会心<strong>${Math.round(targetStats.critRate * 100)}%</strong></span>
+      <span class="stat-pill">会心<strong>${Math.round(targetStats.critRate * 100)}%</strong>/${Math.round(
+        (targetStats.maxCritRate ?? 0.75) * 100
+      )}%</span>
+      <span class="stat-pill">会心威力<strong>${Math.round(targetStats.critDmg * 100)}%</strong></span>
       <span class="stat-pill">回避<strong>${Math.round((targetStats.evadeRate || 0) * 100)}%</strong></span>
     </div>
   `;
@@ -3473,17 +3542,21 @@ function buildRelicImpactSummary(unit, relicId, count) {
   const eff = getEffectiveStats(unit);
   const c = Math.max(1, Number(count) || 1);
   const pct = (v) => `${Math.round(v * 100)}%`;
+  const critText = () =>
+    eff.critOverflow > 0
+      ? `${pct(eff.critRate)}/上限${pct(eff.maxCritRate)}・超過→威力+${Math.round(eff.critOverflow * 50)}%`
+      : `${pct(eff.critRate)}/上限${pct(eff.maxCritRate)}`;
   const parts = [];
   const handlers = {
     relic_power_ring: () => parts.push(`攻撃力 +${c * 20}% (現在 ATK ${eff.atk})`),
     relic_swift_boots: () => parts.push(`素早さ +${c * 16}% (現在 SPD ${eff.spd})`),
     relic_vital_heart: () => parts.push(`最大HP +${c * 25}% (現在 最大HP ${eff.maxHp})`),
     relic_lucky_dice: () =>
-      parts.push(`会心率 +${c * 8}% (現在 ${pct(eff.critRate)}) ／ 会心威力 +${c * 15}% (現在 ${pct(eff.critDmg)})`),
+      parts.push(`会心率 +${c * 4}% (現在 ${critText()}) ／ 会心威力 +${c * 15}% (現在 ${pct(eff.critDmg)})`),
     relic_iron_plate: () =>
       parts.push(`被ダメ軽減 +${c * 7}% (合計軽減 ${pct(eff.passiveDmgReduction)})`),
     relic_focus_charm: () =>
-      parts.push(`会心率 +${c * 6}% (現在 ${pct(eff.critRate)}) ／ 素早さ +${c * 6}% (現在 SPD ${eff.spd})`),
+      parts.push(`会心率 +${c * 3}% (現在 ${critText()}) ／ 素早さ +${c * 6}% (現在 SPD ${eff.spd})`),
     relic_brass_buckler: () =>
       parts.push(`最大HP +${c * 12}% (現在 ${eff.maxHp}) ／ 被ダメ軽減 +${c * 4}% (合計 ${pct(eff.passiveDmgReduction)})`),
     relic_scout_cape: () =>
@@ -3493,7 +3566,7 @@ function buildRelicImpactSummary(unit, relicId, count) {
     relic_skill_lens: () =>
       parts.push(`総与ダメ +${c * 12}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 開始ゲージ +${c * 10}`),
     relic_assassin_glove: () =>
-      parts.push(`会心率 +${c * 10}% (現在 ${pct(eff.critRate)}) ／ 素早さ +${c * 10}% (現在 SPD ${eff.spd})`),
+      parts.push(`会心率 +${c * 4}% (現在 ${critText()}) ／ 素早さ +${c * 10}% (現在 SPD ${eff.spd})`),
     relic_guardian_emblem: () =>
       parts.push(`最大HP +${c * 16}% (現在 ${eff.maxHp}) ／ 被ダメ軽減 +${c * 8}% (合計 ${pct(eff.passiveDmgReduction)})`),
     relic_berserk_idol: () =>
@@ -3513,7 +3586,7 @@ function buildRelicImpactSummary(unit, relicId, count) {
     relic_phantom_cloak: () =>
       parts.push(`回避率 +${c * 12}% (現在 ${pct(eff.evadeRate)}) ／ 素早さ +${c * 8}% (現在 SPD ${eff.spd})`),
     relic_mirror_feather: () =>
-      parts.push(`回避率 +${c * 10}% (現在 ${pct(eff.evadeRate)}) ／ 会心率 +${c * 12}% (現在 ${pct(eff.critRate)})`),
+      parts.push(`回避率 +${c * 10}% (現在 ${pct(eff.evadeRate)}) ／ 会心率 +${c * 5}% (現在 ${critText()})`),
     relic_regen_orb: () => parts.push(`毎ターンHP再生 +${c * 6}% (合計 ${pct(eff.turnRegenRatio)}/T)`),
     relic_echo_stone: () =>
       parts.push(`総与ダメ +${c * 18}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 開始ゲージ +${c * 20}`),
@@ -3524,11 +3597,11 @@ function buildRelicImpactSummary(unit, relicId, count) {
     relic_twin_feather: () =>
       parts.push(`行動後ゲージ50維持確率 (合計 ${pct(eff.featherChance)})`),
     relic_crit_lens: () =>
-      parts.push(`会心率 +${c * 22}% (現在 ${pct(eff.critRate)}) ／ 会心威力 +${c * 40}% (現在 ${pct(eff.critDmg)})`),
+      parts.push(`会心率 +${c * 10}% (現在 ${critText()}) ／ 会心威力 +${c * 40}% (現在 ${pct(eff.critDmg)})`),
     relic_dodge_sandal: () =>
       parts.push(`回避率 +${c * 14}% (現在 ${pct(eff.evadeRate)}) ／ 開始ゲージ +${c * 18}`),
     relic_mystic_tome: () =>
-      parts.push(`総与ダメ +${c * 22}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 会心率 +${c * 8}% (現在 ${pct(eff.critRate)})`),
+      parts.push(`総与ダメ +${c * 22}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 会心率 +${c * 4}% (現在 ${critText()})`),
     relic_moon_pendant: () =>
       parts.push(`毎ターン再生 +${c * 5}% (合計 ${pct(eff.turnRegenRatio)}/T) ／ 回避率 +${c * 8}% (現在 ${pct(eff.evadeRate)})`),
     relic_rage_gauntlet: () =>
@@ -3547,7 +3620,7 @@ function buildRelicImpactSummary(unit, relicId, count) {
       ),
     relic_infinity_prism: () =>
       parts.push(
-        `HP/ATK/SPD +${c * 12}% (HP ${eff.maxHp}・ATK ${eff.atk}・SPD ${eff.spd}) ／ 会心率 +${c * 15}% (現在 ${pct(eff.critRate)}) ／ ゲージ50維持合計 ${pct(eff.featherChance)}`
+        `HP/ATK/SPD +${c * 12}% (HP ${eff.maxHp}・ATK ${eff.atk}・SPD ${eff.spd}) ／ 会心率 +${c * 7}% (現在 ${critText()}) ／ ゲージ50維持合計 ${pct(eff.featherChance)}`
       ),
     relic_abyss_crown: () =>
       parts.push(
@@ -3563,7 +3636,7 @@ function buildRelicImpactSummary(unit, relicId, count) {
       ),
     relic_overload_core: () =>
       parts.push(
-        `総与ダメ +${c * 28}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 会心率 +${c * 18}% (現在 ${pct(eff.critRate)}) ／ 会心威力 +${c * 45}% (現在 ${pct(eff.critDmg)})`
+        `総与ダメ +${c * 28}% (現在 ${eff.damageBonusMul.toFixed(2)}x) ／ 会心率 +${c * 8}% (現在 ${critText()}) ／ 会心威力 +${c * 45}% (現在 ${pct(eff.critDmg)})`
       ),
   };
   if (handlers[relicId]) {

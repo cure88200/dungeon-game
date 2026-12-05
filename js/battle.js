@@ -112,6 +112,9 @@ export function getEffectiveStats(unit) {
       maxHp: unit.maxHp,
       atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
       spd: Math.max(5, Math.round(unit.baseSpd * spdMul)),
+      rawCritRate: 0.05,
+      maxCritRate: 0.95,
+      critOverflow: 0,
       critRate: 0.05,
       critDmg: 1.4,
       evadeRate: 0,
@@ -213,14 +216,14 @@ export function getEffectiveStats(unit) {
     tempestCnt * 0.15 +
     seraphCnt * 0.16;
   let critAdd =
-    critCnt * 0.22 +
-    luckyDiceCnt * 0.08 +
-    focusCharmCnt * 0.06 +
-    gloveCnt * 0.10 +
-    mirrorCnt * 0.12 +
-    tomeCnt * 0.08 +
-    prismCnt * 0.15 +
-    overloadCnt * 0.18;
+    critCnt * 0.10 +
+    luckyDiceCnt * 0.04 +
+    focusCharmCnt * 0.03 +
+    gloveCnt * 0.04 +
+    mirrorCnt * 0.05 +
+    tomeCnt * 0.04 +
+    prismCnt * 0.07 +
+    overloadCnt * 0.08;
   let critDmgAdd =
     critCnt * 0.40 +
     luckyDiceCnt * 0.15 +
@@ -269,12 +272,24 @@ export function getEffectiveStats(unit) {
     : (JOBS[unit.jobId]?.statMods?.evadeRate ?? 0.08);
   const baseFeatherChance = featherCnt > 0 ? 0.30 + (featherCnt - 1) * 0.15 : 0;
 
+  // ジョブごとの最大会心率（超過分の50%を会心ダメージへ換算）
+  const maxCrit =
+    unit.maxCritRate ??
+    (unit.isSummon ? 0.85 : (JOBS[unit.jobId]?.statMods?.maxCritRate ?? 0.75));
+  const rawCritBase = unit.rawBaseCritRate ?? unit.baseCritRate ?? 0.08;
+  const rawTotalCrit = Math.max(0, rawCritBase + critAdd);
+  const critOverflow = Math.max(0, rawTotalCrit - maxCrit);
+  const baseCritDmgPure = unit.baseCritDmgPure ?? unit.baseCritDmg ?? 1.5;
+
   return {
     maxHp: resolvedMaxHp,
     atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
     spd: Math.max(5, Math.round(unit.baseSpd * spdMul)),
-    critRate: Math.min(0.95, (unit.baseCritRate || 0.08) + critAdd),
-    critDmg: (unit.baseCritDmg || 1.5) + critDmgAdd,
+    rawCritRate: rawTotalCrit,
+    maxCritRate: maxCrit,
+    critOverflow,
+    critRate: Math.min(maxCrit, rawTotalCrit),
+    critDmg: baseCritDmgPure + critDmgAdd + critOverflow * 0.5,
     evadeRate: Math.min(0.75, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
     lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10 + bloodChaliceCnt * 0.08,
     bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
@@ -324,6 +339,9 @@ function createHumanPlayerObject(p, idx = 0) {
     baseMaxHp: base.maxHp,
     baseAtk: base.atk,
     baseSpd: base.spd,
+    rawBaseCritRate: base.rawCritRate,
+    maxCritRate: base.maxCritRate,
+    baseCritDmgPure: base.pureCritDmg,
     baseCritRate: base.critRate,
     baseCritDmg: base.critDmg,
     baseEvadeRate: base.evadeRate,
@@ -1277,7 +1295,13 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       effectivePower += missingRatio * skill.missingHpBonusScale;
     }
 
-    const totalCritRate = Math.min(0.98, effActor.critRate + (skill.bonusCritRate || 0));
+    const maxCrit = effActor.maxCritRate ?? 0.75;
+    const rawAttackCrit = (effActor.rawCritRate ?? effActor.critRate) + (skill.bonusCritRate || 0);
+    const totalCritRate = Math.min(maxCrit, Math.max(0, rawAttackCrit));
+    const totalOverflow = Math.max(0, rawAttackCrit - maxCrit);
+    const extraOverflow = Math.max(0, totalOverflow - (effActor.critOverflow || 0));
+    const resolvedCritDmg = effActor.critDmg + extraOverflow * 0.5;
+
     const hitMin = Math.max(1, skill.randomHits?.min || skill.hitCount || 1);
     const hitMax = Math.max(hitMin, skill.randomHits?.max || skill.hitCount || 1);
     const plannedHits =
@@ -1305,7 +1329,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           (effActor.damageBonusMul || 1) *
           chargeBreakMul *
           variance;
-        if (hitCrit) rawDmg *= effActor.critDmg;
+        if (hitCrit) rawDmg *= resolvedCritDmg;
         dmg += Math.max(1, Math.round(rawDmg));
       }
 
