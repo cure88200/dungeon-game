@@ -313,12 +313,12 @@ window.addEventListener('DOMContentLoaded', () => {
   updateVibrateButtonUI();
   updateBattlePrefButtonsUI();
 
-  // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流試行（ロード完了待機＋自動リトライ付き）
+  // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流確認ダイアログを表示
   const roomParam = normalizeRoomCode(urlParams.get('room') || '');
   if (roomParam) {
     const roomInput = $('input-room-code');
     if (roomInput) roomInput.value = roomParam;
-    autoJoinFromInviteUrl(roomParam);
+    openInviteJoinPrompt(roomParam);
   }
 });
 
@@ -358,7 +358,7 @@ function bindUIEvents() {
     cancelAndCloseInviteModal();
   });
 
-  $('btn-invite-retry')?.addEventListener('click', () => {
+  $('btn-invite-start')?.addEventListener('click', () => {
     sound.play('click');
     if (appState.inviteRoomTarget) {
       autoJoinFromInviteUrl(appState.inviteRoomTarget);
@@ -750,7 +750,7 @@ function showInviteJoinModal(roomCode, subText, options = {}) {
   }
   const msgEl = $('invite-modal-message');
   const subEl = $('invite-modal-sub');
-  const retryBtn = $('btn-invite-retry');
+  const startBtn = $('btn-invite-start');
   const cancelBtn = $('btn-invite-cancel');
 
   if (msgEl) {
@@ -761,13 +761,32 @@ function showInviteJoinModal(roomCode, subText, options = {}) {
     subEl.classList.toggle('is-error', Boolean(options.isError));
     subEl.classList.toggle('is-success', Boolean(options.isSuccess));
   }
-  if (retryBtn) {
-    retryBtn.classList.toggle('hidden', !options.showRetry);
+  if (startBtn) {
+    const showStart = options.showStart ?? true;
+    startBtn.classList.toggle('hidden', !showStart);
+    startBtn.disabled = Boolean(options.startDisabled);
+    startBtn.textContent = options.startLabel || '接続開始';
   }
   if (cancelBtn) {
     cancelBtn.textContent = options.closeLabel || 'キャンセル';
   }
   modal.classList.remove('hidden');
+}
+
+function openInviteJoinPrompt(roomCode) {
+  appState.inviteJoinCancelled = false;
+  appState.inviteRoomTarget = roomCode;
+  appendFeedItem(
+    `🔗 招待URL（ルーム [${roomCode}]）を検知しました。「接続開始」で合流します。`,
+    'system'
+  );
+  showInviteJoinModal(roomCode, '「接続開始」を押すとルームへ入室します。', {
+    showStart: true,
+    startDisabled: false,
+    startLabel: '接続開始',
+    closeLabel: 'キャンセル',
+  });
+  $('btn-invite-start')?.focus();
 }
 
 function closeInviteJoinModal() {
@@ -917,8 +936,12 @@ async function autoJoinFromInviteUrl(roomParam) {
   appState.inviteJoinCancelled = false;
   appState.inviteRoomTarget = roomParam;
 
-  showInviteJoinModal(roomParam, '接続を準備しています…');
-  appendFeedItem(`🔗 招待URLを検知しました。ルーム [${roomParam}] への合流を試みます...`, 'system');
+  showInviteJoinModal(roomParam, '接続を準備しています…', {
+    showStart: true,
+    startDisabled: true,
+    startLabel: '接続中...',
+    closeLabel: 'キャンセル',
+  });
 
   // deferスクリプト・ネットワーク準備完了を待つ（最大4.5秒）
   if (document.readyState !== 'complete') {
@@ -928,7 +951,6 @@ async function autoJoinFromInviteUrl(roomParam) {
       setTimeout(done, 4500);
     });
   }
-  await new Promise((r) => setTimeout(r, 400));
   if (appState.inviteJoinCancelled) return;
 
   const maxAttempts = 3;
@@ -943,7 +965,13 @@ async function autoJoinFromInviteUrl(roomParam) {
       roomParam,
       attempt === 1
         ? 'ルームへ接続しています…'
-        : `再接続を試行しています… (${attempt}/${maxAttempts})`
+        : `再接続を試行しています… (${attempt}/${maxAttempts})`,
+      {
+        showStart: true,
+        startDisabled: true,
+        startLabel: '接続中...',
+        closeLabel: 'キャンセル',
+      }
     );
 
     const isLast = attempt === maxAttempts;
@@ -961,6 +989,7 @@ async function autoJoinFromInviteUrl(roomParam) {
       showInviteJoinModal(roomParam, 'パーティへの接続が完了しました！', {
         mainText: `ルーム [${roomParam}] に合流しました！`,
         isSuccess: true,
+        showStart: false,
         closeLabel: '閉じる',
       });
       appState.inviteAutoCloseTimer = setTimeout(() => {
@@ -976,7 +1005,13 @@ async function autoJoinFromInviteUrl(roomParam) {
       );
       showInviteJoinModal(
         roomParam,
-        `接続待機中… まもなく再試行します (${attempt + 1}/${maxAttempts})`
+        `接続待機中… まもなく再試行します (${attempt + 1}/${maxAttempts})`,
+        {
+          showStart: true,
+          startDisabled: true,
+          startLabel: '接続中...',
+          closeLabel: 'キャンセル',
+        }
       );
       await new Promise((r) => setTimeout(r, attempt * 1200));
     }
@@ -989,8 +1024,10 @@ async function autoJoinFromInviteUrl(roomParam) {
     {
       mainText: `ルーム [${roomParam}] に合流できませんでした`,
       isError: true,
-      showRetry: true,
-      closeLabel: '閉じる',
+      showStart: true,
+      startDisabled: false,
+      startLabel: '🔄 接続開始（再試行）',
+      closeLabel: 'キャンセル',
     }
   );
   showToast('合流エラー', lastErrorMsg || 'ルームに接続できませんでした。');
