@@ -13,12 +13,12 @@ import {
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
-} from './data.js';
+} from './data.js?v=1.0.0';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js';
+} from './emojis.js?v=1.0.0';
 import {
   getSessionClientId,
   loadSaveData,
@@ -35,7 +35,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js';
+} from './storage.js?v=1.0.0';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -53,9 +53,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js';
-import { NetworkManager, normalizeRoomCode } from './network.js';
-import { sound } from './audio.js';
+} from './battle.js?v=1.0.0';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.0';
+import { sound } from './audio.js?v=1.0.0';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -166,6 +166,7 @@ const appState = {
   renderedLogIds: new Set(),
   activeEmojiCatId: EMOJI_CATEGORIES[0].id,
   inviteJoinCancelled: false,
+  inviteStartAuthorized: false,
   inviteRoomTarget: '',
   inviteAutoCloseTimer: null,
 };
@@ -313,6 +314,11 @@ window.addEventListener('DOMContentLoaded', () => {
   updateVibrateButtonUI();
   updateBattlePrefButtonsUI();
 
+  const verEl = $('app-version-label');
+  if (verEl && GAME_CONFIG.APP_VERSION) {
+    verEl.textContent = `v${GAME_CONFIG.APP_VERSION}`;
+  }
+
   // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流確認ダイアログを表示
   const roomParam = normalizeRoomCode(urlParams.get('room') || '');
   if (roomParam) {
@@ -361,7 +367,8 @@ function bindUIEvents() {
   $('btn-invite-start')?.addEventListener('click', () => {
     sound.play('click');
     if (appState.inviteRoomTarget) {
-      autoJoinFromInviteUrl(appState.inviteRoomTarget);
+      appState.inviteStartAuthorized = true;
+      startInviteUrlJoin(appState.inviteRoomTarget);
     }
   });
 
@@ -775,6 +782,7 @@ function showInviteJoinModal(roomCode, subText, options = {}) {
 
 function openInviteJoinPrompt(roomCode) {
   appState.inviteJoinCancelled = false;
+  appState.inviteStartAuthorized = false;
   appState.inviteRoomTarget = roomCode;
   appendFeedItem(
     `🔗 招待URL（ルーム [${roomCode}]）を検知しました。「接続開始」で合流します。`,
@@ -786,7 +794,6 @@ function openInviteJoinPrompt(roomCode) {
     startLabel: '接続開始',
     closeLabel: 'キャンセル',
   });
-  $('btn-invite-start')?.focus();
 }
 
 function closeInviteJoinModal() {
@@ -801,6 +808,7 @@ function closeInviteJoinModal() {
 function cancelAndCloseInviteModal() {
   const wasJoining = !appState.inWaitingRoom;
   appState.inviteJoinCancelled = true;
+  appState.inviteStartAuthorized = false;
   closeInviteJoinModal();
   if (wasJoining && net.role === 'guest') {
     net.cleanup();
@@ -932,7 +940,9 @@ async function createRoomFlow() {
   }
 }
 
-async function autoJoinFromInviteUrl(roomParam) {
+async function startInviteUrlJoin(roomParam) {
+  // 明示的に「接続開始」ボタンがクリックされるまで絶対に接続を開始しない
+  if (!appState.inviteStartAuthorized) return;
   appState.inviteJoinCancelled = false;
   appState.inviteRoomTarget = roomParam;
 

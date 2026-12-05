@@ -3,6 +3,7 @@
  */
 
 export const GAME_CONFIG = {
+  APP_VERSION: '1.0.0',
   BOSS_INTERVAL: 5,
   BASE_PLAYER_STATS: {
     maxHp: 100,

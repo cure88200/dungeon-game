@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js';
-import { computePlayerBaseStats } from './storage.js';
-import { extractSingleEmoji } from './emojis.js';
+} from './data.js?v=1.0.0';
+import { computePlayerBaseStats } from './storage.js?v=1.0.0';
+import { extractSingleEmoji } from './emojis.js?v=1.0.0';
 
 /**
  * 戦闘テンポ設定（倍速が従来のテンポ、通常はやや落ち着いたテンポ）
