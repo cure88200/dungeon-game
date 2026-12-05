@@ -2809,6 +2809,51 @@ details[open] > .accordion-summary .accordion-chevron {
   color: var(--fg-emphasis);
 }
 
+/* ---------- 招待URL合流ダイアログ ---------- */
+.invite-modal-box {
+  max-width: 440px;
+}
+
+.invite-modal-body {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.invite-modal-main {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--fg-emphasis);
+}
+
+.invite-modal-sub {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+
+.invite-modal-sub.is-error {
+  color: var(--fg-emphasis);
+  font-weight: 700;
+}
+
+.invite-modal-sub.is-success {
+  color: var(--fg-emphasis);
+  font-weight: 700;
+}
+
+.invite-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .emoji-custom-bar {
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);

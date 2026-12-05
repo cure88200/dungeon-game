@@ -165,6 +165,9 @@ const appState = {
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
   renderedLogIds: new Set(),
   activeEmojiCatId: EMOJI_CATEGORIES[0].id,
+  inviteJoinCancelled: false,
+  inviteRoomTarget: '',
+  inviteAutoCloseTimer: null,
 };
 
 // ==================== P2Pネットワーク初期化 ====================
@@ -344,6 +347,30 @@ function bindUIEvents() {
     }
   });
 
+  // 招待URL合流ダイアログ操作
+  $('btn-close-invite-modal')?.addEventListener('click', () => {
+    sound.play('click');
+    cancelAndCloseInviteModal();
+  });
+
+  $('btn-invite-cancel')?.addEventListener('click', () => {
+    sound.play('click');
+    cancelAndCloseInviteModal();
+  });
+
+  $('btn-invite-retry')?.addEventListener('click', () => {
+    sound.play('click');
+    if (appState.inviteRoomTarget) {
+      autoJoinFromInviteUrl(appState.inviteRoomTarget);
+    }
+  });
+
+  $('modal-invite-join')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-invite-join')) {
+      cancelAndCloseInviteModal();
+    }
+  });
+
   // ゲームスピード切替（通常 / 倍速）
   $('btn-speed-toggle')?.addEventListener('click', () => {
     toggleBattleSpeedPref();
@@ -391,6 +418,10 @@ function bindUIEvents() {
       const guideModal = $('modal-game-guide');
       if (guideModal && !guideModal.classList.contains('hidden')) {
         closeGameGuideModal();
+      }
+      const inviteModal = $('modal-invite-join');
+      if (inviteModal && !inviteModal.classList.contains('hidden')) {
+        cancelAndCloseInviteModal();
       }
     }
   });
@@ -710,6 +741,54 @@ function closeGameGuideModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+function showInviteJoinModal(roomCode, subText, options = {}) {
+  const modal = $('modal-invite-join');
+  if (!modal) return;
+  if (appState.inviteAutoCloseTimer) {
+    clearTimeout(appState.inviteAutoCloseTimer);
+    appState.inviteAutoCloseTimer = null;
+  }
+  const msgEl = $('invite-modal-message');
+  const subEl = $('invite-modal-sub');
+  const retryBtn = $('btn-invite-retry');
+  const cancelBtn = $('btn-invite-cancel');
+
+  if (msgEl) {
+    msgEl.textContent = options.mainText || `ルーム [${roomCode}] に合流します。`;
+  }
+  if (subEl) {
+    subEl.textContent = subText || '';
+    subEl.classList.toggle('is-error', Boolean(options.isError));
+    subEl.classList.toggle('is-success', Boolean(options.isSuccess));
+  }
+  if (retryBtn) {
+    retryBtn.classList.toggle('hidden', !options.showRetry);
+  }
+  if (cancelBtn) {
+    cancelBtn.textContent = options.closeLabel || 'キャンセル';
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeInviteJoinModal() {
+  if (appState.inviteAutoCloseTimer) {
+    clearTimeout(appState.inviteAutoCloseTimer);
+    appState.inviteAutoCloseTimer = null;
+  }
+  const modal = $('modal-invite-join');
+  if (modal) modal.classList.add('hidden');
+}
+
+function cancelAndCloseInviteModal() {
+  const wasJoining = !appState.inWaitingRoom;
+  appState.inviteJoinCancelled = true;
+  closeInviteJoinModal();
+  if (wasJoining && net.role === 'guest') {
+    net.cleanup();
+    refreshAllLobbyUI();
+  }
+}
+
 function selectMyEmoji(emojiStr) {
   sound.play('click');
   sessionAvatar = extractSingleEmoji(emojiStr, '🗡️');
@@ -835,6 +914,10 @@ async function createRoomFlow() {
 }
 
 async function autoJoinFromInviteUrl(roomParam) {
+  appState.inviteJoinCancelled = false;
+  appState.inviteRoomTarget = roomParam;
+
+  showInviteJoinModal(roomParam, '接続を準備しています…');
   appendFeedItem(`🔗 招待URLを検知しました。ルーム [${roomParam}] への合流を試みます...`, 'system');
 
   // deferスクリプト・ネットワーク準備完了を待つ（最大4.5秒）
@@ -846,27 +929,71 @@ async function autoJoinFromInviteUrl(roomParam) {
     });
   }
   await new Promise((r) => setTimeout(r, 400));
+  if (appState.inviteJoinCancelled) return;
 
   const maxAttempts = 3;
+  let lastErrorMsg = '';
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    // すでにユーザーが別ルーム参加／ソロ戦闘開始済みの場合は中断
-    if (appState.inWaitingRoom || appState.screen === 'battle') return;
+    // キャンセル済み、または既に別ルーム参加／ソロ戦闘開始済みの場合は中断
+    if (appState.inviteJoinCancelled || appState.inWaitingRoom || appState.screen === 'battle') {
+      return;
+    }
+
+    showInviteJoinModal(
+      roomParam,
+      attempt === 1
+        ? 'ルームへ接続しています…'
+        : `再接続を試行しています… (${attempt}/${maxAttempts})`
+    );
 
     const isLast = attempt === maxAttempts;
     const ok = await joinRoomFlow(roomParam, {
-      suppressErrorToast: !isLast,
+      suppressErrorToast: true,
+      isAutoInvite: true,
       attemptLabel: attempt > 1 ? `自動再接続 (${attempt}/${maxAttempts})` : '',
+      onErrorDetail: (msg) => {
+        lastErrorMsg = msg;
+      },
     });
-    if (ok) return;
+    if (appState.inviteJoinCancelled) return;
+
+    if (ok) {
+      showInviteJoinModal(roomParam, 'パーティへの接続が完了しました！', {
+        mainText: `ルーム [${roomParam}] に合流しました！`,
+        isSuccess: true,
+        closeLabel: '閉じる',
+      });
+      appState.inviteAutoCloseTimer = setTimeout(() => {
+        closeInviteJoinModal();
+      }, 1100);
+      return;
+    }
 
     if (!isLast) {
       appendFeedItem(
         `🔄 接続準備中のため再試行します (${attempt + 1}/${maxAttempts})...`,
         'system'
       );
+      showInviteJoinModal(
+        roomParam,
+        `接続待機中… まもなく再試行します (${attempt + 1}/${maxAttempts})`
+      );
       await new Promise((r) => setTimeout(r, attempt * 1200));
     }
   }
+
+  if (appState.inviteJoinCancelled) return;
+  showInviteJoinModal(
+    roomParam,
+    `⚠️ 接続に失敗しました: ${lastErrorMsg || 'ルームが見つからないか応答がありません。'}`,
+    {
+      mainText: `ルーム [${roomParam}] に合流できませんでした`,
+      isError: true,
+      showRetry: true,
+      closeLabel: '閉じる',
+    }
+  );
+  showToast('合流エラー', lastErrorMsg || 'ルームに接続できませんでした。');
 }
 
 async function joinRoomFlow(rawCode, options = {}) {
@@ -883,17 +1010,23 @@ async function joinRoomFlow(rawCode, options = {}) {
   try {
     const myProfile = buildMyParticipantProfile(false);
     await net.joinRoom(clientId, clean, myProfile);
+    if (options.isAutoInvite && appState.inviteJoinCancelled) {
+      net.cleanup();
+      return false;
+    }
     appState.inWaitingRoom = true;
     appendFeedItem(`🤝 ルーム [${clean}] に合流しました！`, 'system');
     refreshAllLobbyUI();
     return true;
   } catch (err) {
+    const errMsg = err?.message || 'ルームに接続できませんでした。';
+    options.onErrorDetail?.(errMsg);
     if (!options.suppressErrorToast) {
-      showToast('合流エラー', err.message || 'ルームに接続できませんでした。');
+      showToast('合流エラー', errMsg);
     }
     const prefix = options.attemptLabel ? `（${options.attemptLabel}）` : '';
     appendFeedItem(
-      `⚠️ ルーム [${clean}] への接続に失敗しました${prefix}: ${err.message}`,
+      `⚠️ ルーム [${clean}] への接続に失敗しました${prefix}: ${errMsg}`,
       'danger'
     );
     return false;

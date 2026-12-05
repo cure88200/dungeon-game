@@ -801,6 +801,38 @@
     </div>
   </div>
 
+  <!-- 招待URL合流ダイアログ -->
+  <div
+    id="modal-invite-join"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="invite-modal-title"
+  >
+    <div class="emoji-modal-box invite-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="invite-modal-title">🔗 ルームへ合流</h2>
+        <button id="btn-close-invite-modal" class="btn btn-secondary btn-sm" type="button" aria-label="閉じる">
+          ✕
+        </button>
+      </div>
+      <div class="invite-modal-body">
+        <p id="invite-modal-message" class="invite-modal-main">ルーム [------] に合流します。</p>
+        <p id="invite-modal-sub" class="invite-modal-sub" role="status" aria-live="polite">
+          接続を準備しています…
+        </p>
+      </div>
+      <div class="invite-modal-actions">
+        <button id="btn-invite-retry" class="btn btn-primary btn-sm hidden" type="button">
+          🔄 再試行する
+        </button>
+        <button id="btn-invite-cancel" class="btn btn-secondary btn-sm" type="button">
+          キャンセル
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
