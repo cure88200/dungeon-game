@@ -10,8 +10,8 @@ import {
   PERMANENT_UPGRADES,
   SHOP_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.0';
-import { extractSingleEmoji } from './emojis.js?v=1.0.0';
+} from './data.js?v=1.0.1';
+import { extractSingleEmoji } from './emojis.js?v=1.0.1';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -67,13 +67,15 @@ export function createDefaultSave() {
     selectedJobId: 'swordmaster',
     preferredDifficulty: 'normal',
     gems: 20, // 初回から少し育成を試せるよう初期魔石を20付与
-    potionStock: 0, // 拠点ショップで購入・保管できる回復ポーションストック
+    potionStock: 3, // 初回から回復ポーション3個を所持して出撃可能
     jobUpgrades,
     stats: {
       totalKills: 0,
       maxFloor: 0,
+      maxClearedFloor: 0,
       totalSkillsUsed: 0,
       totalDamage: 0,
+      maxSingleDamage: 0,
       totalClears: 0,
       totalRuns: 0,
     },
@@ -140,13 +142,15 @@ export function normalizeSaveData(raw) {
     selectedJobId: validJobId,
     preferredDifficulty: validDifficulty,
     gems: Math.max(0, Math.floor(Number(raw.gems ?? def.gems) || 0)),
-    potionStock: Math.max(0, Math.floor(Number(raw.potionStock) || 0)),
+    potionStock: Math.max(0, Math.floor(Number(raw.potionStock ?? def.potionStock) || 0)),
     jobUpgrades: normalizedJobUpgrades,
     stats: {
       totalKills: Math.max(0, Math.floor(Number(raw.stats?.totalKills) || 0)),
       maxFloor: Math.max(0, Math.floor(Number(raw.stats?.maxFloor) || 0)),
+      maxClearedFloor: Math.max(0, Math.floor(Number(raw.stats?.maxClearedFloor) || 0)),
       totalSkillsUsed: Math.max(0, Math.floor(Number(raw.stats?.totalSkillsUsed) || 0)),
       totalDamage: Math.max(0, Math.floor(Number(raw.stats?.totalDamage) || 0)),
+      maxSingleDamage: Math.max(0, Math.floor(Number(raw.stats?.maxSingleDamage) || 0)),
       totalClears: Math.max(0, Math.floor(Number(raw.stats?.totalClears) || 0)),
       totalRuns: Math.max(0, Math.floor(Number(raw.stats?.totalRuns) || 0)),
     },
@@ -209,10 +213,16 @@ export function recordStatsAndCheckUnlocks(statDeltas = {}) {
   if (statDeltas.kills) save.stats.totalKills += statDeltas.kills;
   if (statDeltas.skillsUsed) save.stats.totalSkillsUsed += statDeltas.skillsUsed;
   if (statDeltas.damage) save.stats.totalDamage += Math.round(statDeltas.damage);
+  if (statDeltas.maxDamage && statDeltas.maxDamage > (save.stats.maxSingleDamage || 0)) {
+    save.stats.maxSingleDamage = Math.round(statDeltas.maxDamage);
+  }
   if (statDeltas.clears) save.stats.totalClears += statDeltas.clears;
   if (statDeltas.runs) save.stats.totalRuns += statDeltas.runs;
   if (statDeltas.floor && statDeltas.floor > save.stats.maxFloor) {
     save.stats.maxFloor = statDeltas.floor;
+  }
+  if (statDeltas.clearedFloor && statDeltas.clearedFloor > (save.stats.maxClearedFloor || 0)) {
+    save.stats.maxClearedFloor = statDeltas.clearedFloor;
   }
   if (statDeltas.gems) {
     save.gems += Math.round(statDeltas.gems);

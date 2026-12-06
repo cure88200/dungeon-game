@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.0" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.1" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -695,7 +695,7 @@
   </main>
 
   <footer class="app-footer" role="contentinfo">
-    <span id="app-version-label" class="app-version-badge">v1.0.0</span>
+    <span id="app-version-label" class="app-version-badge">v1.0.1</span>
   </footer>
 
   <!-- 全絵文字アイコンピッカーモーダル -->
@@ -767,8 +767,8 @@
           <dl class="guide-def-list">
             <dt>行動ゲージ（行動バー 0%〜100%）</dt>
             <dd>味方や敵のカード下部に表示されるゲージです。<strong>100%に到達すると行動ターン</strong>が回ってきます。敵味方が交互ではなく、溜まった順に連続で動くこともあります。</dd>
-            <dt>素早さ（SPD）</dt>
-            <dd>行動ゲージが<strong>溜まる速度</strong>です。SPDが高いほど短い間隔で何度も手番が回ります。遅延攻撃（ゲージ削り）を受けると一時的に後退します。</dd>
+            <dt>素早さ（SPD）と 連続遅延耐性（減衰システム）</dt>
+            <dd>SPDが高いほど短い間隔で手番が回ります。敵のゲージを削る遅延は同じ敵へ連続付与するたびに効果が減衰（100% → 60% → 35% → 15% → 無効）しますが、<strong>敵の手番が1回回ると耐性がリセットされ再び最大効果で遅延</strong>できます。</dd>
             <dt>スキルCT（クールタイム / 例: <code>CT:2T</code>）</dt>
             <dd>大技や強力な補助スキルを使ったあとの<strong>再使用までの待機ターン数</strong>です。行動ゲージではなく「<strong>自分のターンが何回経過するとまた使えるか</strong>」を表します（通常攻撃などを使えば進みます）。</dd>
             <dt>詠唱（1ターン準備）と 行動後硬直（マイナスゲージ）</dt>
@@ -785,14 +785,16 @@
             <dd>各ジョブには<strong>最大会心率（55%〜90%）</strong>が設定されています。育成・レリック・バフ・スキル補正などで最大会心率を超えた場合、<strong>超過した確率の半分（50%）が自動で会心威力（+〇〇%）へ上乗せ</strong>されます。</dd>
             <dt>回避率・被ダメ軽減・バフ/デバフ</dt>
             <dd>回避率が高いジョブは敵の攻撃を無効化（MISS）できます。ガードやナイトのパッシブ・レリックによる被ダメ軽減はダメージを割合で減少させます。</dd>
-            <dt>回復ポーション（最大3個持ち込み）</dt>
-            <dd>拠点ショップで <strong>◆ 魔石3個 → ポーション3個</strong> を補充できます。戦闘中、<strong>自分のターンを消費せず</strong>に自分または支援対象の味方の基礎最大HPの20%を回復できます。</dd>
+            <dt>回復ポーション（初期3個所持・最大3個持ち込み）</dt>
+            <dd>初期状態から3個所持しており、拠点ショップで <strong>◆ 魔石3個 → ポーション3個</strong> を補充できます。戦闘中、<strong>自分のターンを消費せず</strong>に自分または支援対象の味方の基礎最大HPの20%を回復できます。</dd>
           </dl>
         </section>
 
         <section class="guide-section">
-          <h3>🗺 ダンジョン探索・レリック・マルチプレイ</h3>
+          <h3>🗺 ダンジョン探索・適応難易度・レリック・マルチプレイ</h3>
           <dl class="guide-def-list">
+            <dt>プレイヤー強さに応じた適応スケーリングと難易度</dt>
+            <dd>新 <strong>NORMAL</strong> は従来の高難度に準拠した標準バランスです。育成やレリックで強くなると敵も一定割合で適応強化されるため、雑魚戦での無双感と強敵・ボス戦での戦略的な立ち回りの両方が楽しめます。</dd>
             <dt>フロア進行と帰還レート（100% / 75% / 50%）</dt>
             <dd>通常戦闘や中ボス（5F）・ラスボス（10F）を倒すと報酬でレリック・新スキル・魔石を獲得します。拠点へ持ち帰れる魔石は <strong>ボス撃破帰還 100% ／ 自主帰還 75% ／ 全滅帰還 50%</strong> です。</dd>
             <dt>レリックとレア度（4等級）</dt>
@@ -840,6 +842,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.0"></script>
+  <script type="module" src="./js/app.js?v=1.0.1"></script>
 </body>
 </html>

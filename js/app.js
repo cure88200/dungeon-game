@@ -13,12 +13,12 @@ import {
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
-} from './data.js?v=1.0.0';
+} from './data.js?v=1.0.1';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.0';
+} from './emojis.js?v=1.0.1';
 import {
   getSessionClientId,
   loadSaveData,
@@ -35,12 +35,13 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.0';
+} from './storage.js?v=1.0.1';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
   resolveRoomBattlePreferences,
   getEffectiveStats,
+  computeDecayedDelay,
   createRunState,
   addLateJoinerToRun,
   predictTimeline,
@@ -53,9 +54,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.0';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.0';
-import { sound } from './audio.js?v=1.0.0';
+} from './battle.js?v=1.0.1';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.1';
+import { sound } from './audio.js?v=1.0.1';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -159,6 +160,7 @@ const appState = {
   lastSnapshotUnits: null,
   lastProcessedActionSeq: 0,
   lastObservedFloor: 0,
+  lastObservedClearedFloor: 0,
   lastVibratedTurnKey: '',
   resultProcessedForRun: false,
   localRunPotionsConsumed: false,
@@ -1407,12 +1409,16 @@ function handleHostReceiveMessage(senderClientId, msg) {
 
     case 'ACHIEVEMENT_UNLOCKED': {
       if (!payload || typeof payload !== 'object') return;
-      const matchedAch = ACHIEVEMENTS.find((a) => a.unlockId === payload.unlockId);
+      const matchedAch = ACHIEVEMENTS.find(
+        (a) =>
+          (payload.achId && a.id === payload.achId) ||
+          (payload.unlockId && a.unlockId === payload.unlockId)
+      );
       if (!matchedAch) return; // 実在する実績・アンロックIDのみ受理
 
       const pEntry = appState.roomParticipants.find((p) => p.clientId === senderClientId);
       if (!pEntry) return;
-      if (!pEntry.unlockedIds.includes(matchedAch.unlockId)) {
+      if (matchedAch.unlockId && !pEntry.unlockedIds.includes(matchedAch.unlockId)) {
         pEntry.unlockedIds.push(matchedAch.unlockId);
       }
       recomputeHostUnionPool();
@@ -1592,6 +1598,7 @@ function resetPerRunTracking() {
   appState.lastSnapshotUnits = null;
   appState.lastProcessedActionSeq = 0;
   appState.lastObservedFloor = 0;
+  appState.lastObservedClearedFloor = 0;
   appState.lastVibratedTurnKey = '';
   appState.resultProcessedForRun = false;
   appState.localRunPotionsConsumed = false;
@@ -1893,6 +1900,7 @@ function finalizeBattleResultIfNeeded(state) {
       runs: 1,
       clears: isVictory ? 1 : 0,
       floor: state.resultSummary.reachedFloor,
+      clearedFloor: state.maxClearedFloor || (isVictory ? state.resultSummary.reachedFloor : 0),
       gems: earnedGems,
     },
     { suppressFeedAccordion: true } // リザルト時は直後にまとめてアコーディオン出力する
@@ -2052,6 +2060,11 @@ function processIncomingGameState(state) {
     handleStatProgress({ floor: state.floor });
   }
 
+  if ((state.maxClearedFloor || 0) > (appState.lastObservedClearedFloor || 0)) {
+    appState.lastObservedClearedFloor = state.maxClearedFloor;
+    handleStatProgress({ clearedFloor: state.maxClearedFloor });
+  }
+
   const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
   if (!aliveEnemies.some((e) => e.id === appState.selectedEnemyId)) {
     appState.selectedEnemyId = aliveEnemies[0]?.id || null;
@@ -2081,6 +2094,7 @@ function processIncomingGameState(state) {
       if (delta.partyKills > 0) myStatUpdate.kills = delta.partyKills;
       if (delta.actorClientId === clientId) {
         if (delta.damage > 0) myStatUpdate.damage = delta.damage;
+        if (delta.maxDamage > 0) myStatUpdate.maxDamage = delta.maxDamage;
         if (delta.skillUsed > 0) myStatUpdate.skillsUsed = delta.skillUsed;
       }
       if (Object.keys(myStatUpdate).length > 0) {
@@ -2167,6 +2181,7 @@ function handleStatProgress(statDeltas, options = {}) {
     const unlockPayload = {
       clientId,
       name: sessionDisplayName,
+      achId: ach.id,
       title: ach.title,
       description: ach.description,
       unlockId: ach.unlockId,
@@ -3217,11 +3232,13 @@ function renderAchievementsAndCodexTab() {
   const s = saveData.stats;
   $('lifetime-stats-bar').innerHTML = `
     <span class="stat-pill">出撃回数<strong>${s.totalRuns || 0}回</strong></span>
-    <span class="stat-pill">累計撃破数<strong>${s.totalKills}体</strong></span>
-    <span class="stat-pill">最高到達階層<strong>Floor ${s.maxFloor}</strong></span>
-    <span class="stat-pill">特殊スキル使用<strong>${s.totalSkillsUsed}回</strong></span>
-    <span class="stat-pill">累計与ダメージ<strong>${s.totalDamage}</strong></span>
-    <span class="stat-pill">踏破クリア回数<strong>${s.totalClears}回</strong></span>
+    <span class="stat-pill">累計撃破数<strong>${(s.totalKills || 0).toLocaleString()}体</strong></span>
+    <span class="stat-pill">最高クリア階層<strong>Floor ${s.maxClearedFloor || 0}</strong></span>
+    <span class="stat-pill">最高到達階層<strong>Floor ${s.maxFloor || 0}</strong></span>
+    <span class="stat-pill">最大ダメージ<strong>${(s.maxSingleDamage || 0).toLocaleString()}</strong></span>
+    <span class="stat-pill">特殊スキル使用<strong>${(s.totalSkillsUsed || 0).toLocaleString()}回</strong></span>
+    <span class="stat-pill">累計与ダメージ<strong>${(s.totalDamage || 0).toLocaleString()}</strong></span>
+    <span class="stat-pill">踏破クリア回数<strong>${s.totalClears || 0}回</strong></span>
   `;
 
   // 実績リスト
@@ -3335,9 +3352,18 @@ function renderAchievementsAndCodexTab() {
 function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected) {
   const hpPct = Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100)));
   const ctPct = Math.max(0, Math.min(100, Math.round(enemy.gauge)));
-  const badgesHtml = enemy.isCharging
-    ? '<span class="charge-warning-chip">⚠ CHARGE: 次ターン強撃 (遅延特効)</span>'
-    : '';
+  const badgeList = [];
+  if (enemy.isCharging) {
+    badgeList.push('<span class="charge-warning-chip">⚠ CHARGE: 次ターン強撃 (遅延特効)</span>');
+  }
+  if ((enemy.delayStacks || 0) > 0) {
+    const nextRes = computeDecayedDelay(100, enemy.delayStacks);
+    const delayLabel = nextRes.resisted
+      ? '⏳ 遅延無効 (敵手番で解除)'
+      : `⏳ 連続遅延耐性 (次回効果 ${nextRes.decayPct}%)`;
+    badgeList.push(`<span class="buff-chip">${delayLabel}</span>`);
+  }
+  const badgesHtml = badgeList.join('');
 
   if (!card.querySelector('.unit-header')) {
     card.innerHTML = `
@@ -3516,7 +3542,12 @@ function renderBattleUI(stateOverride = null, options = {}) {
   // 1. 難易度・階層・ターン表示（一定階層ごとにボス出現）
   const diffBadge = $('battle-difficulty-badge');
   if (diffBadge) {
-    diffBadge.textContent = state.difficultyLabel || 'NORMAL';
+    const baseDiffLabel = state.difficultyLabel || 'NORMAL';
+    const adapt = state.adaptiveScaling;
+    diffBadge.textContent =
+      adapt && adapt.powerRating > 1.05
+        ? `${baseDiffLabel} (適応×${adapt.hpMul.toFixed(2)})`
+        : baseDiffLabel;
   }
   const interval = state.bossInterval || 5;
   const isBossFloor = state.floor % interval === 0;
@@ -4358,7 +4389,11 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   }
 
   if (imp.delay > 0) {
-    spawnFloatingText(unitEl, `-${imp.delay} CT`, 'pop-delay');
+    const decaySuffix =
+      imp.delayDecayPct && imp.delayDecayPct < 100 ? ` (${imp.delayDecayPct}%)` : '';
+    spawnFloatingText(unitEl, `-${imp.delay} CT${decaySuffix}`, 'pop-delay');
+  } else if (imp.delayResisted) {
+    spawnFloatingText(unitEl, '遅延無効', 'pop-delay');
   } else if (imp.haste > 0) {
     spawnFloatingText(unitEl, `+${imp.haste} CT`, 'pop-delay');
   } else if (imp.buffName && !imp.damage && !imp.heal) {

@@ -13,9 +13,120 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.0';
-import { computePlayerBaseStats } from './storage.js?v=1.0.0';
-import { extractSingleEmoji } from './emojis.js?v=1.0.0';
+} from './data.js?v=1.0.1';
+import { computePlayerBaseStats } from './storage.js?v=1.0.1';
+import { extractSingleEmoji } from './emojis.js?v=1.0.1';
+
+/**
+ * 連続遅延時の減衰率（同一の敵へ連続付与するほど効果が減少し、敵の手番が来たら100%へリセット）
+ */
+export const DELAY_DECAY_FACTORS = [1.0, 0.60, 0.35, 0.15, 0.0];
+
+/**
+ * 現在の連続遅延回数に応じた実効遅延量と減衰率を計算する（純粋関数）
+ */
+export function computeDecayedDelay(rawDelay, currentStacks = 0) {
+  const raw = Math.max(0, Math.round(Number(rawDelay) || 0));
+  if (raw <= 0) {
+    return { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false };
+  }
+  const idx = Math.min(
+    DELAY_DECAY_FACTORS.length - 1,
+    Math.max(0, Math.floor(Number(currentStacks) || 0))
+  );
+  const factor = DELAY_DECAY_FACTORS[idx];
+  const appliedDelay = Math.round(raw * factor);
+  return {
+    appliedDelay,
+    rawDelay: raw,
+    decayPct: Math.round(factor * 100),
+    resisted: appliedDelay === 0,
+  };
+}
+
+/**
+ * 敵ユニットに減衰付きで行動ゲージ遅延を付与し、耐性スタックを進める
+ */
+function applyDelayWithDecay(target, rawDelay) {
+  const res = computeDecayedDelay(rawDelay, target.delayStacks || 0);
+  if (res.rawDelay > 0) {
+    if (res.appliedDelay > 0) {
+      target.gauge = Math.max(0, target.gauge - res.appliedDelay);
+    }
+    target.delayStacks = (target.delayStacks || 0) + 1;
+  }
+  return res;
+}
+
+/**
+ * パーティの育成・成長度合いと保有レリック量から、敵の適応スケーリング倍率を算出する
+ * （未育成時は1.00固定、育成するほど爽快感＝無双優位を残しつつ連打ワンパン化を防止）
+ */
+export function computePartyAdaptiveScaling(
+  humanPlayers = [],
+  diff = DIFFICULTIES.normal,
+  floor = 1,
+  isBossFloor = false
+) {
+  const base = GAME_CONFIG.BASE_PLAYER_STATS;
+  const exps = diff?.playerScaleExp || { hp: 0.74, atk: 0.68, spd: 0.58 };
+  const interval = diff?.bossInterval || 5;
+  const inCycleFloor = ((Math.max(1, floor) - 1) % interval) + 1;
+
+  let offenseSum = 0;
+  let hpSum = 0;
+  let spdSum = 0;
+  const count = humanPlayers.length || 1;
+
+  for (const p of humanPlayers) {
+    const job = JOBS[p.jobId] || JOBS.swordmaster;
+    const mods = job.statMods || { hpMul: 1, atkMul: 1, spdMul: 1, critAdd: 0 };
+    const defHp = Math.max(10, Math.round(base.maxHp * (mods.hpMul || 1)));
+    const defAtk = Math.max(1, Math.round(base.atk * (mods.atkMul || 1)));
+    const defSpd = Math.max(5, Math.round(base.spd * (mods.spdMul || 1)));
+
+    const hpRatio = Math.max(1, (p.baseMaxHp || defHp) / defHp);
+    const atkRatio = Math.max(1, (p.baseAtk || defAtk) / defAtk);
+    const spdRatio = Math.max(1, (p.baseSpd || defSpd) / defSpd);
+    const rawCrit = p.rawBaseCritRate ?? p.baseCritRate ?? base.critRate;
+    const critGrowth =
+      1 + Math.max(0, rawCrit - (base.critRate + (mods.critAdd || 0))) * 0.55;
+    const totalRelics = Object.values(p.relics || {}).reduce(
+      (s, v) => s + Math.max(0, Number(v) || 0),
+      0
+    );
+    const relicOffenseMul = 1 + Math.min(0.6, totalRelics * 0.025);
+    const relicHpMul = 1 + Math.min(0.4, totalRelics * 0.015);
+
+    hpSum += hpRatio * relicHpMul;
+    offenseSum += atkRatio * critGrowth * relicOffenseMul;
+    spdSum += spdRatio;
+  }
+
+  const avgHpGrowth = hpSum / count;
+  const avgOffenseGrowth = offenseSum / count;
+  const avgSpdGrowth = spdSum / count;
+
+  let hpAdaptMul = Math.pow(avgOffenseGrowth, exps.hp);
+  const atkAdaptMul = Math.pow(avgHpGrowth, exps.atk);
+  const spdAdaptMul = Math.pow(avgSpdGrowth, exps.spd);
+
+  // 雑魚序盤は無双感、ボス戦・深層はギリギリの戦略戦になるよう波をつける
+  if (avgOffenseGrowth > 1.05 || avgHpGrowth > 1.05) {
+    if (isBossFloor) {
+      hpAdaptMul *= 1.12;
+    } else if (inCycleFloor <= 2) {
+      hpAdaptMul *= 0.88;
+    }
+  }
+
+  return {
+    hpMul: Number(Math.max(1, hpAdaptMul).toFixed(3)),
+    atkMul: Number(Math.max(1, atkAdaptMul).toFixed(3)),
+    spdMul: Number(Math.max(1, spdAdaptMul).toFixed(3)),
+    powerRating: Number(((avgOffenseGrowth + avgHpGrowth + avgSpdGrowth) / 3).toFixed(2)),
+  };
+}
 
 /**
  * 戦闘テンポ設定（倍速が従来のテンポ、通常はやや落ち着いたテンポ）
@@ -604,12 +715,21 @@ export function setupFloorBattle(state, floor) {
   const humanPlayers = getHumanPlayers(state);
   const partySize = Math.max(1, humanPlayers.length);
   const floorStep = floor - 1;
-  // 階層と周回が進むにつれて少しずつ敵のHP・ATK・SPDが上昇していくスケーリング
+  const adaptive = computePartyAdaptiveScaling(humanPlayers, diff, floor, isBossFloor);
+  state.adaptiveScaling = adaptive;
+
+  // 階層進行＋パーティ人数＋プレイヤー成長適応スケーリング
   const hpScale =
-    diff.enemyHpMul * (1 + floorStep * 0.24 + loopIndex * 0.30) * (1 + (partySize - 1) * 0.65);
+    diff.enemyHpMul *
+    (1 + floorStep * 0.24 + loopIndex * 0.30) *
+    (1 + (partySize - 1) * 0.65) *
+    adaptive.hpMul;
   const atkScale =
-    diff.enemyAtkMul * (1 + floorStep * 0.14 + loopIndex * 0.16) * (1 + (partySize - 1) * 0.12);
-  const spdScale = diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05);
+    diff.enemyAtkMul *
+    (1 + floorStep * 0.14 + loopIndex * 0.16) *
+    (1 + (partySize - 1) * 0.12) *
+    adaptive.atkMul;
+  const spdScale = diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05) * adaptive.spdMul;
 
   let chosenPattern;
   if (isBossFloor) {
@@ -659,6 +779,7 @@ export function setupFloorBattle(state, floor) {
       gauge: Math.floor(Math.random() * 28) + idx * 8,
       alive: true,
       isCharging: false,
+      delayStacks: 0,
       buffs: [],
       aiTurnCount: 0,
     };
@@ -703,6 +824,17 @@ export function setupFloorBattle(state, floor) {
     ? `🔥 [${diff.label}] Floor ${floor} — 節目ボス出現！！（撃破でレアドロップ）`
     : `⚔️ [${diff.label}] Floor ${floor} — 戦闘開始！（次のボス: ${nextBossFloor}F）`;
   appendBattleLog(state, floorTitle, 'system');
+  if (adaptive.powerRating > 1.05) {
+    appendBattleLog(
+      state,
+      `📈 戦力適応スケーリング（パーティ戦力 ${adaptive.powerRating.toFixed(
+        2
+      )}x）：敵ステータス補正 HP×${adaptive.hpMul.toFixed(2)} / ATK×${adaptive.atkMul.toFixed(
+        2
+      )} / SPD×${adaptive.spdMul.toFixed(2)}`,
+      'system'
+    );
+  }
 
   advanceToNextTurn(state);
 }
@@ -794,6 +926,10 @@ export function advanceToNextTurn(state) {
 
 /** ユニットの手番が回ってきた瞬間の処理 */
 function onUnitTurnStart(state, unit) {
+  if (unit.side === 'enemy') {
+    // 敵のターンが来たら連続遅延耐性をリセットし、次回から最大値で遅延できるようにする
+    unit.delayStacks = 0;
+  }
   if (unit.buffs && unit.buffs.length > 0) {
     unit.buffs = unit.buffs.filter((b) => b.type !== 'guard');
   }
@@ -840,12 +976,21 @@ function applyPreviewSkillToSimUnits(simUnits, actorSim, skill, targetId) {
   if (!actorSim || !skill) return;
   const targets = resolveSimTargets(simUnits, actorSim, skill, targetId);
   for (const t of targets) {
-    if (skill.power > 0 && actorSim.bonusDelayOnHit > 0 && t.side === 'enemy') {
-      t.gauge = Math.max(0, t.gauge - actorSim.bonusDelayOnHit);
-    }
-    if (skill.delayAmount && t.side === 'enemy') {
-      const totalDelay = skill.delayAmount + actorSim.extraSkillDelay;
-      t.gauge = Math.max(0, t.gauge - totalDelay);
+    if (t.side === 'enemy') {
+      let rawDelay = 0;
+      if (skill.power > 0 && actorSim.bonusDelayOnHit > 0) {
+        rawDelay += actorSim.bonusDelayOnHit;
+      }
+      if (skill.delayAmount) {
+        rawDelay += skill.delayAmount + actorSim.extraSkillDelay;
+      }
+      if (rawDelay > 0) {
+        const dRes = computeDecayedDelay(rawDelay, t.delayStacks || 0);
+        if (dRes.appliedDelay > 0) {
+          t.gauge = Math.max(0, t.gauge - dRes.appliedDelay);
+        }
+        t.delayStacks = (t.delayStacks || 0) + 1;
+      }
     }
     if (skill.hasteAmount && t.side === 'player' && t.id !== actorSim.id) {
       const totalHaste = skill.hasteAmount + actorSim.extraSkillHaste;
@@ -881,6 +1026,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       pendingCastTargetId: u.pendingCast?.targetId || null,
       gauge: u.gauge,
       spd: eff.spd,
+      delayStacks: u.delayStacks || 0,
       bonusDelayOnHit: eff.bonusDelayOnHit || 0,
       extraSkillDelay: eff.extraSkillDelay || 0,
       extraSkillHaste: eff.extraSkillHaste || 0,
@@ -1018,6 +1164,9 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       pick.pendingCastTargetId = null;
     } else {
       pick.gauge = Math.max(0, pick.gauge - 100);
+      if (pick.side === 'enemy') {
+        pick.delayStacks = 0;
+      }
     }
   }
 
@@ -1247,6 +1396,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
   const isCastRelease = Boolean(opts.isCastRelease);
   const impacts = [];
   let totalDamageDealt = 0;
+  let maxSingleDamageDealt = 0;
   let killsThisAction = 0;
   let anyCrit = false;
 
@@ -1335,17 +1485,20 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
 
       target.hp = Math.max(0, target.hp - dmg);
       totalDamageDealt += dmg;
+      if (dmg > maxSingleDamageDealt) maxSingleDamageDealt = dmg;
 
-      let totalDelayApplied = 0;
+      let rawDelayTotal = 0;
       if (effActor.bonusDelayOnHit > 0 && target.hp > 0) {
-        totalDelayApplied += effActor.bonusDelayOnHit;
+        rawDelayTotal += effActor.bonusDelayOnHit;
       }
       if (skill.delayAmount && target.hp > 0) {
-        totalDelayApplied += skill.delayAmount + effActor.extraSkillDelay;
+        rawDelayTotal += skill.delayAmount + effActor.extraSkillDelay;
       }
-      if (totalDelayApplied > 0 && target.hp > 0) {
-        target.gauge = Math.max(0, target.gauge - totalDelayApplied);
-      }
+      const delayRes =
+        rawDelayTotal > 0 && target.hp > 0
+          ? applyDelayWithDecay(target, rawDelayTotal)
+          : { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false };
+      const totalDelayApplied = delayRes.appliedDelay;
 
       let defeated = false;
       if (target.hp <= 0 && target.alive) {
@@ -1365,12 +1518,20 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         hitCount: plannedHits,
         critCount,
         delay: totalDelayApplied,
+        delayDecayPct: delayRes.decayPct,
+        delayResisted: delayRes.resisted,
         chargeBreak: chargeBreakMul > 1,
         defeated,
       });
 
       const castTag = isCastRelease ? '[詠唱発動] ' : '';
-      const delayText = totalDelayApplied > 0 ? ` (ゲージ-${totalDelayApplied})` : '';
+      const delayText = delayRes.resisted
+        ? ' (遅延耐性により無効!)'
+        : totalDelayApplied > 0
+        ? delayRes.decayPct < 100
+          ? ` (ゲージ-${totalDelayApplied} / 耐性${delayRes.decayPct}%)`
+          : ` (ゲージ-${totalDelayApplied})`
+        : '';
       if (plannedHits > 1) {
         const multiCritText = critCount > 0 ? `【CRITICAL ×${critCount}!】` : '';
         appendBattleLog(
@@ -1640,6 +1801,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     statsDelta: {
       actorClientId: actor.clientId,
       damage: totalDamageDealt,
+      maxDamage: maxSingleDamageDealt,
       skillUsed: isSpecialSkill ? 1 : 0,
       partyKills: killsThisAction,
     },
@@ -1686,6 +1848,7 @@ export function executeEnemyTurn(state) {
   if (alivePlayers.length === 0) return null;
 
   actor.aiTurnCount = (actor.aiTurnCount || 0) + 1;
+  actor.delayStacks = 0;
   const effEnemy = getEffectiveStats(actor);
   const impacts = [];
   let actionName = '体当たり';
@@ -1894,6 +2057,7 @@ export function executeSummonTurn(state) {
   const effActor = getEffectiveStats(actor);
   const impacts = [];
   let totalDamageDealt = 0;
+  let maxSingleDamageDealt = 0;
   let killsThisAction = 0;
   let anyCrit = false;
 
@@ -1943,12 +2107,13 @@ export function executeSummonTurn(state) {
     const dmg = Math.max(1, Math.round(rawDmg));
     target.hp = Math.max(0, target.hp - dmg);
     totalDamageDealt += dmg;
+    if (dmg > maxSingleDamageDealt) maxSingleDamageDealt = dmg;
 
-    let appliedDelay = 0;
-    if (delayAmount > 0 && target.hp > 0) {
-      appliedDelay = delayAmount;
-      target.gauge = Math.max(0, target.gauge - appliedDelay);
-    }
+    const delayRes =
+      delayAmount > 0 && target.hp > 0
+        ? applyDelayWithDecay(target, delayAmount)
+        : { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false };
+    const appliedDelay = delayRes.appliedDelay;
 
     let defeated = false;
     if (target.hp <= 0 && target.alive) {
@@ -1966,11 +2131,19 @@ export function executeSummonTurn(state) {
       damage: dmg,
       isCrit,
       delay: appliedDelay,
+      delayDecayPct: delayRes.decayPct,
+      delayResisted: delayRes.resisted,
       defeated,
     });
 
     const critText = isCrit ? '【CRITICAL!】' : '';
-    const delayText = appliedDelay > 0 ? ` (ゲージ-${appliedDelay})` : '';
+    const delayText = delayRes.resisted
+      ? ' (遅延耐性により無効!)'
+      : appliedDelay > 0
+      ? delayRes.decayPct < 100
+        ? ` (ゲージ-${appliedDelay} / 耐性${delayRes.decayPct}%)`
+        : ` (ゲージ-${appliedDelay})`
+      : '';
     appendBattleLog(
       state,
       `${actor.icon} [召喚] ${actor.name}の『${actionName}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
@@ -2027,6 +2200,7 @@ export function executeSummonTurn(state) {
     statsDelta: {
       actorClientId: actor.ownerClientId || null,
       damage: totalDamageDealt,
+      maxDamage: maxSingleDamageDealt,
       skillUsed: 0,
       partyKills: killsThisAction,
     },
@@ -2112,6 +2286,7 @@ function checkBattleOutcomeOrAdvance(state) {
   if (aliveEnemies.length === 0) {
     const interval = state.bossInterval || 5;
     const isBossFloor = state.floor % interval === 0;
+    state.maxClearedFloor = Math.max(state.maxClearedFloor || 0, state.floor);
 
     state.phase = 'reward';
     state.activeUnitId = null;
