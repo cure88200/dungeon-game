@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.9';
+} from './data.js?v=1.0.10';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.9';
+} from './emojis.js?v=1.0.10';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.9';
+} from './storage.js?v=1.0.10';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -58,9 +58,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.9';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.9';
-import { sound } from './audio.js?v=1.0.9';
+} from './battle.js?v=1.0.10';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.10';
+import { sound } from './audio.js?v=1.0.10';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4033,21 +4033,14 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       css: 'enemy-badge-btn',
       label: '🚫 遅延無効',
       title: '連続遅延無効（耐性MAX）',
-      desc: '同じ敵が行動する前に遅延を連続付与したため現在は無効化されています。敵の行動後に初回100%へリセットされます。',
+      desc: '同じ敵が行動する前に遅延を連続付与したため現在は無効化されています。敵の行動後にリセットされます。',
     });
-  } else if (stacks > 0) {
+  } else if (stacks > 0 && nextRes.decayPct < 100) {
     badgeItems.push({
       css: 'enemy-badge-btn',
       label: `⏳ 遅延耐性 ${nextRes.decayPct}%`,
       title: `遅延減衰中（次回効果 ${nextRes.decayPct}%）`,
-      desc: `連続遅延による減衰中です（現在スタック ${stacks}：100% → 60% → 35% → 15% → 無効）。敵が1回行動すると100%へ回復します。`,
-    });
-  } else {
-    badgeItems.push({
-      css: 'enemy-badge-btn',
-      label: enemy.isBoss ? '⏱ ボス遅延100%' : '⏱ 遅延有効100%',
-      title: '遅延耐性仕様（初回100%）',
-      desc: '初回の遅延は100%効きますが、敵が行動する前に連続付与すると60%→35%→15%→無効へと減衰します（敵行動後にリセット）。',
+      desc: `連続遅延による減衰中です（現在スタック ${stacks}：100% → 60% → 35% → 15% → 無効）。敵が1回行動すると元に戻ります。`,
     });
   }
 
@@ -4104,6 +4097,12 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
           <div class="unit-name"></div>
           <div class="unit-spd-meta"></div>
         </div>
+        <button
+          type="button"
+          class="unit-detail-btn"
+          title="詳細ステータスを表示"
+          aria-label="${escapeHtml(enemy.name)}の詳細ステータスを表示"
+        >📊</button>
       </div>
       <div class="bar-group">
         <div class="bar-label-row">
@@ -4125,6 +4124,12 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       </div>
       <div class="unit-badges-row enemy-badges-strip"></div>
     `;
+    card.querySelector('.unit-detail-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const curState = appState.sequenceDisplayState || appState.gameState;
+      const liveUnit = curState?.enemies?.find((u) => u.id === card.dataset.unitId) || enemy;
+      inspectUnitDetails(liveUnit, curState);
+    });
   }
 
   card.querySelector('.unit-name').innerHTML = `
@@ -4154,7 +4159,11 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
     bEl.addEventListener('click', (e) => {
       e.stopPropagation();
       sound.play('click');
-      showToast(bEl.dataset.badgeTitle || '敵特性', bEl.dataset.badgeDesc || '');
+      sound.haptic('tap');
+      const bTitle = bEl.dataset.badgeTitle || '敵特性';
+      const bDesc = bEl.dataset.badgeDesc || '';
+      showToast(bTitle, bDesc, false, 4500);
+      appendFeedItem(`ℹ️ [${enemy.name}] ${bTitle}: ${bDesc}`, 'system');
     });
   });
 }
@@ -4218,6 +4227,12 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
           <div class="unit-name"></div>
           <div class="unit-spd-meta"></div>
         </div>
+        <button
+          type="button"
+          class="unit-detail-btn"
+          title="詳細ステータスを表示"
+          aria-label="${escapeHtml(p.name)}の詳細ステータスを表示"
+        >📊</button>
       </div>
       <div class="bar-group">
         <div class="bar-label-row">
@@ -4242,6 +4257,12 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
       <div class="unit-relics-strip hidden"></div>
       <div class="ally-host-actions hidden"></div>
     `;
+    card.querySelector('.unit-detail-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const curState = appState.sequenceDisplayState || appState.gameState;
+      const liveUnit = curState?.players?.find((u) => u.id === card.dataset.unitId) || p;
+      inspectUnitDetails(liveUnit, curState);
+    });
   }
 
   const curState = appState.sequenceDisplayState || appState.gameState;
@@ -4714,11 +4735,84 @@ function inspectUnitRelic(unit, relicId) {
   const bodyText = impactText
     ? `${def.description} ｜ 影響: ${impactText}`
     : def.description;
-  showToast(`${def.icon} ${def.name}×${count} [${rarityLabel}]（${unit.name}）`, bodyText);
+  showToast(`${def.icon} ${def.name}×${count} [${rarityLabel}]（${unit.name}）`, bodyText, false, 4500);
   appendFeedItem(
     `🎒 [${unit.name}] ${def.icon} ${def.name}×${count} (${rarityLabel}): ${bodyText}`,
     'system'
   );
+}
+
+/** ダンジョン内でユニット詳細ボタン／タイムラインノードをタップした時にポップアップ＆ログへ全ステータス詳細を出力 */
+function inspectUnitDetails(unit, state = null, orderPrefix = '') {
+  if (!unit) return;
+  const eff = getEffectiveStats(unit);
+  const safeHp = !unit.alive || (Number(unit.hp) || 0) <= 0 ? 0 : Math.max(0, Math.round(unit.hp));
+  const safeMaxHp = Math.max(1, Math.round(eff.maxHp || unit.maxHp || 1));
+  const overhealAmt = Math.max(0, safeHp - safeMaxHp);
+  const hpText = `HP ${safeHp}/${safeMaxHp}${overhealAmt > 0 ? ` (+${overhealAmt})` : ''}`;
+  const gaugePct = Math.round(Number(unit.gauge) || 0);
+  const accPct = Math.round((eff.accuracy ?? 1) * 100);
+  const evaPct = Math.round((eff.evadeRate || 0) * 100);
+
+  const parts = [
+    hpText,
+    `ATK ${Number(eff.atk) || 0}`,
+    `SPD ${Number(eff.spd) || 0}`,
+    `ゲージ ${gaugePct}%`,
+    `命中 ${accPct}%`,
+    `回避 ${evaPct}%`,
+  ];
+
+  if (unit.side === 'player') {
+    const critPct = Math.round((eff.critRate || 0) * 100);
+    const critDmgPct = Math.round((eff.critDmg || 1.5) * 100);
+    parts.push(`会心率 ${critPct}% (威力 ${critDmgPct}%)`);
+    if (eff.passiveDmgReduction > 0) {
+      parts.push(`被ダメ軽減 ${Math.round(eff.passiveDmgReduction * 100)}%`);
+    }
+    if (eff.lifesteal > 0) parts.push(`吸収 ${Math.round(eff.lifesteal * 100)}%`);
+    if (eff.turnRegenRatio > 0) parts.push(`再生 ${Math.round(eff.turnRegenRatio * 100)}%/T`);
+    if (!unit.isSummon) {
+      parts.push(`ポーション ${Math.max(0, Number(unit.potions) || 0)}個`);
+    }
+  } else {
+    const stacks = Number(unit.delayStacks) || 0;
+    const nextRes = computeDecayedDelay(100, stacks);
+    if (nextRes.resisted) {
+      parts.push('遅延無効 (耐性MAX)');
+    } else if (stacks > 0 && nextRes.decayPct < 100) {
+      parts.push(`遅延耐性 ${nextRes.decayPct}%`);
+    }
+    if (unit.isCharging) parts.push('⚠ 強撃チャージ中');
+    const adapt = state?.adaptiveScaling;
+    if (adapt && adapt.powerRating > 1.05) {
+      parts.push(`戦力補正 HP×${(Number(adapt.hpMul) || 1).toFixed(2)}/ATK×${(Number(adapt.atkMul) || 1).toFixed(2)}`);
+    }
+  }
+
+  if (unit.pendingCast?.skillName) {
+    parts.push(`🕯 詠唱中: ${unit.pendingCast.skillName}`);
+  }
+  if (Array.isArray(unit.buffs) && unit.buffs.length > 0) {
+    parts.push(`効果: ${unit.buffs.map((b) => b.name).join('・')}`);
+  }
+
+  sound.play('click');
+  sound.haptic('tap');
+
+  const roleInfo =
+    unit.side === 'enemy'
+      ? unit.isBoss
+        ? 'BOSS'
+        : 'ENEMY'
+      : unit.isSummon
+      ? `召喚主: ${unit.ownerName || 'サモナー'}`
+      : unit.jobName || JOBS[unit.jobId]?.name || '冒険者';
+  const title = `${orderPrefix ? `[${orderPrefix}] ` : ''}${unit.icon || ''} ${unit.name}（${roleInfo}）`;
+  const detailText = parts.join(' / ');
+
+  showToast(title, detailText, false, 4800);
+  appendFeedItem(`📊 ${title}: ${detailText}`, 'system');
 }
 
 /**
@@ -4785,7 +4879,10 @@ function renderTimelineTrack(state) {
     ]
       .filter(Boolean)
       .join(' ');
-    node.title = `${idx + 1}番手: ${item.name}`;
+    node.title = `${idx + 1}番手: ${item.name}（タップで詳細表示＆ログ出力）`;
+    node.tabIndex = 0;
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', `${idx + 1}番手 ${item.name} の詳細を表示`);
 
     const orderLabel = item.isCurrent
       ? 'NOW'
@@ -4809,6 +4906,37 @@ function renderTimelineTrack(state) {
       <span class="tl-icon" aria-hidden="true">${escapeHtml(item.icon)}</span>
       <span class="tl-name">${escapeHtml(item.name)}</span>
     `;
+
+    const openTimelineUnitDetail = () => {
+      const curState = appState.sequenceDisplayState || appState.gameState || state;
+      const liveUnit = [...(curState?.players || []), ...(curState?.enemies || [])].find(
+        (u) => u.id === item.id
+      );
+      if (liveUnit) {
+        inspectUnitDetails(liveUnit, curState, `${orderLabel} / ${idx + 1}番手`);
+      } else {
+        sound.play('click');
+        sound.haptic('tap');
+        const tlTitle = `${orderLabel} (${idx + 1}番手): ${item.icon || ''} ${item.name}`;
+        const tlDesc = item.isCastRelease
+          ? '詠唱魔法の発動ターンです。'
+          : item.isBonusTurn
+          ? '連続行動による追加手番です。'
+          : item.isCharging
+          ? '強撃チャージ後の行動予定です。'
+          : '行動順タイムラインの予定ユニットです。';
+        showToast(tlTitle, tlDesc, false, 4000);
+        appendFeedItem(`⏱ ${tlTitle}: ${tlDesc}`, 'system');
+      }
+    };
+    node.addEventListener('click', openTimelineUnitDetail);
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openTimelineUnitDetail();
+      }
+    });
+
     frag.appendChild(node);
   }
   track.appendChild(frag);
@@ -5374,7 +5502,7 @@ async function copyTextToClipboard(text, successMsg) {
   }
 }
 
-function showToast(title, body, isUnlock = false) {
+function showToast(title, body, isUnlock = false, durationMs = null) {
   const container = $('toast-container');
   const toast = document.createElement('div');
   toast.className = `toast ${isUnlock ? 'toast-unlock' : ''}`;
@@ -5383,9 +5511,10 @@ function showToast(title, body, isUnlock = false) {
     <div class="toast-body">${escapeHtml(body)}</div>
   `;
   container.appendChild(toast);
+  const ttl = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : isUnlock ? 6000 : 3200;
   setTimeout(() => {
     toast.remove();
-  }, isUnlock ? 6000 : 3200);
+  }, ttl);
 }
 
 function escapeSelector(str) {
