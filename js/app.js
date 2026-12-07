@@ -14,12 +14,13 @@ import {
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
-} from './data.js?v=1.0.2';
+  RELEASE_NOTES,
+} from './data.js?v=1.0.3';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.2';
+} from './emojis.js?v=1.0.3';
 import {
   getSessionClientId,
   loadSaveData,
@@ -36,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.2';
+} from './storage.js?v=1.0.3';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -56,9 +57,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.2';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.2';
-import { sound } from './audio.js?v=1.0.2';
+} from './battle.js?v=1.0.3';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.3';
+import { sound } from './audio.js?v=1.0.3';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -375,6 +376,23 @@ function bindUIEvents() {
     }
   });
 
+  // バージョンタップ時のアップデート更新履歴モーダル開閉
+  $('btn-open-changelog')?.addEventListener('click', () => {
+    sound.play('click');
+    openChangelogModal();
+  });
+
+  $('btn-close-changelog')?.addEventListener('click', () => {
+    sound.play('click');
+    closeChangelogModal();
+  });
+
+  $('modal-changelog')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-changelog')) {
+      closeChangelogModal();
+    }
+  });
+
   // 招待URL合流ダイアログ操作
   $('btn-close-invite-modal')?.addEventListener('click', () => {
     sound.play('click');
@@ -451,6 +469,14 @@ function bindUIEvents() {
       const inviteModal = $('modal-invite-join');
       if (inviteModal && !inviteModal.classList.contains('hidden')) {
         cancelAndCloseInviteModal();
+      }
+      const changelogModal = $('modal-changelog');
+      if (changelogModal && !changelogModal.classList.contains('hidden')) {
+        closeChangelogModal();
+      }
+      const retreatModal = $('modal-retreat-confirm');
+      if (retreatModal && !retreatModal.classList.contains('hidden')) {
+        closeRetreatConfirmModal();
       }
     }
   });
@@ -792,6 +818,42 @@ function openGameGuideModal() {
 
 function closeGameGuideModal() {
   const modal = $('modal-game-guide');
+  if (modal) modal.classList.add('hidden');
+}
+
+function renderChangelogModal() {
+  const container = $('changelog-list-body');
+  if (!container) return;
+  const notes = Array.isArray(RELEASE_NOTES) ? RELEASE_NOTES : [];
+  container.innerHTML = notes
+    .map((entry, idx) => {
+      const itemsHtml = (entry.items || [])
+        .map((line) => `<li>${escapeHtml(line)}</li>`)
+        .join('');
+      return `
+        <section class="changelog-version-card">
+          <div class="changelog-version-head">
+            <span class="changelog-ver-badge">v${escapeHtml(entry.version)}</span>
+            <strong class="changelog-ver-title">${escapeHtml(entry.title || '')}</strong>
+            ${idx === 0 ? '<span class="changelog-latest-tag">LATEST</span>' : ''}
+          </div>
+          <ul class="changelog-list">
+            ${itemsHtml}
+          </ul>
+        </section>
+      `;
+    })
+    .join('');
+}
+
+function openChangelogModal() {
+  renderChangelogModal();
+  const modal = $('modal-changelog');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeChangelogModal() {
+  const modal = $('modal-changelog');
   if (modal) modal.classList.add('hidden');
 }
 

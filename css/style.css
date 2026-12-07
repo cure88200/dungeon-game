@@ -324,6 +324,41 @@ code {
   letter-spacing: 0.04em;
 }
 
+.app-version-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-default);
+  color: var(--fg-default);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.app-version-btn::after {
+  content: '📝 更新履歴';
+  font-family: inherit;
+  font-size: 0.68rem;
+  color: var(--fg-muted);
+}
+
+.app-version-btn:hover,
+.app-version-btn:focus-visible {
+  border-color: var(--fg-emphasis);
+  background: var(--bg-inset);
+  color: var(--fg-emphasis);
+}
+
+.app-version-btn:hover::after,
+.app-version-btn:focus-visible::after {
+  color: var(--fg-emphasis);
+}
+
 .stage-column {
   position: relative;
   min-width: 0;
@@ -2902,6 +2937,61 @@ details[open] > .accordion-summary .accordion-chevron {
 /* ---------- 招待URL合流ダイアログ ---------- */
 .invite-modal-box {
   max-width: 440px;
+}
+
+/* ---------- アップデート更新履歴モーダル ---------- */
+.changelog-version-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 0.8rem 0.95rem;
+}
+
+.changelog-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.38rem;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.changelog-ver-badge {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  background: var(--bg-emphasis);
+  color: var(--fg-on-emphasis);
+}
+
+.changelog-ver-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--fg-emphasis);
+}
+
+.changelog-latest-tag {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 0.08rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid var(--fg-emphasis);
+  color: var(--fg-emphasis);
+}
+
+.changelog-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: var(--fg-default);
 }
 
 .invite-modal-body {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.2" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.3" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -714,7 +714,15 @@
   </main>
 
   <footer class="app-footer" role="contentinfo">
-    <span id="app-version-label" class="app-version-badge">v1.0.2</span>
+    <button
+      id="btn-open-changelog"
+      class="app-version-btn"
+      type="button"
+      title="タップして更新履歴を表示"
+      aria-label="バージョン情報と更新内容を表示"
+    >
+      <span id="app-version-label" class="app-version-badge">v1.0.3</span>
+    </button>
   </footer>
 
   <!-- 全絵文字アイコンピッカーモーダル -->
@@ -894,9 +902,30 @@
     </div>
   </div>
 
+  <!-- アップデート更新履歴モーダル -->
+  <div
+    id="modal-changelog"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="changelog-modal-title"
+  >
+    <div class="emoji-modal-box guide-modal-box changelog-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="changelog-modal-title">📝 アップデート更新履歴</h2>
+        <button id="btn-close-changelog" class="btn btn-secondary btn-sm" type="button">
+          ✕ 閉じる
+        </button>
+      </div>
+      <div id="changelog-list-body" class="guide-scroll-body changelog-scroll-body">
+        <!-- JSで更新履歴を描画 -->
+      </div>
+    </div>
+  </div>
+
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.2"></script>
+  <script type="module" src="./js/app.js?v=1.0.3"></script>
 </body>
 </html>
