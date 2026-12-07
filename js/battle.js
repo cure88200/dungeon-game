@@ -13,9 +13,20 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.1';
-import { computePlayerBaseStats } from './storage.js?v=1.0.1';
-import { extractSingleEmoji } from './emojis.js?v=1.0.1';
+} from './data.js?v=1.0.2';
+import { computePlayerBaseStats } from './storage.js?v=1.0.2';
+import { extractSingleEmoji } from './emojis.js?v=1.0.2';
+
+/**
+ * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
+ * 最終命中率 = clamp(攻撃側命中率 - 防御側回避率, 0.15, 1.00)
+ */
+export function resolveHitChance(attackerAccuracy = 1.0, defenderEvadeRate = 0) {
+  const acc = Number(attackerAccuracy);
+  const eva = Number(defenderEvadeRate);
+  const raw = (Number.isFinite(acc) ? acc : 1.0) - (Number.isFinite(eva) ? eva : 0);
+  return Math.max(0.15, Math.min(1.0, raw));
+}
 
 /**
  * 連続遅延時の減衰率（同一の敵へ連続付与するほど効果が減少し、敵の手番が来たら100%へリセット）
@@ -215,10 +226,19 @@ export function getEffectiveStats(unit) {
   if (unit.side === 'enemy') {
     let atkMul = 1;
     let spdMul = 1;
+    let evadeAdd = 0;
+    let accAdd = 0;
     for (const b of unit.buffs || []) {
       if (b.type === 'atk_up') atkMul += b.value;
       if (b.type === 'spd_up') spdMul += b.value;
+      if (b.type === 'evade_up') evadeAdd += b.value || 0;
+      if (b.evadeBonus) evadeAdd += b.evadeBonus;
+      if (b.type === 'acc_up') accAdd += b.value || 0;
+      if (b.accuracyBonus) accAdd += b.accuracyBonus;
     }
+    const defEnemy = ENEMIES[unit.enemyKey];
+    const baseEnemyEvade = unit.baseEvadeRate ?? defEnemy?.evadeRate ?? 0;
+    const baseEnemyAcc = unit.baseAccuracy ?? defEnemy?.baseAccuracy ?? 1.0;
     return {
       maxHp: unit.maxHp,
       atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
@@ -228,7 +248,8 @@ export function getEffectiveStats(unit) {
       critOverflow: 0,
       critRate: 0.05,
       critDmg: 1.4,
-      evadeRate: 0,
+      evadeRate: Math.min(0.85, Math.max(0, baseEnemyEvade + evadeAdd)),
+      accuracy: Math.max(0.5, baseEnemyAcc + accAdd),
       lifesteal: 0,
       bonusDelayOnHit: 0,
       extraSkillDelay: 0,
@@ -343,6 +364,8 @@ export function getEffectiveStats(unit) {
     rageCnt * 0.30 +
     overloadCnt * 0.45;
 
+  let accuracyAdd = 0;
+  let dmgRedAdd = 0;
   let hasAtkUpBuff = false;
   for (const b of unit.buffs || []) {
     if (b.type === 'atk_up') {
@@ -358,6 +381,9 @@ export function getEffectiveStats(unit) {
     if (b.evadeBonus) evadeAdd += b.evadeBonus;
     if (b.type === 'crit_up' || b.critBonus) critAdd += b.critBonus ?? b.value ?? 0;
     if (b.critDmgBonus) critDmgAdd += b.critDmgBonus;
+    if (b.type === 'acc_up') accuracyAdd += b.value || 0;
+    if (b.accuracyBonus) accuracyAdd += b.accuracyBonus;
+    if (b.dmgReduction) dmgRedAdd += b.dmgReduction;
   }
 
   // ジョブ固有パッシブ：剣士『剣気集中』（攻撃バフ中さらに+15%）
@@ -391,6 +417,15 @@ export function getEffectiveStats(unit) {
   const rawTotalCrit = Math.max(0, rawCritBase + critAdd);
   const critOverflow = Math.max(0, rawTotalCrit - maxCrit);
   const baseCritDmgPure = unit.baseCritDmgPure ?? unit.baseCritDmg ?? 1.5;
+  const baseAcc =
+    unit.baseAccuracy ??
+    (unit.isSummon
+      ? 1.0
+      : Math.max(
+          0.5,
+          (GAME_CONFIG.BASE_PLAYER_STATS.accuracy ?? 1.0) +
+            (JOBS[unit.jobId]?.statMods?.accuracyAdd || 0)
+        ));
 
   return {
     maxHp: resolvedMaxHp,
@@ -402,6 +437,7 @@ export function getEffectiveStats(unit) {
     critRate: Math.min(maxCrit, rawTotalCrit),
     critDmg: baseCritDmgPure + critDmgAdd + critOverflow * 0.5,
     evadeRate: Math.min(0.75, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
+    accuracy: Math.max(0.5, baseAcc + accuracyAdd),
     lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10 + bloodChaliceCnt * 0.08,
     bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
     extraSkillDelay: gearCnt * 15 + chronosCnt * 12 + (isChrono ? 15 : 0),
@@ -410,8 +446,9 @@ export function getEffectiveStats(unit) {
     tricksterChance: isTrickster ? 0.22 : 0,
     turnRegenRatio: crownCnt * 0.10 + regenCnt * 0.06 + moonCnt * 0.05 + seraphCnt * 0.08,
     passiveDmgReduction: Math.min(
-      0.65,
+      0.75,
       (isKnight ? 0.15 : 0) +
+        dmgRedAdd +
         ironCnt * 0.07 +
         guardianCnt * 0.08 +
         bucklerCnt * 0.04 +
@@ -456,6 +493,7 @@ function createHumanPlayerObject(p, idx = 0) {
     baseCritRate: base.critRate,
     baseCritDmg: base.critDmg,
     baseEvadeRate: base.evadeRate,
+    baseAccuracy: base.accuracy ?? 1.0,
     gemBonusRatio: base.gemBonusRatio || 0,
     gauge: 0,
     alive: true,
@@ -776,6 +814,9 @@ export function setupFloorBattle(state, floor) {
       maxHp: scaledHp,
       baseAtk: scaledAtk,
       baseSpd: scaledSpd,
+      baseEvadeRate: def.evadeRate ?? 0,
+      baseAccuracy: def.baseAccuracy ?? 1.0,
+      roleTag: def.roleTag || null,
       gauge: Math.floor(Math.random() * 28) + idx * 8,
       alive: true,
       isCharging: false,
@@ -785,14 +826,21 @@ export function setupFloorBattle(state, floor) {
     };
   });
 
+  const floorHealSummaries = [];
   state.players.forEach((p, idx) => {
     const eff = getEffectiveStats(p);
     p.maxHp = eff.maxHp;
     if (!p.alive) {
       p.alive = true;
       p.hp = Math.max(1, Math.round(p.maxHp * 0.45));
+      floorHealSummaries.push({ id: p.id, name: p.name, heal: p.hp, revived: true });
     } else if (floor > 1) {
+      const prevHp = p.hp;
       p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.22));
+      const gained = p.hp - prevHp;
+      if (gained > 0) {
+        floorHealSummaries.push({ id: p.id, name: p.name, heal: gained, revived: false });
+      }
     } else {
       p.hp = p.maxHp;
     }
@@ -809,8 +857,23 @@ export function setupFloorBattle(state, floor) {
     p.pendingCast = null;
     p.aimStacks = 0;
     p.buffs = [];
+    if (floor <= 3) {
+      p.buffs.push({
+        type: 'early_blessing',
+        name: '序盤の加護(被ダメ-20%・命中+10%)',
+        dmgReduction: 0.20,
+        accuracyBonus: 0.10,
+        turns: 1,
+        persistentFloor: true,
+      });
+    }
     p.cooldowns = {};
   });
+
+  state.floorTransitionEvent =
+    floor > 1 && floorHealSummaries.length > 0
+      ? { seq: (state.actionSeq || 0) + 1, floor, heals: floorHealSummaries }
+      : null;
 
   // サモナー固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する
   for (const p of humanPlayers) {
@@ -824,6 +887,15 @@ export function setupFloorBattle(state, floor) {
     ? `🔥 [${diff.label}] Floor ${floor} — 節目ボス出現！！（撃破でレアドロップ）`
     : `⚔️ [${diff.label}] Floor ${floor} — 戦闘開始！（次のボス: ${nextBossFloor}F）`;
   appendBattleLog(state, floorTitle, 'system');
+  if (floor > 1 && floorHealSummaries.length > 0) {
+    const healLine = floorHealSummaries
+      .map((x) => `${x.name} +${x.heal}HP${x.revived ? '(蘇生)' : ''}`)
+      .join(' / ');
+    appendBattleLog(state, `💚 階層踏破回復（前階クリア休息）：${healLine}`, 'heal');
+  }
+  if (floor <= 3) {
+    appendBattleLog(state, '🛡️ [序盤の加護] Floor 1〜3の間は味方全員の被ダメージ-20%＆命中率+10%！', 'buff');
+  }
   if (adaptive.powerRating > 1.05) {
     appendBattleLog(
       state,
@@ -929,6 +1001,13 @@ function onUnitTurnStart(state, unit) {
   if (unit.side === 'enemy') {
     // 敵のターンが来たら連続遅延耐性をリセットし、次回から最大値で遅延できるようにする
     unit.delayStacks = 0;
+    if (unit.buffs && unit.buffs.length > 0) {
+      unit.buffs = unit.buffs.filter((b) => {
+        if ((b.turns || 1) <= 1) return false;
+        b.turns -= 1;
+        return true;
+      });
+    }
   }
   if (unit.buffs && unit.buffs.length > 0) {
     unit.buffs = unit.buffs.filter((b) => b.type !== 'guard');
@@ -1459,13 +1538,22 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         ? hitMin
         : hitMin + Math.floor(Math.random() * (hitMax - hitMin + 1));
 
+    const attackerAcc = (effActor.accuracy ?? 1.0) + (skill.bonusAccuracy || 0);
+
     for (const target of targets) {
+      const effTarget = getEffectiveStats(target);
+      const hitChance = resolveHitChance(attackerAcc, effTarget.evadeRate || 0);
       let dmg = 0;
       let isCrit = false;
       let critCount = 0;
+      let landedHits = 0;
       const chargeBreakMul = target.isCharging && skill.delayAmount ? 1.3 : 1.0;
 
       for (let h = 0; h < plannedHits; h++) {
+        if (Math.random() >= hitChance) {
+          continue;
+        }
+        landedHits += 1;
         const hitCrit = Math.random() < totalCritRate;
         if (hitCrit) {
           isCrit = true;
@@ -1483,15 +1571,16 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         dmg += Math.max(1, Math.round(rawDmg));
       }
 
+      const missed = landedHits === 0;
       target.hp = Math.max(0, target.hp - dmg);
       totalDamageDealt += dmg;
       if (dmg > maxSingleDamageDealt) maxSingleDamageDealt = dmg;
 
       let rawDelayTotal = 0;
-      if (effActor.bonusDelayOnHit > 0 && target.hp > 0) {
+      if (!missed && effActor.bonusDelayOnHit > 0 && target.hp > 0) {
         rawDelayTotal += effActor.bonusDelayOnHit;
       }
-      if (skill.delayAmount && target.hp > 0) {
+      if (!missed && skill.delayAmount && target.hp > 0) {
         rawDelayTotal += skill.delayAmount + effActor.extraSkillDelay;
       }
       const delayRes =
@@ -1514,13 +1603,16 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         targetId: target.id,
         targetName: target.name,
         damage: dmg,
+        missed,
+        hitChance,
         isCrit,
         hitCount: plannedHits,
+        landedHits,
         critCount,
         delay: totalDelayApplied,
         delayDecayPct: delayRes.decayPct,
         delayResisted: delayRes.resisted,
-        chargeBreak: chargeBreakMul > 1,
+        chargeBreak: !missed && chargeBreakMul > 1,
         defeated,
       });
 
@@ -1532,11 +1624,19 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           ? ` (ゲージ-${totalDelayApplied} / 耐性${delayRes.decayPct}%)`
           : ` (ゲージ-${totalDelayApplied})`
         : '';
-      if (plannedHits > 1) {
+      if (missed) {
+        appendBattleLog(
+          state,
+          `💨 ${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ しかし ${target.name} にかわされた！（命中率 ${Math.round(
+            hitChance * 100
+          )}%）`,
+          'normal'
+        );
+      } else if (plannedHits > 1) {
         const multiCritText = critCount > 0 ? `【CRITICAL ×${critCount}!】` : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』(${plannedHits}連射)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${delayText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${delayText}`,
           isCrit ? 'crit' : 'player'
         );
       } else {
@@ -1558,15 +1658,16 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       if (!b.persistentFloor && b.turns > 1) b.turns -= 1;
     }
 
-    // アーチャー固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率が蓄積上昇（最大3重複=+36%）
+    // アーチャー固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率と命中率が蓄積上昇（最大3重複）
     if (actor.jobId === 'archer' && actor.alive) {
       actor.aimStacks = Math.min(3, (actor.aimStacks || 0) + 1);
       actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'archer_focus');
       actor.buffs.push({
         type: 'archer_focus',
-        name: `鷹の目×${actor.aimStacks}(会心+${actor.aimStacks * 12}%)`,
+        name: `鷹の目×${actor.aimStacks}(会心+${actor.aimStacks * 12}%・命中+${actor.aimStacks * 8}%)`,
         value: actor.aimStacks * 0.12,
         critBonus: actor.aimStacks * 0.12,
+        accuracyBonus: actor.aimStacks * 0.08,
         turns: 3,
       });
     }
@@ -1860,7 +1961,7 @@ export function executeEnemyTurn(state) {
     if (actor.isBoss) {
       actionName = '時空崩壊ブレス';
       for (const target of alivePlayers) {
-        const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.65);
+        const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.65, effEnemy.accuracy);
         const delayApplied = dmg.evaded ? 0 : 20;
         if (!dmg.evaded) {
           target.gauge = Math.max(0, target.gauge - delayApplied);
@@ -1875,18 +1976,22 @@ export function executeEnemyTurn(state) {
           defeated: !target.alive,
         });
       }
-      const evaders = impacts.filter((i) => i.evaded).map((i) => i.targetName);
+      const detailText = impacts
+        .map((i) =>
+          i.evaded
+            ? `${i.targetName}:回避`
+            : `${i.targetName}に ${i.damage}ダメージ${i.guarded ? '(軽減)' : ''}`
+        )
+        .join(' / ');
       appendBattleLog(
         state,
-        `🐉 ${actor.name}の超必殺『${actionName}』！！ 味方全体に衝撃波！${
-          evaders.length > 0 ? `（${evaders.join(', ')} は回避！）` : ''
-        }`,
+        `🐉 ${actor.name}の超必殺『${actionName}』！！ ${detailText}`,
         'danger'
       );
     } else {
       actionName = 'メガトン粉砕撃';
       const target = pickWeightedPlayerTarget(alivePlayers);
-      const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.85);
+      const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.85, effEnemy.accuracy);
       if (dmg.evaded) sfx = 'evade';
       impacts.push({
         targetId: target.id,
@@ -1959,11 +2064,65 @@ export function executeEnemyTurn(state) {
       `💠 ${actor.name}の『${actionName}』！ ${ally.name}の行動ゲージが +45 加速した！`,
       'enemy'
     );
+  } else if (
+    actor.enemyKey === 'lifesprout' &&
+    state.enemies.some((e) => e.alive && e.hp > 0 && e.hp < e.maxHp * 0.92) &&
+    (actor.hp < actor.maxHp * 0.65 || Math.random() < 0.72)
+  ) {
+    const hurtEnemies = state.enemies
+      .filter((e) => e.alive && e.hp > 0 && e.hp < e.maxHp)
+      .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+    const ally = hurtEnemies[0] || actor;
+    actionName = '癒やしの波動';
+    sfx = 'heal';
+    const healAmt = Math.max(8, Math.round(ally.maxHp * 0.24));
+    ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+    impacts.push({
+      targetId: ally.id,
+      targetName: ally.name,
+      heal: healAmt,
+      buffName: `HP+${healAmt}`,
+    });
+    appendBattleLog(
+      state,
+      `🌱 ${actor.name}の『${actionName}』！ ${ally.name} のHPが ${healAmt} 回復した！`,
+      'enemy'
+    );
+  } else if (actor.enemyKey === 'mirage' && Math.random() < 0.45) {
+    actionName = '陽炎の斬撃';
+    actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'evade_up');
+    actor.buffs.push({ type: 'evade_up', name: '陽炎(回避+15%)', value: 0.15, turns: 2 });
+    const target = pickWeightedPlayerTarget(alivePlayers);
+    const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.0, effEnemy.accuracy);
+    if (dmg.evaded) sfx = 'evade';
+    impacts.push({
+      targetId: target.id,
+      targetName: target.name,
+      damage: dmg.damage,
+      guarded: dmg.guarded,
+      evaded: dmg.evaded,
+      defeated: !target.alive,
+    });
+    if (dmg.evaded) {
+      appendBattleLog(
+        state,
+        `💨 ${target.name} は ${actor.name}の『${actionName}』を回避した！（${actor.name}は陽炎を纏い回避+15%）`,
+        'buff'
+      );
+    } else {
+      appendBattleLog(
+        state,
+        `🦋 ${actor.name}の『${actionName}』！ ${target.name}に ${dmg.damage} ダメージ！${
+          dmg.guarded ? '（軽減！）' : ''
+        }（さらに回避+15%）`,
+        'enemy'
+      );
+    }
   } else if (actor.isBoss && Math.random() < 0.4) {
     actionName = 'クロノテイル';
     sfx = 'enemy_hit';
     for (const target of alivePlayers) {
-      const dmg = applyDamageToPlayer(target, effEnemy.atk * 0.9);
+      const dmg = applyDamageToPlayer(target, effEnemy.atk * 0.9, effEnemy.accuracy);
       impacts.push({
         targetId: target.id,
         targetName: target.name,
@@ -1973,19 +2132,35 @@ export function executeEnemyTurn(state) {
         defeated: !target.alive,
       });
     }
-    const evaders = impacts.filter((i) => i.evaded).map((i) => i.targetName);
+    const detailText = impacts
+      .map((i) =>
+        i.evaded
+          ? `${i.targetName}:回避`
+          : `${i.targetName}に ${i.damage}ダメージ${i.guarded ? '(軽減)' : ''}`
+      )
+      .join(' / ');
     appendBattleLog(
       state,
-      `🐉 ${actor.name}の『${actionName}』！ 味方全体をなぎ払った！${
-        evaders.length > 0 ? `（${evaders.join(', ')} は回避！）` : ''
-      }`,
+      `🐉 ${actor.name}の『${actionName}』！ ${detailText}`,
       'enemy'
     );
   } else {
     const target = pickWeightedPlayerTarget(alivePlayers);
     const isSlimeSlow = actor.enemyKey === 'slime' && Math.random() < 0.4;
-    actionName = isSlimeSlow ? 'ねばねば弾' : actor.enemyKey === 'goblin' ? '俊足斬り' : 'クロノクロー';
-    const dmg = applyDamageToPlayer(target, effEnemy.atk * (isSlimeSlow ? 0.85 : 1.0));
+    actionName = isSlimeSlow
+      ? 'ねばねば弾'
+      : actor.enemyKey === 'goblin'
+      ? '俊足斬り'
+      : actor.enemyKey === 'lifesprout'
+      ? '茨の鞭'
+      : actor.enemyKey === 'mirage'
+      ? '幻影斬り'
+      : 'クロノクロー';
+    const dmg = applyDamageToPlayer(
+      target,
+      effEnemy.atk * (isSlimeSlow ? 0.85 : 1.0),
+      effEnemy.accuracy
+    );
     if (dmg.evaded) sfx = 'evade';
     let delayVal = 0;
     if (!dmg.evaded && isSlimeSlow && target.alive) {
@@ -2097,6 +2272,24 @@ export function executeSummonTurn(state) {
   const totalCritRate = Math.min(0.95, effActor.critRate + bonusCritRate);
 
   for (const target of targets) {
+    const effTarget = getEffectiveStats(target);
+    const hitChance = resolveHitChance(effActor.accuracy ?? 1.0, effTarget.evadeRate || 0);
+    if (Math.random() >= hitChance) {
+      impacts.push({
+        targetId: target.id,
+        targetName: target.name,
+        damage: 0,
+        missed: true,
+        hitChance,
+      });
+      appendBattleLog(
+        state,
+        `💨 ${actor.icon} [召喚] ${actor.name}の『${actionName}』！ しかし ${target.name} にかわされた！`,
+        'normal'
+      );
+      continue;
+    }
+
     const isCrit = Math.random() < totalCritRate;
     if (isCrit) anyCrit = true;
 
@@ -2230,9 +2423,11 @@ function pickWeightedPlayerTarget(alivePlayers) {
   return alivePlayers[alivePlayers.length - 1];
 }
 
-function applyDamageToPlayer(player, rawAtk) {
+function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0) {
   const effP = getEffectiveStats(player);
-  if (Math.random() < (effP.evadeRate || 0)) {
+  const hitChance = resolveHitChance(attackerAccuracy, effP.evadeRate || 0);
+  const effectiveEvade = 1 - hitChance;
+  if (Math.random() < effectiveEvade) {
     return { damage: 0, guarded: false, evaded: true };
   }
 

@@ -7,7 +7,8 @@ const MUTE_STORAGE_KEY = 'yuru_rogue_muted_v1';
 const VIBE_STORAGE_KEY = 'yuru_rogue_vibrate_v1';
 
 export const HAPTIC_PATTERNS = {
-  turn: [18, 60, 18], // 自分のターン到来：小さく2回（コン・コン）
+  turn: [22, 72, 20], // 自分のターン到来：他通知と区別しやすい専用2連振動
+  remind: [34, 65, 34, 65, 58], // ホストからのReady催促：3連通知リズム
   tap: [10], // UIタップ：極小1回
   attack: [40], // 通常攻撃：1回しっかり
   heavy: [60], // 強攻撃・全体攻撃：重めに1回
@@ -103,6 +104,10 @@ class SoundManager {
     switch (name) {
       case 'click':
         this._tone(660, 'sine', 0.06, 0.08, 880);
+        break;
+      case 'turn':
+        this._tone(587.33, 'sine', 0.08, 0.09, null, 0);
+        this._tone(880, 'triangle', 0.14, 0.11, null, 0.07);
         break;
       case 'attack':
         this._tone(280, 'triangle', 0.12, 0.15, 95);

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.1" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.2" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -217,6 +217,17 @@
               <div id="room-member-list" class="member-cards-grid">
                 <!-- JSで参加者カード描画 -->
               </div>
+              <div id="lobby-ready-summary" class="ready-summary-bar hidden" aria-live="polite">
+                <!-- JSでReady状態サマリ描画 -->
+              </div>
+              <div id="room-ready-actions" class="room-ready-actions hidden">
+                <button id="btn-guest-ready" class="btn btn-secondary btn-ready-toggle hidden" type="button">
+                  準備完了にする (Ready)
+                </button>
+                <button id="btn-remind-ready" class="btn btn-secondary btn-sm hidden" type="button">
+                  🔔 Readyを催促
+                </button>
+              </div>
             </div>
           </div>
         </details>
@@ -303,11 +314,12 @@
 
             <!-- B. 入室中モードの出撃バー -->
             <div id="lobby-room-launch-bar" class="room-launch-bar hidden">
+              <div id="launch-ready-status" class="launch-ready-status hidden" aria-live="polite"></div>
               <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
                 このメンバーでダンジョンへ出撃！ →
               </button>
               <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
-                ホストが出撃ボタンを押すのを待っています…（ジョブ変更や育成・チャットが可能です）
+                ホストが出撃ボタンを押すのを待っています…（Ready切替・ジョブ変更・育成・チャットが可能です）
               </p>
             </div>
           </div>
@@ -368,6 +380,13 @@
 
       <!-- ==================== 2. ダンジョン戦闘画面 ==================== -->
       <div id="screen-battle" class="screen">
+        <!-- ボス戦突入カットイン演出（非ブロッキング） -->
+        <div id="boss-cutin-banner" class="boss-cutin-banner hidden" role="status" aria-live="assertive">
+          <span class="boss-cutin-tag">⚠ BOSS ENCOUNTER</span>
+          <strong id="boss-cutin-title" class="boss-cutin-title">BOSS BATTLE</strong>
+          <span id="boss-cutin-sub" class="boss-cutin-sub">強敵が出現しました！</span>
+        </div>
+
         <!-- バトル上部：階層・難易度＆CTB先読みタイムライン（固定枠レイアウト） -->
         <div class="card timeline-card">
           <div class="battle-top-meta">
@@ -454,12 +473,12 @@
           </div>
         </div>
 
-        <!-- 報酬選択オーバーレイ（戦闘勝利ごとに表示） -->
+        <!-- 報酬選択パネル（戦闘勝利ごとに表示・チャット欄を塞がないインライン配置） -->
         <div
           id="overlay-reward"
-          class="battle-overlay hidden"
+          class="battle-overlay battle-overlay-reward hidden"
           role="dialog"
-          aria-modal="true"
+          aria-modal="false"
           aria-labelledby="reward-title"
         >
           <div class="overlay-box reward-box">
@@ -695,7 +714,7 @@
   </main>
 
   <footer class="app-footer" role="contentinfo">
-    <span id="app-version-label" class="app-version-badge">v1.0.1</span>
+    <span id="app-version-label" class="app-version-badge">v1.0.2</span>
   </footer>
 
   <!-- 全絵文字アイコンピッカーモーダル -->
@@ -783,8 +802,8 @@
             <dd>ダンジョンで獲得した <strong>◆ 星屑の魔石</strong> で、ジョブごとに個別レベル（最大Lv.999）を恒久強化できます。</dd>
             <dt>会心率のジョブ上限 ＆ 超過分の会心ダメージ変換</dt>
             <dd>各ジョブには<strong>最大会心率（55%〜90%）</strong>が設定されています。育成・レリック・バフ・スキル補正などで最大会心率を超えた場合、<strong>超過した確率の半分（50%）が自動で会心威力（+〇〇%）へ上乗せ</strong>されます。</dd>
-            <dt>回避率・被ダメ軽減・バフ/デバフ</dt>
-            <dd>回避率が高いジョブは敵の攻撃を無効化（MISS）できます。ガードやナイトのパッシブ・レリックによる被ダメ軽減はダメージを割合で減少させます。</dd>
+            <dt>命中率・回避率・被ダメ軽減・バフ/デバフ</dt>
+            <dd>攻撃の命中率は <strong>最終命中率 ＝ clamp(攻撃側の命中率 − 防御側の回避率, 15%, 100%)</strong> で判定されます。アーチャーは高い基礎命中率と高い回避率を併せ持ち、アサシンは高回避と高い会心ダメージ倍率（+65%）が強みです。</dd>
             <dt>回復ポーション（初期3個所持・最大3個持ち込み）</dt>
             <dd>初期状態から3個所持しており、拠点ショップで <strong>◆ 魔石3個 → ポーション3個</strong> を補充できます。戦闘中、<strong>自分のターンを消費せず</strong>に自分または支援対象の味方の基礎最大HPの20%を回復できます。</dd>
           </dl>
@@ -793,14 +812,16 @@
         <section class="guide-section">
           <h3>🗺 ダンジョン探索・適応難易度・レリック・マルチプレイ</h3>
           <dl class="guide-def-list">
+            <dt>序盤（1〜3階）の緩和＆新規の強敵ギミック</dt>
+            <dd>1〜3階では序盤向けモンスター構成になり、パーティ全員に永続バフ「<strong>序盤の加護</strong>（被ダメ-20%・命中+10%）」が付与されます。道中では仲間を回復する「<strong>癒やしの木霊</strong>」や高回避の「<strong>蜃気楼の幻影</strong>」も出現します。</dd>
             <dt>プレイヤー強さに応じた適応スケーリングと難易度</dt>
             <dd>新 <strong>NORMAL</strong> は従来の高難度に準拠した標準バランスです。育成やレリックで強くなると敵も一定割合で適応強化されるため、雑魚戦での無双感と強敵・ボス戦での戦略的な立ち回りの両方が楽しめます。</dd>
             <dt>フロア進行と帰還レート（100% / 75% / 50%）</dt>
             <dd>通常戦闘や中ボス（5F）・ラスボス（10F）を倒すと報酬でレリック・新スキル・魔石を獲得します。拠点へ持ち帰れる魔石は <strong>ボス撃破帰還 100% ／ 自主帰還 75% ／ 全滅帰還 50%</strong> です。</dd>
             <dt>レリックとレア度（4等級）</dt>
             <dd>ドロップ・所持レリックは <strong>COMMON / UNCOMMON / RARE / LEGENDARY</strong> の4等級に色分けされます。戦闘中に所持アイテムアイコンをタップすると効果と現在の影響数値を確認できます。</dd>
-            <dt>マルチプレイ・途中参加・速度/表示の多数決</dt>
-            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。探索中の途中合流は階層に応じた一時デバフ付きで即参戦でき、切断時は味方が代理操作できます。ヘッダーの「<strong>速度</strong>（通常/倍速・同数は倍速優先）」と「<strong>表示</strong>（順番/同時・同数は同時優先）」はルーム内の多数決で決まります。</dd>
+            <dt>マルチプレイ・Ready制・途中参加・速度/表示の多数決</dt>
+            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。待機中はゲストが「<strong>Ready（準備完了）</strong>」を切り替えられ、ホストは未準備メンバーへ催促通知を送れます。探索中の途中合流や切断時の代理操作、報酬選択中のチャット相談にも対応しています。</dd>
           </dl>
         </section>
       </div>
@@ -839,9 +860,43 @@
     </div>
   </div>
 
+  <!-- 自主帰還カスタム確認モーダル -->
+  <div
+    id="modal-retreat-confirm"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="retreat-modal-title"
+  >
+    <div class="emoji-modal-box invite-modal-box retreat-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="retreat-modal-title">🏳 自主帰還の確認</h2>
+        <button id="btn-close-retreat-modal" class="btn btn-secondary btn-sm" type="button" aria-label="閉じる">
+          ✕
+        </button>
+      </div>
+      <div class="invite-modal-body">
+        <p id="retreat-confirm-main" class="invite-modal-main">
+          ダンジョン探索を切り上げて自主帰還しますか？
+        </p>
+        <p id="retreat-confirm-desc" class="invite-modal-sub" role="status" aria-live="polite">
+          現在までに獲得した魔石の <strong>75%</strong> を拠点へ持ち帰って探索を終了します。
+        </p>
+      </div>
+      <div class="invite-modal-actions">
+        <button id="btn-confirm-retreat" class="btn btn-danger btn-sm" type="button">
+          自主帰還する
+        </button>
+        <button id="btn-cancel-retreat" class="btn btn-secondary btn-sm" type="button">
+          戦闘を続ける
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.1"></script>
+  <script type="module" src="./js/app.js?v=1.0.2"></script>
 </body>
 </html>

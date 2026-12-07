@@ -8,17 +8,18 @@ import {
   DIFFICULTIES,
   JOBS,
   SKILLS,
+  ENEMIES,
   RELICS,
   SHOP_ITEMS,
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
-} from './data.js?v=1.0.1';
+} from './data.js?v=1.0.2';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.1';
+} from './emojis.js?v=1.0.2';
 import {
   getSessionClientId,
   loadSaveData,
@@ -35,11 +36,12 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.1';
+} from './storage.js?v=1.0.2';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
   resolveRoomBattlePreferences,
+  resolveHitChance,
   getEffectiveStats,
   computeDecayedDelay,
   createRunState,
@@ -54,9 +56,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.1';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.1';
-import { sound } from './audio.js?v=1.0.1';
+} from './battle.js?v=1.0.2';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.2';
+import { sound } from './audio.js?v=1.0.2';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -161,7 +163,19 @@ const appState = {
   lastProcessedActionSeq: 0,
   lastObservedFloor: 0,
   lastObservedClearedFloor: 0,
+  lastFloorTransitionSeq: 0,
+  lastBossCutinFloor: 0,
   lastVibratedTurnKey: '',
+  lastTurnFlashKey: '',
+  lastDividerRunId: '',
+  lastRewardOpenedKey: '',
+  potionGlowAlert: false,
+  localGuestReady: false,
+  readyReminded: false,
+  allReadyNotifiedKey: '',
+  bossCutinTimer: null,
+  turnFlashTimer: null,
+  remindPulseTimer: null,
   resultProcessedForRun: false,
   localRunPotionsConsumed: false,
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
@@ -321,6 +335,12 @@ window.addEventListener('DOMContentLoaded', () => {
     verEl.textContent = `v${GAME_CONFIG.APP_VERSION}`;
   }
 
+  // 初回起動時（未設定時）はプレイヤー名・アイコン入力欄を開いた状態で表示する
+  const profileAcc = $('acc-profile');
+  if (profileAcc && !isGuestTestTab && !saveData.playerNameCustomized) {
+    profileAcc.open = true;
+  }
+
   // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流確認ダイアログを表示
   const roomParam = normalizeRoomCode(urlParams.get('room') || '');
   if (roomParam) {
@@ -459,13 +479,14 @@ function bindUIEvents() {
     renderEmojiPickerGrid();
   });
 
-  // プレイヤー名変更
+  // プレイヤー名変更（設定済みフラグを立てて次回からプロフィール枠の自動展開を抑止）
   $('input-player-name').addEventListener('change', (e) => {
     const val = e.target.value.trim().slice(0, 14) || '冒険者';
     sessionDisplayName = val;
     if (!isGuestTestTab) {
       saveData = loadSaveData();
       saveData.playerName = val;
+      saveData.playerNameCustomized = true;
       saveData = saveDataToStorage(saveData);
     }
     syncLocalProfileChange();
@@ -510,6 +531,30 @@ function bindUIEvents() {
 
   $('btn-battle-retreat')?.addEventListener('click', () => {
     triggerRetreatFromBattle();
+  });
+
+  $('btn-close-retreat-modal')?.addEventListener('click', () => {
+    sound.play('click');
+    closeRetreatConfirmModal();
+  });
+  $('btn-cancel-retreat')?.addEventListener('click', () => {
+    sound.play('click');
+    closeRetreatConfirmModal();
+  });
+  $('btn-confirm-retreat')?.addEventListener('click', () => {
+    executeConfirmedRetreat();
+  });
+  $('modal-retreat-confirm')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-retreat-confirm')) {
+      closeRetreatConfirmModal();
+    }
+  });
+
+  $('btn-guest-ready')?.addEventListener('click', () => {
+    toggleGuestReadyState();
+  });
+  $('btn-remind-ready')?.addEventListener('click', () => {
+    sendHostReadyReminder();
   });
 
   $('btn-battle-copy-url').addEventListener('click', () => {
@@ -818,6 +863,215 @@ function cancelAndCloseInviteModal() {
   }
 }
 
+/**
+ * 探索中のターゲット選択敵を生存中の敵へ自動補正する
+ */
+function ensureValidEnemyTarget(state) {
+  if (!state || !Array.isArray(state.enemies)) {
+    appState.selectedEnemyId = null;
+    return null;
+  }
+  const aliveEnemies = state.enemies.filter((e) => e && e.alive && (Number(e.hp) || 0) > 0);
+  if (aliveEnemies.length === 0) {
+    appState.selectedEnemyId = null;
+    return null;
+  }
+  const current = aliveEnemies.find((e) => e.id === appState.selectedEnemyId);
+  if (current) return current;
+  appState.selectedEnemyId = aliveEnemies[0].id;
+  return aliveEnemies[0];
+}
+
+/**
+ * 新しいダンジョン探索開始時にログ区切りバナーを挿入する（同一ランの二重挿入を防止）
+ */
+function insertNewRunLogSeparator(state) {
+  const runKey = String(state?.runId || `${Date.now()}`);
+  if (appState.lastDividerRunId === runKey) return;
+  appState.lastDividerRunId = runKey;
+  const feed = $('comm-feed');
+  if (!feed) return;
+  const diff = DIFFICULTIES[state?.difficulty] || DIFFICULTIES.normal;
+  const divider = document.createElement('div');
+  divider.className = 'feed-run-divider';
+  divider.textContent = `━━ 新規探索開始 [${diff?.label || 'NORMAL'}] Floor ${Number(state?.floor) || 1} ━━`;
+  feed.appendChild(divider);
+  trimAndScrollFeed(feed);
+}
+
+/**
+ * ボス階到達時の非ブロッキング演出カットインを表示する
+ */
+function triggerBossCutin(state) {
+  const banner = $('boss-cutin-banner');
+  if (!banner || !state) return;
+  const bosses = (state.enemies || []).filter((e) => e && e.isBoss);
+  const bossTitleEl = $('boss-cutin-title');
+  const bossSubEl = $('boss-cutin-sub');
+  const mainName = bosses.length > 0 ? bosses.map((b) => `${b.avatar || '👹'} ${b.name}`).join(' ＆ ') : '強力な守護者';
+  if (bossTitleEl) {
+    bossTitleEl.textContent = `Floor ${state.floor} BOSS BATTLE`;
+  }
+  if (bossSubEl) {
+    bossSubEl.textContent = `${mainName} が立ちはだかる！`;
+  }
+  if (appState.bossCutinTimer) {
+    clearTimeout(appState.bossCutinTimer);
+    appState.bossCutinTimer = null;
+  }
+  banner.classList.remove('hidden');
+  // CSSアニメーション再発火用リフロー
+  void banner.offsetWidth;
+  sound.play('boss');
+  appState.bossCutinTimer = setTimeout(() => {
+    banner.classList.add('hidden');
+    appState.bossCutinTimer = null;
+  }, 3200);
+}
+
+/**
+ * 自分のターン到来時に効果音・固有バイブレーション・画面点滅を実行する
+ */
+function announceOwnTurnIfNeeded(state) {
+  if (!state || state.phase !== 'battle' || appState.isSequencePlaying) return;
+  const controllable = getControllableActivePlayer(state);
+  if (!controllable) return;
+
+  const turnKey = `${state.runId || 'run'}:${state.floor}:${state.turnCount}:${state.actionSeq || 0}:${controllable.id}`;
+  if (appState.lastTurnFlashKey === turnKey) return;
+  appState.lastTurnFlashKey = turnKey;
+  appState.lastVibratedTurnKey = turnKey;
+
+  sound.play('turn');
+  sound.haptic('turn');
+
+  const screenEl = $('screen-battle');
+  const bannerEl = $('turn-status-banner');
+  if (appState.turnFlashTimer) {
+    clearTimeout(appState.turnFlashTimer);
+    appState.turnFlashTimer = null;
+  }
+  if (screenEl) {
+    screenEl.classList.remove('turn-flash-active');
+    void screenEl.offsetWidth;
+    screenEl.classList.add('turn-flash-active');
+  }
+  if (bannerEl) {
+    bannerEl.classList.remove('turn-arrival-flash');
+    void bannerEl.offsetWidth;
+    bannerEl.classList.add('turn-arrival-flash');
+  }
+  appState.turnFlashTimer = setTimeout(() => {
+    if (screenEl) screenEl.classList.remove('turn-flash-active');
+    if (bannerEl) bannerEl.classList.remove('turn-arrival-flash');
+    appState.turnFlashTimer = null;
+  }, 980);
+}
+
+/**
+ * 階層クリア時の自動回復ポップアップ演出を発火する
+ */
+function triggerFloorHealPopups(state) {
+  const evt = state?.floorTransitionEvent;
+  if (!evt || !Array.isArray(evt.heals) || evt.heals.length === 0) return;
+  if (appState.lastFloorTransitionSeq === evt.seq) return;
+  appState.lastFloorTransitionSeq = evt.seq;
+
+  sound.play('heal');
+  for (const h of evt.heals) {
+    const unitEl = h.id
+      ? document.querySelector(`[data-unit-id="${escapeSelector(h.id)}"]`)
+      : null;
+    if (unitEl && h.heal > 0) {
+      spawnFloatingText(
+        unitEl,
+        `+${h.heal} 階クリア回復${h.revived ? ' (蘇生)' : ''}`,
+        'pop-heal'
+      );
+    }
+  }
+}
+
+/**
+ * 自主帰還カスタム確認モーダルを開く
+ */
+function openRetreatConfirmModal() {
+  const modal = $('modal-retreat-confirm');
+  const state = appState.gameState;
+  if (!modal || !state) return;
+  const myUnit = (state.players || []).find((p) => !p.isSummon && p.clientId === clientId);
+  const bonusMul = 1 + computeUnitGemBonusRatio(myUnit);
+  const estGems = Math.round(previewCurrentBaseGems(state, 'retreat') * bonusMul);
+  const descEl = $('retreat-confirm-desc');
+  if (descEl) {
+    descEl.innerHTML = `現在までに獲得した魔石の <strong>75%</strong>（獲得見込み: <strong>◆ ${estGems.toLocaleString()}</strong>）を拠点へ持ち帰って探索を終了します。`;
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeRetreatConfirmModal() {
+  const modal = $('modal-retreat-confirm');
+  if (modal) modal.classList.add('hidden');
+}
+
+function executeConfirmedRetreat() {
+  const state = appState.gameState;
+  closeRetreatConfirmModal();
+  if (!state || state.phase === 'result' || state.phase === 'continue_choice') return;
+  if (net.role !== 'host' && net.role !== 'solo') return;
+
+  sound.play('click');
+  sound.haptic('tap');
+  clearEnemyTurnTimer();
+  clearSequencePlayback();
+  const res = retreatRun(state);
+  if (res.ok) {
+    appState.potionGlowAlert = false;
+    onHostGameStateUpdated();
+  }
+}
+
+/**
+ * ゲスト自身の Ready（準備完了）状態を切り替えてホストへ送信する
+ */
+function toggleGuestReadyState() {
+  if (net.role !== 'guest' || !appState.inWaitingRoom) return;
+  sound.play('click');
+  appState.localGuestReady = !appState.localGuestReady;
+  appState.readyReminded = false;
+  const btn = $('btn-guest-ready');
+  if (btn) btn.classList.remove('is-reminded');
+  net.sendToHost({
+    type: 'GUEST_READY_UPDATE',
+    payload: { ready: appState.localGuestReady },
+  });
+  renderWaitingRoomPanel();
+}
+
+/**
+ * ホストが未Readyメンバーへ準備完了の催促通知を送る
+ */
+function sendHostReadyReminder() {
+  if (net.role !== 'host' || !appState.inWaitingRoom) return;
+  const unreadyGuests = appState.roomParticipants.filter(
+    (p) => !p.isHost && !p.disconnected && !p.ready
+  );
+  if (unreadyGuests.length === 0) {
+    showToast('Ready確認', '参加中のメンバーは全員すでに準備完了です！');
+    return;
+  }
+  sound.play('click');
+  const hostName = sessionDisplayName || 'ホスト';
+  const unreadyIds = unreadyGuests.map((g) => g.clientId);
+  const names = unreadyGuests.map((g) => g.name).join('・');
+  net.broadcast({
+    type: 'HOST_REMIND_READY',
+    payload: { unreadyIds, hostName },
+  });
+  appendFeedItem(`🔔 ${names} さんへReady（準備完了）を催促しました。`, 'system');
+  showToast('催促を送信', `${names} さんへReady通知を送りました。`);
+}
+
 function selectMyEmoji(emojiStr) {
   sound.play('click');
   sessionAvatar = extractSingleEmoji(emojiStr, '🗡️');
@@ -887,6 +1141,7 @@ function buildMyParticipantProfile(isHostFlag = false) {
     prefSpeed: appState.prefSpeed,
     prefDisplayMode: appState.prefDisplayMode,
     isHost: isHostFlag,
+    ready: Boolean(isHostFlag || appState.localGuestReady),
     disconnected: false,
   };
 }
@@ -1236,6 +1491,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
         prefSpeed: payload.prefSpeed === 'fast' ? 'fast' : 'normal',
         prefDisplayMode: payload.prefDisplayMode === 'simultaneous' ? 'simultaneous' : 'sequential',
         isHost: false,
+        ready: false,
         disconnected: false,
       };
 
@@ -1331,11 +1587,40 @@ function handleHostReceiveMessage(senderClientId, msg) {
           plannedPotions: Math.min(3, Math.max(0, Math.floor(Number(payload.plannedPotions) || 0))),
           prefSpeed: nextPrefSpeed,
           prefDisplayMode: nextPrefDisplay,
+          ready:
+            typeof payload.ready === 'boolean'
+              ? payload.ready
+              : Boolean(appState.roomParticipants[idx].ready),
         };
         recomputeHostUnionPool();
         broadcastRoomState();
         refreshAllLobbyUI();
       }
+      break;
+    }
+
+    case 'GUEST_READY_UPDATE': {
+      if (!payload || typeof payload !== 'object') return;
+      const idx = appState.roomParticipants.findIndex((p) => p.clientId === senderClientId);
+      if (idx < 0 || appState.roomParticipants[idx].isHost) return;
+      const nextReady = Boolean(payload.ready);
+      appState.roomParticipants[idx].ready = nextReady;
+
+      const activeGuests = appState.roomParticipants.filter((p) => !p.isHost && !p.disconnected);
+      const allReady = activeGuests.length > 0 && activeGuests.every((g) => Boolean(g.ready));
+      if (!allReady) {
+        appState.allReadyNotifiedKey = '';
+      } else {
+        const readyKey = activeGuests.map((g) => g.clientId).sort().join(',');
+        if (appState.allReadyNotifiedKey !== readyKey) {
+          appState.allReadyNotifiedKey = readyKey;
+          sound.play('buff');
+          showToast('全員 Ready！', 'パーティ全員が準備完了になりました。出撃できます！');
+          appendFeedItem('✅ ゲスト全員が Ready になりました！出撃可能です。', 'system');
+        }
+      }
+      broadcastRoomState();
+      refreshAllLobbyUI();
       break;
     }
 
@@ -1474,11 +1759,19 @@ function handleGuestReceiveMessage(msg) {
       appState.roomPreferences =
         payload.roomPreferences || resolveRoomBattlePreferences(appState.roomParticipants);
 
+      const meInRoom = appState.roomParticipants.find((p) => p.clientId === clientId);
+      if (meInRoom && !meInRoom.isHost) {
+        appState.localGuestReady = Boolean(meInRoom.ready);
+      }
+
       if (payload.screen === 'lobby' && appState.screen !== 'lobby') {
         clearSequencePlayback();
         appState.screen = 'lobby';
         appState.gameState = null;
         appState.lastSnapshotUnits = null;
+        appState.potionGlowAlert = false;
+        appState.readyReminded = false;
+        document.body.classList.remove('reward-chat-open');
         renderScreenVisibility();
       }
       refreshAllLobbyUI();
@@ -1490,9 +1783,11 @@ function handleGuestReceiveMessage(msg) {
       const wasBattleScreen = appState.screen === 'battle';
       const isFreshEntry =
         !appState.gameState ||
+        (payload.runId && appState.gameState?.runId && payload.runId !== appState.gameState.runId) ||
         (payload.floor === 1 && payload.turnCount <= 1 && appState.gameState?.phase === 'result');
       if (isFreshEntry) {
         resetPerRunTracking();
+        insertNewRunLogSeparator(payload);
       }
       if (payload.roomPreferences) {
         appState.roomPreferences = payload.roomPreferences;
@@ -1543,6 +1838,32 @@ function handleGuestReceiveMessage(msg) {
 
     case 'SYSTEM_FEED': {
       appendFeedItem(payload.text, payload.style || 'system');
+      break;
+    }
+
+    case 'HOST_REMIND_READY': {
+      const unreadyIds = Array.isArray(payload?.unreadyIds) ? payload.unreadyIds : [];
+      const hostName = String(payload?.hostName || 'ホスト');
+      if (!appState.localGuestReady && (unreadyIds.length === 0 || unreadyIds.includes(clientId))) {
+        appState.readyReminded = true;
+        sound.play('turn');
+        sound.haptic('remind');
+        showToast('🔔 Ready（準備完了）のお願い', `${hostName} さんがあなたの準備完了を待っています！`);
+        appendFeedItem(`🔔 ${hostName} さんが Ready（準備完了）を催促しています！`, 'system');
+        const roomAcc = $('lobby-room-panel');
+        if (roomAcc) roomAcc.open = true;
+        const readyBtn = $('btn-guest-ready');
+        if (readyBtn) {
+          readyBtn.classList.remove('is-reminded');
+          void readyBtn.offsetWidth;
+          readyBtn.classList.add('is-reminded');
+          if (appState.remindPulseTimer) clearTimeout(appState.remindPulseTimer);
+          appState.remindPulseTimer = setTimeout(() => {
+            readyBtn.classList.remove('is-reminded');
+            appState.remindPulseTimer = null;
+          }, 5600);
+        }
+      }
       break;
     }
 
@@ -1599,9 +1920,15 @@ function resetPerRunTracking() {
   appState.lastProcessedActionSeq = 0;
   appState.lastObservedFloor = 0;
   appState.lastObservedClearedFloor = 0;
+  appState.lastFloorTransitionSeq = 0;
+  appState.lastBossCutinFloor = 0;
   appState.lastVibratedTurnKey = '';
+  appState.lastTurnFlashKey = '';
+  appState.potionGlowAlert = false;
+  appState.lastRewardOpenedKey = '';
   appState.resultProcessedForRun = false;
   appState.localRunPotionsConsumed = false;
+  document.body.classList.remove('reward-chat-open');
   appState.runNewUnlocks = [];
   appState.selectedEnemyId = null;
   appState.selectedAllyId = clientId;
@@ -1633,6 +1960,7 @@ function startSoloRun() {
     appState.unlockOwnersMap,
     appState.selectedDifficulty
   );
+  insertNewRunLogSeparator(appState.gameState);
   appState.screen = 'battle';
   renderScreenVisibility();
   onHostGameStateUpdated();
@@ -1641,6 +1969,7 @@ function startSoloRun() {
 function launchDungeonFromHost() {
   if (net.role !== 'host') return;
   resetPerRunTracking();
+  appState.allReadyNotifiedKey = '';
   const { brought, save } = consumeRunEntryPotions(3);
   saveData = save;
   appState.localRunPotionsConsumed = true;
@@ -1662,6 +1991,7 @@ function launchDungeonFromHost() {
     appState.unlockOwnersMap,
     appState.selectedDifficulty
   );
+  insertNewRunLogSeparator(appState.gameState);
   appState.screen = 'battle';
   renderScreenVisibility();
   broadcastRoomState();
@@ -1674,7 +2004,14 @@ function returnPartyToWaitingRoom() {
   appState.screen = 'lobby';
   appState.gameState = null;
   appState.lastSnapshotUnits = null;
-  appState.roomParticipants = appState.roomParticipants.filter((p) => !p.disconnected);
+  appState.potionGlowAlert = false;
+  appState.localGuestReady = false;
+  appState.readyReminded = false;
+  appState.allReadyNotifiedKey = '';
+  document.body.classList.remove('reward-chat-open');
+  appState.roomParticipants = appState.roomParticipants
+    .filter((p) => !p.disconnected)
+    .map((p) => ({ ...p, ready: Boolean(p.isHost) }));
   const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
   if (meIdx >= 0) {
     appState.roomParticipants[meIdx] = buildMyParticipantProfile(true);
@@ -1852,7 +2189,7 @@ function applyImpactToSimUnit(simState, finalState, imp) {
   if (imp.damage > 0) {
     u.hp = Math.max(0, u.hp - imp.damage);
   }
-  if (imp.defeated) {
+  if (imp.defeated || u.hp <= 0) {
     u.hp = 0;
     u.alive = false;
     u.gauge = 0;
@@ -1867,6 +2204,24 @@ function applyImpactToSimUnit(simState, finalState, imp) {
   if (imp.haste > 0) {
     u.gauge = Math.min(150, u.gauge + imp.haste);
   }
+
+  // 召喚主が倒れた場合は残存召喚獣も即時0にする（敗北時のHP・バー不一致対策）
+  if (finalState && Array.isArray(simState.players)) {
+    for (const su of simState.players) {
+      if (su.isSummon && su.ownerId) {
+        const ownerInSim = simState.players.find((op) => op.id === su.ownerId);
+        const finalSummon = finalState.players?.find((fp) => fp.id === su.id);
+        if ((ownerInSim && !ownerInSim.alive) || (finalSummon && !finalSummon.alive)) {
+          su.hp = 0;
+          su.alive = false;
+          su.gauge = 0;
+        }
+      }
+    }
+  }
+
+  // 敵撃破時は生存している別ターゲットへ即時自動遷移する
+  ensureValidEnemyTarget(simState);
 }
 
 function finalizeBattleResultIfNeeded(state) {
@@ -2026,22 +2381,15 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
   const finalTid = setTimeout(() => {
     flushRemainingLogs();
     clearSequencePlayback();
+    ensureValidEnemyTarget(finalState);
     appState.lastSnapshotUnits = captureUnitSnapshot(finalState);
     renderScreenVisibility();
     renderBattleUI(finalState);
+    triggerFloorHealPopups(finalState);
     finalizeBattleResultIfNeeded(finalState);
 
-    // 再生後に自分のターンへ移っていた場合は触覚通知
-    if (finalState.phase === 'battle') {
-      const controllable = getControllableActivePlayer(finalState);
-      if (controllable && controllable.clientId === clientId) {
-        const turnKey = `${finalState.floor}-${finalState.turnCount}-${controllable.id}`;
-        if (appState.lastVibratedTurnKey !== turnKey) {
-          appState.lastVibratedTurnKey = turnKey;
-          sound.haptic('turn');
-        }
-      }
-    }
+    // 再生後に自分のターンへ移っていた場合は効果音・固有振動・画面点滅で通知
+    announceOwnTurnIfNeeded(finalState);
   }, totalWait);
   appState.sequenceTimers.push(finalTid);
 }
@@ -2058,6 +2406,15 @@ function processIncomingGameState(state) {
     appState.lastSnapshotUnits = null;
     appState.lastObservedFloor = state.floor;
     handleStatProgress({ floor: state.floor });
+    const interval = state.bossInterval || 5;
+    if (
+      state.floor % interval === 0 &&
+      state.phase !== 'result' &&
+      appState.lastBossCutinFloor !== state.floor
+    ) {
+      appState.lastBossCutinFloor = state.floor;
+      triggerBossCutin(state);
+    }
   }
 
   if ((state.maxClearedFloor || 0) > (appState.lastObservedClearedFloor || 0)) {
@@ -2065,10 +2422,7 @@ function processIncomingGameState(state) {
     handleStatProgress({ clearedFloor: state.maxClearedFloor });
   }
 
-  const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
-  if (!aliveEnemies.some((e) => e.id === appState.selectedEnemyId)) {
-    appState.selectedEnemyId = aliveEnemies[0]?.id || null;
-  }
+  ensureValidEnemyTarget(state);
   resolvePersistentAllySelection(state);
 
   const pendingLogs = [];
@@ -2087,6 +2441,16 @@ function processIncomingGameState(state) {
   if (hasNewEvent) {
     const ev = state.lastActionEvent;
     appState.lastProcessedActionSeq = ev.seq;
+
+    // 自分がダメージを受けたらポーション残数強調発光をONにする
+    const myImpacts = (ev.impacts || []).filter(
+      (imp) => imp.targetId === clientId && !imp.evaded && !imp.missed && (imp.damage || 0) > 0
+    );
+    if (myImpacts.length > 0) {
+      appState.potionGlowAlert = true;
+    } else if (ev.actorId === clientId && ev.skillName && ev.skillName.includes('ポーション')) {
+      appState.potionGlowAlert = false;
+    }
 
     const delta = ev.statsDelta;
     if (delta) {
@@ -2115,6 +2479,7 @@ function processIncomingGameState(state) {
     appState.lastSnapshotUnits = captureUnitSnapshot(state);
     renderScreenVisibility();
     renderBattleUI(state);
+    triggerFloorHealPopups(state);
     playActionVisuals(ev);
   } else {
     // 行動イベントなしの状態同期（初期画面・報酬選択中・設定投票変更など）
@@ -2125,20 +2490,12 @@ function processIncomingGameState(state) {
       appState.lastSnapshotUnits = captureUnitSnapshot(state);
       renderScreenVisibility();
       renderBattleUI(state);
+      triggerFloorHealPopups(state);
     }
   }
 
-  // 自分のターンに切り替わった瞬間、スマホを小さく「コンコン」と振動させる
-  if (state.phase === 'battle' && !appState.isSequencePlaying) {
-    const controllable = getControllableActivePlayer(state);
-    if (controllable && controllable.clientId === clientId) {
-      const turnKey = `${state.floor}-${state.turnCount}-${controllable.id}`;
-      if (appState.lastVibratedTurnKey !== turnKey) {
-        appState.lastVibratedTurnKey = turnKey;
-        sound.haptic('turn');
-      }
-    }
-  }
+  // 自分のターンに切り替わった瞬間、効果音＋画面点滅＋専用バイブで通知
+  announceOwnTurnIfNeeded(state);
 
   if (!appState.isSequencePlaying) {
     finalizeBattleResultIfNeeded(state);
@@ -2227,7 +2584,8 @@ function triggerSkillCommand(skillId) {
 
   let targetId = null;
   if (skill.targetType === 'enemy_single') {
-    targetId = appState.selectedEnemyId;
+    const validTarget = ensureValidEnemyTarget(state);
+    targetId = validTarget?.id || null;
   } else if (skill.targetType === 'ally_single') {
     targetId = appState.selectedAllyId || activePlayer.id;
   } else {
@@ -2328,19 +2686,8 @@ function triggerRetreatFromBattle() {
   if (!state || state.phase === 'result' || state.phase === 'continue_choice') return;
   if (net.role !== 'host' && net.role !== 'solo') return;
 
-  const ok = window.confirm(
-    'ダンジョン探索を切り上げて自主帰還しますか？\n（現在の獲得魔石の 75% を持ち帰って終了します）'
-  );
-  if (!ok) return;
-
   sound.play('click');
-  sound.haptic('tap');
-  clearEnemyTurnTimer();
-  clearSequencePlayback();
-  const res = retreatRun(state);
-  if (res.ok) {
-    onHostGameStateUpdated();
-  }
+  openRetreatConfirmModal();
 }
 
 function getControllableActivePlayer(state) {
@@ -2823,6 +3170,7 @@ function refreshAllLobbyUI() {
     <span class="stat-pill">HP<strong>${baseStats.maxHp}</strong></span>
     <span class="stat-pill">ATK<strong>${baseStats.atk}</strong></span>
     <span class="stat-pill">SPD<strong>${baseStats.spd}</strong></span>
+    <span class="stat-pill">命中<strong>${Math.round((baseStats.accuracy ?? 1) * 100)}%</strong></span>
     <span class="stat-pill">会心<strong>${Math.round(baseStats.critRate * 100)}%</strong>/${Math.round(
     (baseStats.maxCritRate ?? 0.75) * 100
   )}%</span>
@@ -3001,6 +3349,8 @@ function renderJobSelector() {
     .join('');
 
   const maxCritPct = Math.round((selJob.statMods?.maxCritRate ?? 0.75) * 100);
+  const baseAccPct = Math.round((1 + (selJob.statMods?.accuracyAdd || 0)) * 100);
+  const baseCritDmgPct = Math.round((1.5 + (selJob.statMods?.critDmgAdd || 0)) * 100);
   detailBar.innerHTML = `
     <div>
       <strong>${selJob.icon} ${escapeHtml(selJob.name)}</strong> — ${escapeHtml(selJob.description)}
@@ -3010,7 +3360,7 @@ function renderJobSelector() {
       <span style="margin-left: 0.35rem;">${escapeHtml(selJob.passiveDesc)}</span>
     </div>
     <div>
-      <span class="hint-text">最大会心率: <strong>${maxCritPct}%</strong>（上限を超えた会心率の50%は自動で会心ダメージへ加算）</span>
+      <span class="hint-text">基礎命中率: <strong>${baseAccPct}%</strong> ／ 基礎会心威力: <strong>${baseCritDmgPct}%</strong> ／ 最大会心率: <strong>${maxCritPct}%</strong>（超過分の50%を会心威力へ変換）</span>
     </div>
     <div class="job-detail-skills">
       <span class="hint-text" style="align-self: center;">初期スキル:</span>
@@ -3102,11 +3452,18 @@ function renderWaitingRoomPanel() {
           <span>${escapeHtml(m.name)}</span>
           ${m.isHost ? '<span class="role-tag">HOST</span>' : ''}
           ${m.clientId === clientId ? '<span class="you-tag">YOU</span>' : ''}
+          ${
+            !m.isHost
+              ? m.ready
+                ? '<span class="ready-tag ready">✓ READY</span>'
+                : '<span class="ready-tag wait">待機中</span>'
+              : ''
+          }
         </div>
         <div class="member-sub">
-          [${escapeHtml(mJob.icon)}${escapeHtml(mJob.name)}] HP:${mStats.maxHp} / ATK:${mStats.atk} / SPD:${mStats.spd} / 回避:${Math.round(
-      (mStats.evadeRate || 0) * 100
-    )}%
+          [${escapeHtml(mJob.icon)}${escapeHtml(mJob.name)}] HP:${mStats.maxHp} / ATK:${mStats.atk} / SPD:${mStats.spd} / 命中:${Math.round(
+      (mStats.accuracy ?? 1) * 100
+    )}% / 回避:${Math.round((mStats.evadeRate || 0) * 100)}%
         </div>
       </div>
     `;
@@ -3123,6 +3480,66 @@ function renderWaitingRoomPanel() {
   }
 
   const isHost = net.role === 'host';
+  const guests = activeList.filter((m) => !m.isHost);
+  const readyGuests = guests.filter((m) => Boolean(m.ready));
+  const unreadyGuests = guests.filter((m) => !m.ready);
+  const allGuestsReady = guests.length > 0 && unreadyGuests.length === 0;
+
+  const readySummary = $('lobby-ready-summary');
+  const readyActions = $('room-ready-actions');
+  const guestReadyBtn = $('btn-guest-ready');
+  const remindBtn = $('btn-remind-ready');
+  const launchReadyStatus = $('launch-ready-status');
+
+  if (readySummary) {
+    if (guests.length === 0) {
+      readySummary.classList.add('hidden');
+      readySummary.classList.remove('all-ready');
+    } else {
+      readySummary.classList.remove('hidden');
+      readySummary.classList.toggle('all-ready', allGuestsReady);
+      readySummary.textContent = allGuestsReady
+        ? `✅ ゲスト全員 Ready (${readyGuests.length}/${guests.length}人) — 出撃できます！`
+        : `⏳ Ready状況: ${readyGuests.length}/${guests.length}人 完了（未Ready: ${unreadyGuests
+            .map((g) => g.name)
+            .join('・')}）`;
+    }
+  }
+
+  if (readyActions) {
+    readyActions.classList.toggle('hidden', isHost && unreadyGuests.length === 0);
+  }
+
+  if (guestReadyBtn) {
+    const showGuestToggle = !isHost && net.role === 'guest';
+    guestReadyBtn.classList.toggle('hidden', !showGuestToggle);
+    if (showGuestToggle) {
+      guestReadyBtn.classList.toggle('is-ready', appState.localGuestReady);
+      guestReadyBtn.textContent = appState.localGuestReady
+        ? '✓ 準備完了！(クリックで解除)'
+        : '準備完了にする (Ready)';
+    }
+  }
+
+  if (remindBtn) {
+    const showRemind = isHost && unreadyGuests.length > 0;
+    remindBtn.classList.toggle('hidden', !showRemind);
+    if (showRemind) {
+      remindBtn.textContent = `🔔 Readyを催促 (${unreadyGuests.length}人)`;
+    }
+  }
+
+  if (launchReadyStatus) {
+    if (guests.length === 0) {
+      launchReadyStatus.classList.add('hidden');
+    } else {
+      launchReadyStatus.classList.remove('hidden');
+      launchReadyStatus.textContent = allGuestsReady
+        ? `✓ パーティ全員準備完了 (${readyGuests.length}/${guests.length})`
+        : `未Readyのメンバー: ${unreadyGuests.map((g) => g.name).join('・')} (${readyGuests.length}/${guests.length} Ready)`;
+    }
+  }
+
   $('btn-launch-coop').classList.toggle('hidden', !isHost);
   $('guest-wait-msg').classList.toggle('hidden', isHost);
 }
@@ -3349,21 +3766,93 @@ function renderAchievementsAndCodexTab() {
 }
 
 // ==================== 画面レンダリング（ダンジョン戦闘・報酬・リザルト） ====================
-function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected) {
-  const hpPct = Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100)));
-  const ctPct = Math.max(0, Math.min(100, Math.round(enemy.gauge)));
-  const badgeList = [];
+function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null) {
+  const safeMaxHp = Math.max(1, Math.floor(Number(enemy.maxHp) || 1));
+  const rawHp = Math.max(0, Math.floor(Number(enemy.hp) || 0));
+  const isDead = !enemy.alive || rawHp <= 0;
+  const safeHp = isDead ? 0 : Math.min(safeMaxHp, rawHp);
+  const hpPct = isDead ? 0 : Math.max(2, Math.min(100, Math.round((safeHp / safeMaxHp) * 100)));
+  const ctPct = isDead ? 0 : Math.max(0, Math.min(100, Math.round(enemy.gauge)));
+
+  const badgeItems = [];
   if (enemy.isCharging) {
-    badgeList.push('<span class="charge-warning-chip">⚠ CHARGE: 次ターン強撃 (遅延特効)</span>');
+    badgeItems.push({
+      css: 'charge-warning-chip',
+      label: '⚠ CHARGE: 次強撃',
+      title: 'チャージ状態（遅延特効）',
+      desc: '次の行動で強力な攻撃を発動します。遅延スキルを当てると大きく行動ゲージを押し戻せます。',
+    });
   }
-  if ((enemy.delayStacks || 0) > 0) {
-    const nextRes = computeDecayedDelay(100, enemy.delayStacks);
-    const delayLabel = nextRes.resisted
-      ? '⏳ 遅延無効 (敵手番で解除)'
-      : `⏳ 連続遅延耐性 (次回効果 ${nextRes.decayPct}%)`;
-    badgeList.push(`<span class="buff-chip">${delayLabel}</span>`);
+
+  const stacks = Number(enemy.delayStacks) || 0;
+  const nextRes = computeDecayedDelay(100, stacks);
+  if (nextRes.resisted) {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: '🚫 遅延無効',
+      title: '連続遅延無効（耐性MAX）',
+      desc: '同じ敵が行動する前に遅延を連続付与したため現在は無効化されています。敵の行動後に初回100%へリセットされます。',
+    });
+  } else if (stacks > 0) {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: `⏳ 遅延耐性 ${nextRes.decayPct}%`,
+      title: `遅延減衰中（次回効果 ${nextRes.decayPct}%）`,
+      desc: `連続遅延による減衰中です（現在スタック ${stacks}：100% → 60% → 35% → 15% → 無効）。敵が1回行動すると100%へ回復します。`,
+    });
+  } else {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: enemy.isBoss ? '⏱ ボス遅延100%' : '⏱ 遅延有効100%',
+      title: '遅延耐性仕様（初回100%）',
+      desc: '初回の遅延は100%効きますが、敵が行動する前に連続付与すると60%→35%→15%→無効へと減衰します（敵行動後にリセット）。',
+    });
   }
-  const badgesHtml = badgeList.join('');
+
+  const adapt = state?.adaptiveScaling;
+  if (adapt && adapt.powerRating > 1.05) {
+    const hpX = (Number(adapt.hpMul) || 1).toFixed(2);
+    const atkX = (Number(adapt.atkMul) || 1).toFixed(2);
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: `⚖ 戦力補正 ×${hpX}`,
+      title: `戦力適応補正（戦力評価 ${adapt.powerRating.toFixed(2)}）`,
+      desc: `パーティの育成・レリック戦力に応じて敵ステータスが適応調整されています（HP ×${hpX} / ATK ×${atkX}）。`,
+    });
+  }
+
+  const evaPct = Math.round((eff.evadeRate || 0) * 100);
+  if (evaPct >= 15) {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: `💨 回避 ${evaPct}%`,
+      title: `高回避エネミー（回避率 ${evaPct}%）`,
+      desc: `素早い身のこなしで攻撃をかわします。最終命中率は clamp(攻撃側命中率 − ${evaPct}%, 15%, 100%) で判定されます。`,
+    });
+  }
+
+  const eKey = enemy.enemyKey || enemy.templateId;
+  const tmpl = eKey ? ENEMIES[eKey] : null;
+  if (eKey === 'lifesprout' || tmpl?.roleTag === '回復行動') {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: '💚 回復行動',
+      title: '仲間回復持ちエネミー',
+      desc: 'HPが減った味方エネミーを回復する行動を持ちます。優先して撃破すると長期戦を防げます。',
+    });
+  }
+
+  const badgesHtml = badgeItems
+    .map(
+      (b) => `<button
+      type="button"
+      class="${b.css}"
+      title="${escapeHtml(b.title)}: ${escapeHtml(b.desc)}"
+      data-badge-title="${escapeHtml(b.title)}"
+      data-badge-desc="${escapeHtml(b.desc)}"
+    >${escapeHtml(b.label)}</button>`
+    )
+    .join('');
 
   if (!card.querySelector('.unit-header')) {
     card.innerHTML = `
@@ -3392,33 +3881,49 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected) {
           <div class="ct-fill"></div>
         </div>
       </div>
-      <div class="unit-badges-row"></div>
+      <div class="unit-badges-row enemy-badges-strip"></div>
     `;
   }
 
   card.querySelector('.unit-name').innerHTML = `
     <span>${escapeHtml(enemy.name)}</span>
     ${enemy.isBoss ? '<span class="role-tag">BOSS</span>' : ''}
-    ${isSelected ? '<span class="target-reticle">TARGET</span>' : ''}
+    ${isSelected && !isDead ? '<span class="target-reticle">TARGET</span>' : ''}
   `;
+  const accPct = Math.round((eff.accuracy ?? 1) * 100);
   card.querySelector('.unit-spd-meta').textContent =
-    `ATK ${Number(eff.atk) || 0} / SPD ${Number(eff.spd) || 0}`;
-  card.querySelector('.hp-val-label').textContent =
-    `${Number(enemy.hp) || 0} / ${Number(enemy.maxHp) || 1}`;
+    `ATK ${Number(eff.atk) || 0} / SPD ${Number(eff.spd) || 0} / 命中 ${accPct}%${
+      evaPct > 0 ? ` / 回避 ${evaPct}%` : ''
+    }`;
+  card.querySelector('.hp-val-label').textContent = `${safeHp} / ${safeMaxHp}`;
   const hpTrack = card.querySelector('.hp-bar-track');
-  hpTrack.setAttribute('aria-valuenow', String(Number(enemy.hp) || 0));
-  hpTrack.setAttribute('aria-valuemax', String(Number(enemy.maxHp) || 1));
+  hpTrack.setAttribute('aria-valuenow', String(safeHp));
+  hpTrack.setAttribute('aria-valuemax', String(safeMaxHp));
   card.querySelector('.hp-fill').style.width = `${hpPct}%`;
 
   card.querySelector('.ct-val-label').textContent = `${ctPct}%`;
   card.querySelector('.ct-bar-track').setAttribute('aria-valuenow', String(ctPct));
   card.querySelector('.ct-fill').style.width = `${ctPct}%`;
-  card.querySelector('.unit-badges-row').innerHTML = badgesHtml;
+
+  const badgesRow = card.querySelector('.unit-badges-row');
+  badgesRow.className = 'unit-badges-row enemy-badges-strip';
+  badgesRow.innerHTML = badgesHtml;
+  badgesRow.querySelectorAll('button[data-badge-title]').forEach((bEl) => {
+    bEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.play('click');
+      showToast(bEl.dataset.badgeTitle || '敵特性', bEl.dataset.badgeDesc || '');
+    });
+  });
 }
 
 function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
-  const hpPct = Math.max(0, Math.min(100, Math.round((p.hp / eff.maxHp) * 100)));
-  const ctPct = Math.max(0, Math.min(100, Math.round(p.gauge)));
+  const safeMaxHp = Math.max(1, Math.floor(Number(eff.maxHp) || Number(p.maxHp) || 1));
+  const rawHp = Math.max(0, Math.floor(Number(p.hp) || 0));
+  const isDead = !p.alive || rawHp <= 0;
+  const safeHp = isDead ? 0 : Math.min(safeMaxHp, rawHp);
+  const hpPct = isDead ? 0 : Math.max(2, Math.min(100, Math.round((safeHp / safeMaxHp) * 100)));
+  const ctPct = isDead ? 0 : Math.max(0, Math.min(100, Math.round(p.gauge)));
   const isSummon = Boolean(p.isSummon);
   const isMe = !isSummon && p.clientId === clientId;
   const isMySummon = isSummon && p.ownerClientId === clientId;
@@ -3493,19 +3998,18 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   `;
   card.querySelector('.unit-spd-meta').textContent = `${jobLabel} / ATK ${Number(eff.atk) || 0} / SPD ${
     Number(eff.spd) || 0
-  } / 回避 ${Math.round((eff.evadeRate || 0) * 100)}%${
+  } / 命中 ${Math.round((eff.accuracy ?? 1) * 100)}% / 回避 ${Math.round((eff.evadeRate || 0) * 100)}%${
     !isSummon ? ` / 🧪${Math.max(0, Number(p.potions) || 0)}` : ''
   }`;
 
-  card.querySelector('.hp-val-label').textContent =
-    `${Number(p.hp) || 0} / ${Number(eff.maxHp) || 1}`;
+  card.querySelector('.hp-val-label').textContent = `${safeHp} / ${safeMaxHp}`;
   const hpTrack = card.querySelector('.hp-bar-track');
-  hpTrack.setAttribute('aria-valuenow', String(Number(p.hp) || 0));
-  hpTrack.setAttribute('aria-valuemax', String(Number(eff.maxHp) || 1));
+  hpTrack.setAttribute('aria-valuenow', String(safeHp));
+  hpTrack.setAttribute('aria-valuemax', String(safeMaxHp));
   card.querySelector('.hp-fill').style.width = `${hpPct}%`;
 
   card.querySelector('.ct-val-label').textContent =
-    p.gauge < 0 ? `硬直 ${Math.round(p.gauge)}%` : `${ctPct}%`;
+    !isDead && p.gauge < 0 ? `硬直 ${Math.round(p.gauge)}%` : `${ctPct}%`;
   card.querySelector('.ct-bar-track').setAttribute('aria-valuenow', String(ctPct));
   card.querySelector('.ct-fill').style.width = `${ctPct}%`;
   card.querySelector('.unit-badges-row').innerHTML = buffsHtml;
@@ -3563,6 +4067,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
   renderTimelineTrack(state);
 
   // 3. 敵ユニットカード描画（同一編成なら既存DOMを再利用しポップアップ演出を保持）
+  ensureValidEnemyTarget(state);
   const enemiesGrid = $('battle-enemies-grid');
   const existingEnemyIds = Array.from(enemiesGrid.children).map((el) => el.dataset.unitId);
   const nextEnemyIds = state.enemies.map((e) => e.id);
@@ -3576,8 +4081,9 @@ function renderBattleUI(stateOverride = null, options = {}) {
 
   state.enemies.forEach((enemy, idx) => {
     const eff = getEffectiveStats(enemy);
-    const isSelected = enemy.alive && enemy.id === appState.selectedEnemyId;
-    const isActive = state.activeUnitId === enemy.id;
+    const isAliveEnemy = Boolean(enemy.alive) && (Number(enemy.hp) || 0) > 0;
+    const isSelected = isAliveEnemy && enemy.id === appState.selectedEnemyId;
+    const isActive = isAliveEnemy && state.activeUnitId === enemy.id;
     const isActingSpot = focus.actingId === enemy.id;
     const isImpactSpot = focus.impactFocusId === enemy.id;
 
@@ -3606,7 +4112,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
       'unit-card',
       'enemy-unit',
       enemy.isBoss ? 'boss-unit' : '',
-      !enemy.alive ? 'dead' : '',
+      !isAliveEnemy ? 'dead' : '',
       isSelected ? 'selected-target' : '',
       isActive ? 'active-turn' : '',
       isActingSpot ? 'acting-spotlight' : '',
@@ -3614,9 +4120,9 @@ function renderBattleUI(stateOverride = null, options = {}) {
     ]
       .filter(Boolean)
       .join(' ');
-    card.dataset.unitAlive = String(Boolean(enemy.alive));
+    card.dataset.unitAlive = String(isAliveEnemy);
 
-    if (enemy.alive) {
+    if (isAliveEnemy) {
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.setAttribute('aria-pressed', String(isSelected));
@@ -3627,7 +4133,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
       card.removeAttribute('aria-pressed');
     }
 
-    buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected);
+    buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state);
   });
 
   // 4. 味方パーティカード描画（ID単位で既存DOMを再利用し、召喚増減時もポップアップ演出を保持）
@@ -3690,21 +4196,22 @@ function renderBattleUI(stateOverride = null, options = {}) {
       playersGrid.insertBefore(card, playersGrid.children[idx] || null);
     }
 
+    const isUnitDead = !p.alive || (Number(p.hp) || 0) <= 0;
     card.className = [
       'unit-card',
       'ally-unit',
       isSummon ? 'summon-unit' : '',
-      !p.alive ? 'dead' : '',
-      isActive ? 'active-turn' : '',
-      isAllyTarget ? 'selected-ally-target' : '',
+      isUnitDead ? 'dead' : '',
+      isActive && !isUnitDead ? 'active-turn' : '',
+      isAllyTarget && !isUnitDead ? 'selected-ally-target' : '',
       isActingSpot ? 'acting-spotlight' : '',
       isImpactSpot ? 'impact-spotlight' : '',
     ]
       .filter(Boolean)
       .join(' ');
-    card.dataset.unitAlive = String(Boolean(p.alive));
+    card.dataset.unitAlive = String(!isUnitDead);
 
-    if (p.alive) {
+    if (!isUnitDead) {
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.setAttribute('aria-pressed', String(isAllyTarget));
@@ -3718,15 +4225,23 @@ function renderBattleUI(stateOverride = null, options = {}) {
       card.removeAttribute('aria-pressed');
     }
 
-    buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive);
+    buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget && !isUnitDead, isActive && !isUnitDead);
   });
 
   // 5. スキルコマンドパネル描画
   renderCommandPanel(state, { suppressOverlays });
 
-  // 6. 報酬選択モーダル ＆ 帰還/続行選択モーダル ＆ リザルトモーダル表示制御
-  $('overlay-reward').classList.toggle('hidden', suppressOverlays || state.phase !== 'reward');
-  if (!suppressOverlays && state.phase === 'reward') {
+  // 6. 報酬選択パネル（インライン配置・チャット開放） ＆ 帰還/続行選択モーダル ＆ リザルトモーダル表示制御
+  const isRewardActive = !suppressOverlays && state.phase === 'reward';
+  $('overlay-reward').classList.toggle('hidden', !isRewardActive);
+  document.body.classList.toggle('reward-chat-open', isRewardActive);
+  if (isRewardActive) {
+    const rwKey = `${state.runId || 'run'}:${state.floor}`;
+    if (appState.lastRewardOpenedKey !== rwKey) {
+      appState.lastRewardOpenedKey = rwKey;
+      const commAcc = $('acc-comm');
+      if (commAcc) commAcc.open = true;
+    }
     renderRewardOverlay(state);
   }
 
@@ -4050,8 +4565,17 @@ function renderCommandPanel(state, options = {}) {
     const isTargetFull = allyTarget.hp >= targetEff.maxHp;
     const canPotion = Boolean(controllable) && remPotions > 0 && allyTarget.alive && !isTargetFull;
 
+    const myEff = getEffectiveStats(displayPlayer);
+    const isMyDamaged = displayPlayer.alive && (Number(displayPlayer.hp) || 0) < (Number(myEff.maxHp) || 1);
+    if (!isMyDamaged || remPotions <= 0 || state.phase !== 'battle') {
+      appState.potionGlowAlert = false;
+    }
     potionBtn.textContent = `🧪 ポーション (残 ${remPotions}/3)`;
     potionBtn.disabled = !canPotion;
+    potionBtn.classList.toggle(
+      'is-glow-alert',
+      Boolean(appState.potionGlowAlert && remPotions > 0 && isMyDamaged && state.phase === 'battle')
+    );
 
     if (remPotions <= 0) {
       potionHint.textContent = 'ポーション残量なし（拠点ショップで魔石◆3→3個購入可能）';
@@ -4069,6 +4593,10 @@ function renderCommandPanel(state, options = {}) {
     if (!sk) continue;
     const cd = displayPlayer.cooldowns?.[skId] || 0;
     const usable = Boolean(controllable) && cd <= 0;
+    const gaugeLabel =
+      sk.castDelay > 0
+        ? `⚡ 詠唱${sk.gaugeCost}→発動${sk.castDelay}`
+        : `⚡ ゲージ消費 ${sk.gaugeCost}`;
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -4077,11 +4605,13 @@ function renderCommandPanel(state, options = {}) {
     btn.innerHTML = `
       <div class="skill-top-row">
         <span class="skill-title">${sk.icon} ${sk.name}</span>
-        ${
-          cd > 0
-            ? `<span class="skill-cd-tag">CT:${cd}T</span>`
-            : `<span class="skill-cat-tag">${sk.category}</span>`
-        }
+        <span class="skill-cat-tag">${sk.category}</span>
+      </div>
+      <div class="skill-meta-row">
+        <span class="skill-meta-pill ${cd > 0 ? 'is-cooldown' : 'is-ready'}">${
+          cd > 0 ? `⏳ 残りCT ${cd}T` : '✓ 使用可'
+        }</span>
+        <span class="skill-meta-pill is-cost">${gaugeLabel}</span>
       </div>
       <div class="skill-desc">${sk.description}</div>
     `;
@@ -4119,8 +4649,8 @@ function renderRewardOverlay(state) {
     ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ選んで獲得しよう`
     : `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
   $('reward-sub').textContent = isBossDrop
-    ? '獲得後、「クリアして帰還する」か「さらに深層へ潜る」か選択できます'
-    : '全員が選択を完了すると次の階層へ進みます';
+    ? '獲得後、「クリアして帰還する」か「さらに深層へ潜る」か選択できます（下のチャットで相談・共有が可能です）'
+    : '全員が選択を完了すると次の階層へ進みます（下のチャット欄で相談やリアクションが可能です）';
 
   const myOptions = state.rewardChoices?.[clientId] || [];
   const myPicked = state.rewardSelections?.[clientId] || null;
@@ -4337,7 +4867,7 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   if (playLeadAudio) {
     playActorActionFeedback(ev);
   } else {
-    if (imp.evaded) sound.play('evade');
+    if (imp.evaded || imp.missed) sound.play('evade');
     else if (imp.isCrit) sound.play('crit');
     else if (imp.heal > 0) sound.play('heal');
     else if (imp.damage > 0) sound.play(ev.sfx === 'heavy' ? 'heavy' : 'attack');
@@ -4362,6 +4892,11 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   }
 
   if (!unitEl) return;
+
+  if (imp.missed) {
+    spawnFloatingText(unitEl, 'MISS!', 'pop-miss');
+    return;
+  }
 
   if (imp.evaded) {
     spawnFloatingText(unitEl, 'MISS! 回避', 'pop-evade');

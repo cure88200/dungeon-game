@@ -10,8 +10,8 @@ import {
   PERMANENT_UPGRADES,
   SHOP_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.1';
-import { extractSingleEmoji } from './emojis.js?v=1.0.1';
+} from './data.js?v=1.0.2';
+import { extractSingleEmoji } from './emojis.js?v=1.0.2';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -63,6 +63,7 @@ export function createDefaultSave() {
   return {
     version: 3,
     playerName: `冒険者${randNum}`,
+    playerNameCustomized: false,
     avatar: initialAvatar,
     selectedJobId: 'swordmaster',
     preferredDifficulty: 'normal',
@@ -132,12 +133,19 @@ export function normalizeSaveData(raw) {
     normalizedJobUpgrades[validJobId] = sanitizeUpgradeObj(raw.upgrades);
   }
 
+  const resolvedName =
+    typeof raw.playerName === 'string' && raw.playerName.trim()
+      ? raw.playerName.trim().slice(0, 14)
+      : def.playerName;
+  const resolvedNameCustomized =
+    raw.playerNameCustomized !== undefined
+      ? Boolean(raw.playerNameCustomized)
+      : !/^冒険者\d{3}$/.test(resolvedName);
+
   return {
     version: 3,
-    playerName:
-      typeof raw.playerName === 'string' && raw.playerName.trim()
-        ? raw.playerName.trim().slice(0, 14)
-        : def.playerName,
+    playerName: resolvedName,
+    playerNameCustomized: resolvedNameCustomized,
     avatar: resolvedAvatar,
     selectedJobId: validJobId,
     preferredDifficulty: validDifficulty,
@@ -342,7 +350,8 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
   const maxCritRate = mods.maxCritRate ?? 0.75;
   const rawCritRate = Math.max(0, base.critRate + luckLv * 0.03 + (mods.critAdd || 0));
   const critOverflow = Math.max(0, rawCritRate - maxCritRate);
-  const pureCritDmg = base.critDmg + (jobId === 'trickster' ? 0.35 : 0);
+  const pureCritDmg = base.critDmg + (mods.critDmgAdd ?? (jobId === 'trickster' ? 0.35 : 0));
+  const baseAccuracy = Math.max(0.5, (base.accuracy ?? 1.0) + (mods.accuracyAdd || 0));
 
   return {
     maxHp: Math.max(10, Math.round(rawHp)),
@@ -354,7 +363,8 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
     pureCritDmg,
     critRate: Math.min(maxCritRate, rawCritRate),
     critDmg: pureCritDmg + critOverflow * 0.5,
-    evadeRate: Math.min(0.65, mods.evadeRate ?? base.evadeRate ?? 0.08),
+    evadeRate: Math.min(0.70, mods.evadeRate ?? base.evadeRate ?? 0.08),
+    accuracy: baseAccuracy,
     gemBonusRatio: luckLv * 0.1,
   };
 }

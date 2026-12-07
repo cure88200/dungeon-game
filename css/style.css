@@ -1848,6 +1848,16 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   cursor: default;
 }
 
+.unit-card.dead .hp-fill {
+  width: 0% !important;
+  transition: none !important;
+}
+
+.unit-card.dead .ct-fill {
+  width: 0% !important;
+  transition: none !important;
+}
+
 .unit-header {
   display: flex;
   align-items: center;
@@ -2035,7 +2045,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 .floating-pop {
   position: absolute;
   left: 50%;
-  top: 16%;
+  top: -12px;
   transform: translateX(-50%);
   font-family: var(--font-mono);
   font-weight: 800;
@@ -2074,7 +2084,24 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .floating-pop.pop-delay {
-  top: 46%;
+  left: auto;
+  right: 8px;
+  top: -10px;
+  transform: none;
+  animation-name: floatUpFadeRight;
+}
+
+.floating-pop.pop-miss {
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  border-color: var(--border-strong);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+}
+
+.floating-pop.pop-heal {
+  border-color: #16a34a;
+  color: #16a34a;
 }
 
 .speech-bubble {
@@ -2157,7 +2184,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .skills-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
   gap: 0.6rem;
 }
 
@@ -2197,6 +2224,49 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   font-weight: 800;
   font-size: 0.9rem;
   color: var(--fg-emphasis);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.skill-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.12rem;
+}
+
+.skill-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.14rem 0.44rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.skill-meta-pill.is-ready {
+  background: var(--bg-emphasis);
+  color: var(--fg-on-emphasis);
+  border-color: var(--bg-emphasis);
+}
+
+.skill-meta-pill.is-cooldown {
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  border-style: dashed;
+}
+
+.skill-meta-pill.is-cost {
+  color: var(--fg-default);
+  border-color: var(--border-strong);
 }
 
 .skill-cat-tag {
@@ -3109,6 +3179,344 @@ details[open] > .accordion-summary .accordion-chevron {
 }
 
 /* ---------- レスポンシブ対応（スマホ1画面内に戦闘主要UIが収まる高密度レイアウト） ---------- */
+/* =========================================================
+   v1.0.2 UI・演出・マルチReady・狭幅レイアウト緩和
+   ========================================================= */
+@keyframes floatUpFadeRight {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.95);
+  }
+}
+
+@keyframes potionGlowPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.22), 0 0 8px rgba(34, 197, 94, 0.45);
+    border-color: #16a34a;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2), 0 0 18px rgba(34, 197, 94, 0.85);
+    border-color: #4ade80;
+  }
+}
+
+@keyframes bossCutinAppear {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.02);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+
+@keyframes turnArrivalFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.7), inset 0 0 0 2px rgba(234, 179, 8, 0.75);
+  }
+  45% {
+    box-shadow: 0 0 0 6px rgba(234, 179, 8, 0.35), inset 0 0 18px rgba(234, 179, 8, 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(234, 179, 8, 0), inset 0 0 0 0 rgba(234, 179, 8, 0);
+  }
+}
+
+@keyframes readyRemindPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+    border-color: #f59e0b;
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.25), 0 0 14px rgba(245, 158, 11, 0.75);
+    border-color: #fbbf24;
+  }
+}
+
+.potion-use-btn.is-glow-alert {
+  animation: potionGlowPulse 1.7s ease-in-out infinite;
+  border-color: #16a34a;
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--fg-emphasis);
+}
+
+.boss-cutin-banner {
+  position: relative;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-md);
+  border: 2px solid #dc2626;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(24, 24, 27, 0.94));
+  color: #fef2f2;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(185, 28, 28, 0.32);
+  animation: bossCutinAppear 3.2s ease-out forwards;
+}
+
+.boss-cutin-banner.hidden {
+  display: none;
+}
+
+.boss-cutin-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #fca5a5;
+}
+
+.boss-cutin-title {
+  font-size: 1.15rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+}
+
+.boss-cutin-sub {
+  font-size: 0.82rem;
+  color: #fecaca;
+}
+
+#screen-battle.turn-flash-active {
+  animation: turnArrivalFlash 0.95s ease-out;
+  border-radius: var(--radius-md);
+}
+
+.turn-banner.turn-arrival-flash {
+  animation: turnArrivalFlash 0.95s ease-out;
+  border-color: #eab308;
+}
+
+/* 報酬選択パネルは戦闘画面内にインライン表示し、直下のチャット欄(#acc-comm)を操作可能にする */
+.battle-overlay.battle-overlay-reward {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  background: transparent;
+  backdrop-filter: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: block;
+}
+
+.battle-overlay.battle-overlay-reward.hidden {
+  display: none;
+}
+
+.battle-overlay.battle-overlay-reward .overlay-card {
+  max-width: 100%;
+  width: 100%;
+  margin: 0 auto;
+  border: 2px solid var(--fg-emphasis);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+body.reward-chat-open .command-card {
+  display: none;
+}
+
+/* 探索ごとの戦闘ログ区切り */
+.feed-run-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.45rem 0 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-top: 1px dashed var(--border-strong);
+  border-bottom: 1px dashed var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--fg-emphasis);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border-radius: 4px;
+}
+
+/* 敵の耐性・補正バッジ */
+.enemy-badges-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.28rem 0 0.35rem;
+}
+
+.enemy-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.14rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-card);
+  color: var(--fg-default);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: help;
+}
+
+.enemy-badge-btn:hover,
+.enemy-badge-btn:focus-visible {
+  border-color: var(--fg-emphasis);
+  background: var(--bg-inset);
+}
+
+/* マルチReady＆催促 UI */
+.ready-summary-bar {
+  margin-top: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-inset);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--fg-default);
+}
+
+.ready-summary-bar.all-ready {
+  border-color: #16a34a;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+}
+
+:root[data-theme="dark"] .ready-summary-bar.all-ready {
+  color: #86efac;
+}
+
+.room-ready-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+}
+
+.btn-ready-toggle.is-ready {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.btn-ready-toggle.is-reminded {
+  animation: readyRemindPulse 1.1s ease-in-out 5;
+  border-color: #f59e0b;
+}
+
+.launch-ready-status {
+  margin-bottom: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.ready-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  border: 1px solid var(--border-default);
+}
+
+.ready-tag.ready {
+  border-color: #16a34a;
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+
+.ready-tag.wait {
+  border-color: var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+}
+
+.retreat-modal-box .btn-danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.retreat-modal-box .btn-danger:hover {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+@media (max-width: 960px) {
+  .top-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .lobby-acc-summary {
+    flex-wrap: wrap;
+    gap: 0.4rem 0.65rem;
+  }
+
+  .acc-title-group {
+    min-width: 0;
+    flex: 1 1 220px;
+  }
+
+  .acc-summary-main {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  .section-heading-row {
+    flex-wrap: wrap;
+    gap: 0.35rem 0.65rem;
+    align-items: center;
+  }
+
+  .section-heading-row h2,
+  .section-heading-row h3 {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+    min-height: auto;
+  }
+
+  .skills-grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .app-header {
     padding: 0.28rem 0.48rem;
