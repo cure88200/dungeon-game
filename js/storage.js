@@ -10,8 +10,8 @@ import {
   PERMANENT_UPGRADES,
   SHOP_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.16';
-import { extractSingleEmoji } from './emojis.js?v=1.0.16';
+} from './data.js?v=1.0.17';
+import { extractSingleEmoji } from './emojis.js?v=1.0.17';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -417,7 +417,7 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
     pureCritDmg,
     critRate: Math.min(maxCritRate, rawCritRate),
     critDmg: pureCritDmg + critOverflow * 0.5,
-    evadeRate: Math.min(0.70, mods.evadeRate ?? base.evadeRate ?? 0.08),
+    evadeRate: Math.min(0.80, mods.evadeRate ?? base.evadeRate ?? 0.08),
     accuracy: baseAccuracy,
     gemBonusRatio: luckLv * 0.1,
   };

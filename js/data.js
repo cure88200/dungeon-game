@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.16',
+  APP_VERSION: '1.0.17',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   BASE_PLAYER_STATS: {
@@ -102,12 +102,12 @@ export const JOBS = {
       critAdd: 0.16,
       critDmgAdd: 0.65,
       maxCritRate: 0.85,
-      evadeRate: 0.48,
+      evadeRate: 0.60,
       accuracyAdd: -0.10,
     },
     passiveName: '疾駆の残影',
-    passiveDesc: '回避率48%＆超高速SPD・会心威力+65%(215%)を持ち、基本技『迅雷連刃』のゲージ消費が75で済む（基礎命中率は90%とやや低め）。',
-    description: '48%の高回避と致命的な会心威力(215%)で急所を貫く俊足のアサシン。ただし基礎命中はやや控えめ。',
+    passiveDesc: '回避率60%＆超高速SPD・会心威力+65%(215%)を持ち、基本技『迅雷連刃』のゲージ消費が75で済む（基礎命中率は90%とやや低め）。',
+    description: '60%の高回避と致命的な会心威力(215%)で急所を貫く俊足のアサシン。ただし基礎命中はやや控えめ。',
     starterSkills: ['twin_fang', 'shadow_stitch', 'double_act', 'heavy_smash', 'smoke_guard'],
   },
   aegisknight: {
@@ -170,12 +170,12 @@ export const JOBS = {
       spdMul: 1.18,
       critAdd: 0.14,
       maxCritRate: 0.85,
-      evadeRate: 0.62,
+      evadeRate: 0.75,
       accuracyAdd: 0.25,
     },
     passiveName: '鷹の目',
-    passiveDesc: '回避率62%＆基礎命中125%を誇り、ガード不可の代わりに攻撃するたび『鷹の目(会心+12%・命中+8%/最大3重複)』が蓄積！',
-    description: '低体力＆防御不可な反面、62%の高い回避率と125%の高命中・狙撃スキルで高回避敵をも射抜くスナイパー。',
+    passiveDesc: '回避率75%＆基礎命中125%を誇り、ガード不可の代わりに攻撃するたび『鷹の目(会心+12%・命中+8%/最大3重複)』が蓄積！',
+    description: '低体力＆防御不可な反面、75%の高い回避率と125%の高命中・狙撃スキルで高回避敵をも射抜くスナイパー。',
     starterSkills: ['quick_arrow', 'quick_shot', 'rain_of_arrows', 'aimed_shot'],
   },
   berserker: {

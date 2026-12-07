@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.16';
-import { computePlayerBaseStats } from './storage.js?v=1.0.16';
-import { extractSingleEmoji } from './emojis.js?v=1.0.16';
+} from './data.js?v=1.0.17';
+import { computePlayerBaseStats } from './storage.js?v=1.0.17';
+import { extractSingleEmoji } from './emojis.js?v=1.0.17';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -588,7 +588,7 @@ export function getEffectiveStats(unit) {
     critOverflow,
     critRate: Math.min(maxCrit, rawTotalCrit),
     critDmg: baseCritDmgPure + critDmgAdd + critOverflow * 0.5,
-    evadeRate: Math.min(0.75, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
+    evadeRate: Math.min(0.85, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
     accuracy: Math.max(0.5, baseAcc + accuracyAdd),
     lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10 + bloodChaliceCnt * 0.08,
     bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
