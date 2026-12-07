@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.5',
+  APP_VERSION: '1.0.6',
   BOSS_INTERVAL: 5,
   BASE_PLAYER_STATS: {
     maxHp: 100,
@@ -2140,6 +2140,13 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.6',
+    title: '招待URL合流処理の統合 ＆ 接続安定性の改善',
+    items: [
+      'ルームID付きURLから「接続開始」を押した際の合流処理を手動合流ボタンと完全に同等のフローへ統一し、再接続時の競合も解消しました。',
+    ],
+  },
   {
     version: '1.0.5',
     title: '魔石バランスの調整',

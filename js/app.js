@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.5';
+} from './data.js?v=1.0.6';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.5';
+} from './emojis.js?v=1.0.6';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.5';
+} from './storage.js?v=1.0.6';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -57,9 +57,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.5';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.5';
-import { sound } from './audio.js?v=1.0.5';
+} from './battle.js?v=1.0.6';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.6';
+import { sound } from './audio.js?v=1.0.6';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -186,6 +186,7 @@ const appState = {
   inviteStartAuthorized: false,
   inviteRoomTarget: '',
   inviteAutoCloseTimer: null,
+  isJoiningRoom: false,
 };
 
 // ==================== P2Pネットワーク初期化 ====================
@@ -404,11 +405,11 @@ function bindUIEvents() {
     cancelAndCloseInviteModal();
   });
 
-  $('btn-invite-start')?.addEventListener('click', () => {
+  $('btn-invite-start')?.addEventListener('click', async () => {
     sound.play('click');
     if (appState.inviteRoomTarget) {
       appState.inviteStartAuthorized = true;
-      startInviteUrlJoin(appState.inviteRoomTarget);
+      await startInviteUrlJoin(appState.inviteRoomTarget);
     }
   });
 
@@ -1266,108 +1267,17 @@ async function createRoomFlow() {
 
 async function startInviteUrlJoin(roomParam) {
   // 明示的に「接続開始」ボタンがクリックされるまで絶対に接続を開始しない
-  if (!appState.inviteStartAuthorized) return;
+  if (!appState.inviteStartAuthorized) return false;
   appState.inviteJoinCancelled = false;
-  appState.inviteRoomTarget = roomParam;
 
-  showInviteJoinModal(roomParam, '接続を準備しています…', {
-    showStart: true,
-    startDisabled: true,
-    startLabel: '接続中...',
-    closeLabel: 'キャンセル',
-  });
+  const targetCode = $('input-room-code')?.value || roomParam;
+  closeInviteJoinModal();
 
-  // deferスクリプト・ネットワーク準備完了を待つ（最大4.5秒）
-  if (document.readyState !== 'complete') {
-    await new Promise((resolve) => {
-      const done = () => resolve();
-      window.addEventListener('load', done, { once: true });
-      setTimeout(done, 4500);
-    });
-  }
-  if (appState.inviteJoinCancelled) return;
-
-  const maxAttempts = 3;
-  let lastErrorMsg = '';
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    // キャンセル済み、または既に別ルーム参加／ソロ戦闘開始済みの場合は中断
-    if (appState.inviteJoinCancelled || appState.inWaitingRoom || appState.screen === 'battle') {
-      return;
-    }
-
-    showInviteJoinModal(
-      roomParam,
-      attempt === 1
-        ? 'ルームへ接続しています…'
-        : `再接続を試行しています… (${attempt}/${maxAttempts})`,
-      {
-        showStart: true,
-        startDisabled: true,
-        startLabel: '接続中...',
-        closeLabel: 'キャンセル',
-      }
-    );
-
-    const isLast = attempt === maxAttempts;
-    const ok = await joinRoomFlow(roomParam, {
-      suppressErrorToast: true,
-      isAutoInvite: true,
-      attemptLabel: attempt > 1 ? `自動再接続 (${attempt}/${maxAttempts})` : '',
-      onErrorDetail: (msg) => {
-        lastErrorMsg = msg;
-      },
-    });
-    if (appState.inviteJoinCancelled) return;
-
-    if (ok) {
-      showInviteJoinModal(roomParam, 'パーティへの接続が完了しました！', {
-        mainText: `ルーム [${roomParam}] に合流しました！`,
-        isSuccess: true,
-        showStart: false,
-        closeLabel: '閉じる',
-      });
-      appState.inviteAutoCloseTimer = setTimeout(() => {
-        closeInviteJoinModal();
-      }, 1100);
-      return;
-    }
-
-    if (!isLast) {
-      appendFeedItem(
-        `🔄 接続準備中のため再試行します (${attempt + 1}/${maxAttempts})...`,
-        'system'
-      );
-      showInviteJoinModal(
-        roomParam,
-        `接続待機中… まもなく再試行します (${attempt + 1}/${maxAttempts})`,
-        {
-          showStart: true,
-          startDisabled: true,
-          startLabel: '接続中...',
-          closeLabel: 'キャンセル',
-        }
-      );
-      await new Promise((r) => setTimeout(r, attempt * 1200));
-    }
-  }
-
-  if (appState.inviteJoinCancelled) return;
-  showInviteJoinModal(
-    roomParam,
-    `⚠️ 接続に失敗しました: ${lastErrorMsg || 'ルームが見つからないか応答がありません。'}`,
-    {
-      mainText: `ルーム [${roomParam}] に合流できませんでした`,
-      isError: true,
-      showStart: true,
-      startDisabled: false,
-      startLabel: '🔄 接続開始（再試行）',
-      closeLabel: 'キャンセル',
-    }
-  );
-  showToast('合流エラー', lastErrorMsg || 'ルームに接続できませんでした。');
+  // 手入力＋「合流する」ボタン押下時と完全に同等の合流ロジックを実行する
+  return await joinRoomFlow(targetCode);
 }
 
-async function joinRoomFlow(rawCode, options = {}) {
+async function joinRoomFlow(rawCode) {
   const clean = normalizeRoomCode(rawCode);
   if (!clean) {
     showToast('入力確認', '合流するルームIDを入力してください。');
@@ -1376,32 +1286,26 @@ async function joinRoomFlow(rawCode, options = {}) {
   if (net.role === 'guest' && net.roomCode === clean && appState.inWaitingRoom) {
     return true;
   }
+  if (appState.isJoiningRoom) {
+    return false;
+  }
+  appState.isJoiningRoom = true;
   const btn = $('btn-join-room');
   if (btn) btn.disabled = true;
   try {
     const myProfile = buildMyParticipantProfile(false);
     await net.joinRoom(clientId, clean, myProfile);
-    if (options.isAutoInvite && appState.inviteJoinCancelled) {
-      net.cleanup();
-      return false;
-    }
     appState.inWaitingRoom = true;
     appendFeedItem(`🤝 ルーム [${clean}] に合流しました！`, 'system');
     refreshAllLobbyUI();
     return true;
   } catch (err) {
     const errMsg = err?.message || 'ルームに接続できませんでした。';
-    options.onErrorDetail?.(errMsg);
-    if (!options.suppressErrorToast) {
-      showToast('合流エラー', errMsg);
-    }
-    const prefix = options.attemptLabel ? `（${options.attemptLabel}）` : '';
-    appendFeedItem(
-      `⚠️ ルーム [${clean}] への接続に失敗しました${prefix}: ${errMsg}`,
-      'danger'
-    );
+    showToast('合流エラー', errMsg);
+    appendFeedItem(`⚠️ ルーム [${clean}] への接続に失敗しました: ${errMsg}`, 'danger');
     return false;
   } finally {
+    appState.isJoiningRoom = false;
     if (btn) btn.disabled = false;
   }
 }

@@ -4,6 +4,15 @@
  */
 
 const PEER_ID_PREFIX = 'yuru-rogue-v1-';
+const DEFAULT_PEER_OPTIONS = {
+  debug: 1,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ],
+  },
+};
 
 /** 読みやすく入力しやすい8文字のルームIDを生成 (32^8 ≒ 1.1兆通りで総当たり防止) */
 export function generateRoomCode(len = 8) {
@@ -121,7 +130,7 @@ export class NetworkManager {
       }, 9000);
 
       try {
-        const peer = new window.Peer(fullPeerId, { debug: 1 });
+        const peer = new window.Peer(fullPeerId, DEFAULT_PEER_OPTIONS);
         this.peer = peer;
 
         peer.on('open', () => {
@@ -211,7 +220,7 @@ export class NetworkManager {
     return new Promise((resolve, reject) => {
       let settled = false;
       const targetPeerId = PEER_ID_PREFIX + cleanCode;
-      const peer = new window.Peer({ debug: 1 });
+      const peer = new window.Peer(DEFAULT_PEER_OPTIONS);
       this.peer = peer;
 
       const releasePeer = () => {
@@ -302,20 +311,22 @@ export class NetworkManager {
           } catch (_) {}
           return;
         }
-        // 既に別のPeerコネクションが同一clientIdを使用中ならなりすましとして拒否
-        if (boundClientId && boundClientId !== requestedId) {
-          return;
-        }
+        // 再接続／再合流時は古い死にコネクションを残さず新しい生存コネクションへ差し替える
         if (!boundClientId && this.guestConns.has(requestedId)) {
+          const prevAdapter = this.guestConns.get(requestedId);
+          this.guestConns.delete(requestedId);
+          if (prevAdapter?.rawConn) {
+            this.peerToClientMap.delete(prevAdapter.rawConn.peer);
+          }
           try {
-            conn.close();
+            prevAdapter?.close?.();
           } catch (_) {}
-          return;
         }
 
         boundClientId = requestedId;
         this.peerToClientMap.set(conn.peer, boundClientId);
         this.guestConns.set(boundClientId, {
+          rawConn: conn,
           send: (outMsg) => {
             if (conn.open) conn.send(outMsg);
           },
@@ -331,10 +342,14 @@ export class NetworkManager {
 
     conn.on('close', () => {
       const cid = this.peerToClientMap.get(conn.peer);
+      this.peerToClientMap.delete(conn.peer);
       if (cid) {
-        this.guestConns.delete(cid);
-        this.peerToClientMap.delete(conn.peer);
-        this.callbacks.onGuestDisconnected?.(cid);
+        const current = this.guestConns.get(cid);
+        // すでに新しいコネクションへ差し替え済みなら切断通知を発火しない
+        if (current && current.rawConn === conn) {
+          this.guestConns.delete(cid);
+          this.callbacks.onGuestDisconnected?.(cid);
+        }
       }
     });
   }
