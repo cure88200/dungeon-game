@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.17';
-import { computePlayerBaseStats } from './storage.js?v=1.0.17';
-import { extractSingleEmoji } from './emojis.js?v=1.0.17';
+} from './data.js?v=1.0.18';
+import { computePlayerBaseStats } from './storage.js?v=1.0.18';
+import { extractSingleEmoji } from './emojis.js?v=1.0.18';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -2614,7 +2614,7 @@ export function executeEnemyTurn(state) {
   } else if (
     actor.enemyKey === 'lifesprout' &&
     state.enemies.some((e) => e.alive && e.hp > 0 && e.hp < e.maxHp * 0.92) &&
-    (actor.hp < actor.maxHp * 0.65 || Math.random() < 0.72)
+    (actor.hp < actor.maxHp * 0.65 ? Math.random() < 0.78 : Math.random() < 0.62)
   ) {
     const hurtEnemies = state.enemies
       .filter((e) => e.alive && e.hp > 0 && e.hp < e.maxHp)
@@ -2622,7 +2622,11 @@ export function executeEnemyTurn(state) {
     const ally = hurtEnemies[0] || actor;
     actionName = '癒やしの波動';
     sfx = 'heal';
-    const healAmt = Math.max(8, Math.round(ally.maxHp * 0.24));
+    const healUses = actor.healUseCount || 0;
+    // 膠着・詰み防止のため、回復率を抑えつつ4回目以降は緩やかに回復量が低下する
+    const fatigueMul = Math.max(0.4, 1 - Math.max(0, healUses - 2) * 0.15);
+    const healAmt = Math.max(5, Math.round(ally.maxHp * 0.15 * fatigueMul));
+    actor.healUseCount = healUses + 1;
     ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
     impacts.push({
       targetId: ally.id,
@@ -2632,7 +2636,9 @@ export function executeEnemyTurn(state) {
     });
     appendBattleLog(
       state,
-      `🌱 ${actor.name}の『${actionName}』！ ${ally.name} のHPが ${healAmt} 回復した！`,
+      `🌱 ${actor.name}の『${actionName}』！ ${ally.name} のHPが ${healAmt} 回復した！${
+        fatigueMul < 1 ? '（疲労により回復量低下）' : ''
+      }`,
       'enemy'
     );
   } else if (actor.enemyKey === 'mirage' && Math.random() < 0.45) {

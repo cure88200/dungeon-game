@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.17';
+} from './data.js?v=1.0.18';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.17';
+} from './emojis.js?v=1.0.18';
 import {
   getSessionClientId,
   loadSaveData,
@@ -41,7 +41,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.17';
+} from './storage.js?v=1.0.18';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -63,9 +63,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.17';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.17';
-import { sound } from './audio.js?v=1.0.17';
+} from './battle.js?v=1.0.18';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.18';
+import { sound } from './audio.js?v=1.0.18';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
