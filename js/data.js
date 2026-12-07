@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.7',
+  APP_VERSION: '1.0.8',
   BOSS_INTERVAL: 5,
   BASE_PLAYER_STATS: {
     maxHp: 100,
@@ -118,8 +118,8 @@ export const JOBS = {
     statMods: { hpMul: 1.42, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0, maxCritRate: 0.55, evadeRate: 0.03 },
     passiveName: '不落の盾',
     passiveDesc: '回避率は低い(3%)が常時被ダメージを 15% 軽減し、敵の単体攻撃を引きつけやすい。',
-    description: 'パーティ全員に防御シールドを張ることができ、受けた傷を力に変える重装ナイト。',
-    starterSkills: ['shield_bash', 'fortress', 'revenge_smash', 'delay_strike', 'guard'],
+    description: '全体防御シールドや「挑発＋無敵」で味方を守り抜き、受けた傷を力に変える重装ナイト。',
+    starterSkills: ['shield_bash', 'fortress', 'revenge_smash', 'aegis_taunt', 'guard'],
   },
   chronomancer: {
     id: 'chronomancer',
@@ -365,6 +365,27 @@ export const SKILLS = {
     gaugeCost: 105,
     description: 'ATK×1.55 ダメージ＋自身のHPが減っているほど威力が大幅上昇する渾身撃！',
     sfx: 'heavy',
+    starter: true,
+  },
+  aegis_taunt: {
+    id: 'aegis_taunt',
+    name: '聖盾・絶対挑発',
+    icon: '⚜️',
+    category: 'ヘイト・無敵',
+    targetType: 'self',
+    power: 0,
+    cooldown: 5,
+    gaugeCost: 100,
+    selfBuff: {
+      type: 'invincible_taunt',
+      name: '挑発＆無敵',
+      taunt: true,
+      invincible: true,
+      turns: 1,
+    },
+    description:
+      '次の自分の手番まで敵の単体攻撃を確定で自身に引きつけ、あらゆるダメージと遅延効果を完全無効化する無敵状態になる！',
+    sfx: 'guard',
     starter: true,
   },
 
@@ -2140,6 +2161,14 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.8',
+    title: 'ナイトのスキル刷新（クロノブレイク廃止＆ヘイト＋無敵スキル追加）',
+    items: [
+      'ナイトの「クロノブレイク」を廃止し、新スキル「聖盾・絶対挑発」（CT 5）を追加しました。',
+      '「聖盾・絶対挑発」を発動すると、次の自分の手番まで敵の単体攻撃を確定で自身に引きつけ、受ける全ダメージと遅延効果を完全に無効化する無敵状態になります。',
+    ],
+  },
   {
     version: '1.0.7',
     title: 'ホストによるメンバー退出・代理操作移行機能を追加',

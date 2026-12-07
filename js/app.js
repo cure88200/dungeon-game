@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.7';
+} from './data.js?v=1.0.8';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.7';
+} from './emojis.js?v=1.0.8';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.7';
+} from './storage.js?v=1.0.8';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -58,9 +58,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.7';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.7';
-import { sound } from './audio.js?v=1.0.7';
+} from './battle.js?v=1.0.8';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.8';
+import { sound } from './audio.js?v=1.0.8';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4500,11 +4500,15 @@ function renderBattleUI(stateOverride = null, options = {}) {
     }
 
     const isUnitDead = !p.alive || (Number(p.hp) || 0) <= 0;
+    const isInvincible =
+      !isUnitDead &&
+      (p.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
     card.className = [
       'unit-card',
       'ally-unit',
       isSummon ? 'summon-unit' : '',
       isUnitDead ? 'dead' : '',
+      isInvincible ? 'invincible-unit' : '',
       isActive && !isUnitDead ? 'active-turn' : '',
       isAllyTarget && !isUnitDead ? 'selected-ally-target' : '',
       isActingSpot ? 'acting-spotlight' : '',
@@ -5228,6 +5232,7 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
     playActorActionFeedback(ev);
   } else {
     if (imp.evaded || imp.missed) sound.play('evade');
+    else if (imp.invincible) sound.play('guard');
     else if (imp.isCrit) sound.play('crit');
     else if (imp.heal > 0) sound.play('heal');
     else if (imp.damage > 0) sound.play(ev.sfx === 'heavy' ? 'heavy' : 'attack');
@@ -5236,10 +5241,12 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   const safeId = escapeSelector(imp.targetId);
   const unitEl = document.querySelector(`[data-unit-id="${safeId}"]`);
 
-  // 自分が敵から狙われた時の被弾・回避振動
+  // 自分が敵から狙われた時の被弾・回避・無敵ブロック振動
   if (ev.side === 'enemy' && imp.targetId === clientId) {
     if (imp.evaded) {
       sound.haptic('evade');
+    } else if (imp.invincible) {
+      sound.haptic('hit_guard');
     } else if (imp.damage > 0) {
       if (imp.guarded) {
         sound.haptic('hit_guard');
@@ -5260,6 +5267,11 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
 
   if (imp.evaded) {
     spawnFloatingText(unitEl, 'MISS! 回避', 'pop-evade');
+    return;
+  }
+
+  if (imp.invincible) {
+    spawnFloatingText(unitEl, '🛡️ 無敵! 0', 'pop-invincible');
     return;
   }
 

@@ -4168,3 +4168,19 @@ body.reward-chat-open .command-card {
     grid-template-columns: repeat(4, 1fr);
   }
 }
+
+/* =========================================================
+   v1.0.8 ナイト『聖盾・絶対挑発』（無敵＆ヘイト）視覚演出
+   ========================================================= */
+.unit-card.invincible-unit {
+  border-color: var(--border-emphasis);
+  box-shadow: 0 0 0 2px var(--border-emphasis);
+}
+
+.floating-pop.pop-invincible {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border: 2px solid var(--bg-canvas);
+  outline: 1px solid var(--border-emphasis);
+  letter-spacing: 0.04em;
+}

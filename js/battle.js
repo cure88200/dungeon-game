@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.7';
-import { computePlayerBaseStats } from './storage.js?v=1.0.7';
-import { extractSingleEmoji } from './emojis.js?v=1.0.7';
+} from './data.js?v=1.0.8';
+import { computePlayerBaseStats } from './storage.js?v=1.0.8';
+import { extractSingleEmoji } from './emojis.js?v=1.0.8';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -1010,7 +1010,7 @@ function onUnitTurnStart(state, unit) {
     }
   }
   if (unit.buffs && unit.buffs.length > 0) {
-    unit.buffs = unit.buffs.filter((b) => b.type !== 'guard');
+    unit.buffs = unit.buffs.filter((b) => b.type !== 'guard' && b.type !== 'invincible_taunt');
   }
 
   if (unit.cooldowns) {
@@ -1787,6 +1787,12 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         `🛡️ ${actor.name}は『${skill.name}』で身構えた！（被ダメ軽減＆次ターン早回し）`,
         'buff'
       );
+    } else if (skill.id === 'aegis_taunt') {
+      appendBattleLog(
+        state,
+        `⚜️ ${actor.name}は『${skill.name}』を発動！ 敵の攻撃を引きつけ完全無敵になった！`,
+        'buff'
+      );
     } else {
       appendBattleLog(state, `✨ ${actor.name}が『${skill.name}』を発動！`, 'heal');
     }
@@ -1962,8 +1968,8 @@ export function executeEnemyTurn(state) {
       actionName = '時空崩壊ブレス';
       for (const target of alivePlayers) {
         const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.65, effEnemy.accuracy);
-        const delayApplied = dmg.evaded ? 0 : 20;
-        if (!dmg.evaded) {
+        const delayApplied = dmg.evaded || dmg.invincible ? 0 : 20;
+        if (!dmg.evaded && !dmg.invincible) {
           target.gauge = Math.max(0, target.gauge - delayApplied);
         }
         impacts.push({
@@ -1972,13 +1978,16 @@ export function executeEnemyTurn(state) {
           damage: dmg.damage,
           guarded: dmg.guarded,
           evaded: dmg.evaded,
+          invincible: Boolean(dmg.invincible),
           delay: delayApplied,
           defeated: !target.alive,
         });
       }
       const detailText = impacts
         .map((i) =>
-          i.evaded
+          i.invincible
+            ? `${i.targetName}:無敵(0)`
+            : i.evaded
             ? `${i.targetName}:回避`
             : `${i.targetName}に ${i.damage}ダメージ${i.guarded ? '(軽減)' : ''}`
         )
@@ -1992,16 +2001,24 @@ export function executeEnemyTurn(state) {
       actionName = 'メガトン粉砕撃';
       const target = pickWeightedPlayerTarget(alivePlayers);
       const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.85, effEnemy.accuracy);
-      if (dmg.evaded) sfx = 'evade';
+      if (dmg.invincible) sfx = 'guard';
+      else if (dmg.evaded) sfx = 'evade';
       impacts.push({
         targetId: target.id,
         targetName: target.name,
         damage: dmg.damage,
         guarded: dmg.guarded,
         evaded: dmg.evaded,
+        invincible: Boolean(dmg.invincible),
         defeated: !target.alive,
       });
-      if (dmg.evaded) {
+      if (dmg.invincible) {
+        appendBattleLog(
+          state,
+          `🛡️ ${target.name} は無敵の聖盾で ${actor.name}の『${actionName}』を無効化した！(0ダメージ)`,
+          'buff'
+        );
+      } else if (dmg.evaded) {
         appendBattleLog(
           state,
           `💨 ${target.name} は ${actor.name}の『${actionName}』を華麗に回避した！`,
@@ -2094,16 +2111,24 @@ export function executeEnemyTurn(state) {
     actor.buffs.push({ type: 'evade_up', name: '陽炎(回避+15%)', value: 0.15, turns: 2 });
     const target = pickWeightedPlayerTarget(alivePlayers);
     const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.0, effEnemy.accuracy);
-    if (dmg.evaded) sfx = 'evade';
+    if (dmg.invincible) sfx = 'guard';
+    else if (dmg.evaded) sfx = 'evade';
     impacts.push({
       targetId: target.id,
       targetName: target.name,
       damage: dmg.damage,
       guarded: dmg.guarded,
       evaded: dmg.evaded,
+      invincible: Boolean(dmg.invincible),
       defeated: !target.alive,
     });
-    if (dmg.evaded) {
+    if (dmg.invincible) {
+      appendBattleLog(
+        state,
+        `🛡️ ${target.name} は無敵の聖盾で ${actor.name}の『${actionName}』を無効化した！（${actor.name}は陽炎を纏い回避+15%）`,
+        'buff'
+      );
+    } else if (dmg.evaded) {
       appendBattleLog(
         state,
         `💨 ${target.name} は ${actor.name}の『${actionName}』を回避した！（${actor.name}は陽炎を纏い回避+15%）`,
@@ -2129,12 +2154,15 @@ export function executeEnemyTurn(state) {
         damage: dmg.damage,
         guarded: dmg.guarded,
         evaded: dmg.evaded,
+        invincible: Boolean(dmg.invincible),
         defeated: !target.alive,
       });
     }
     const detailText = impacts
       .map((i) =>
-        i.evaded
+        i.invincible
+          ? `${i.targetName}:無敵(0)`
+          : i.evaded
           ? `${i.targetName}:回避`
           : `${i.targetName}に ${i.damage}ダメージ${i.guarded ? '(軽減)' : ''}`
       )
@@ -2161,9 +2189,10 @@ export function executeEnemyTurn(state) {
       effEnemy.atk * (isSlimeSlow ? 0.85 : 1.0),
       effEnemy.accuracy
     );
-    if (dmg.evaded) sfx = 'evade';
+    if (dmg.invincible) sfx = 'guard';
+    else if (dmg.evaded) sfx = 'evade';
     let delayVal = 0;
-    if (!dmg.evaded && isSlimeSlow && target.alive) {
+    if (!dmg.evaded && !dmg.invincible && isSlimeSlow && target.alive) {
       delayVal = 20;
       target.gauge = Math.max(0, target.gauge - delayVal);
     }
@@ -2173,10 +2202,17 @@ export function executeEnemyTurn(state) {
       damage: dmg.damage,
       guarded: dmg.guarded,
       evaded: dmg.evaded,
+      invincible: Boolean(dmg.invincible),
       delay: delayVal,
       defeated: !target.alive,
     });
-    if (dmg.evaded) {
+    if (dmg.invincible) {
+      appendBattleLog(
+        state,
+        `🛡️ ${target.name} は無敵の聖盾で ${actor.name}の『${actionName}』を完全に防いだ！(0ダメージ)`,
+        'buff'
+      );
+    } else if (dmg.evaded) {
       appendBattleLog(
         state,
         `💨 ${target.name} は ${actor.name}の『${actionName}』を華麗に回避した！`,
@@ -2407,23 +2443,39 @@ function pickRandomTarget(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-/** ナイトの挑発特性（狙われ率2倍）を考慮したターゲット選出 */
+/** 挑発バフを保持しているか判定 */
+function hasTauntBuff(player) {
+  return (player?.buffs || []).some((b) => b.taunt || b.type === 'invincible_taunt');
+}
+
+/** 無敵バフを保持しているか判定 */
+function hasInvincibleBuff(player) {
+  return (player?.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
+}
+
+/** 挑発バフ（確定ターゲット引きつけ）＆ナイトの挑発特性（狙われ率2倍）を考慮したターゲット選出 */
 function pickWeightedPlayerTarget(alivePlayers) {
+  const tauntingPlayers = alivePlayers.filter((p) => hasTauntBuff(p));
+  const pool = tauntingPlayers.length > 0 ? tauntingPlayers : alivePlayers;
   let totalWeight = 0;
-  const weights = alivePlayers.map((p) => {
+  const weights = pool.map((p) => {
     const w = p.jobId === 'aegisknight' ? 2.0 : 1.0;
     totalWeight += w;
     return w;
   });
   let r = Math.random() * totalWeight;
-  for (let i = 0; i < alivePlayers.length; i++) {
+  for (let i = 0; i < pool.length; i++) {
     r -= weights[i];
-    if (r <= 0) return alivePlayers[i];
+    if (r <= 0) return pool[i];
   }
-  return alivePlayers[alivePlayers.length - 1];
+  return pool[pool.length - 1];
 }
 
 function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0) {
+  if (hasInvincibleBuff(player)) {
+    return { damage: 0, guarded: true, evaded: false, invincible: true };
+  }
+
   const effP = getEffectiveStats(player);
   const hitChance = resolveHitChance(attackerAccuracy, effP.evadeRate || 0);
   const effectiveEvade = 1 - hitChance;
