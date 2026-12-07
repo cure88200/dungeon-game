@@ -3,8 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.14" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('yuru_rogue_hc_theme_v1');
+        var theme = saved === 'light-hc' ? 'light-hc' : 'dark-hc';
+        var root = document.documentElement;
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme === 'light-hc' ? 'light' : 'dark';
+        root.style.backgroundColor = theme === 'light-hc' ? '#ffffff' : '#0a0c10';
+      } catch (_) {
+        document.documentElement.dataset.theme = 'dark-hc';
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./css/style.css?v=1.0.15" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -51,6 +66,14 @@
       >
         Dark
       </button>
+      <script>
+        try {
+          var btnTheme = document.getElementById('btn-theme-toggle');
+          if (btnTheme && document.documentElement.dataset.theme === 'light-hc') {
+            btnTheme.textContent = 'Light';
+          }
+        } catch (_) {}
+      </script>
 
       <button
         id="btn-speed-toggle"
@@ -723,7 +746,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.14</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.15</span>
     </button>
   </footer>
 
@@ -999,6 +1022,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.14"></script>
+  <script type="module" src="./js/app.js?v=1.0.15"></script>
 </body>
 </html>
