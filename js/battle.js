@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.8';
-import { computePlayerBaseStats } from './storage.js?v=1.0.8';
-import { extractSingleEmoji } from './emojis.js?v=1.0.8';
+} from './data.js?v=1.0.9';
+import { computePlayerBaseStats } from './storage.js?v=1.0.9';
+import { extractSingleEmoji } from './emojis.js?v=1.0.9';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -1873,6 +1873,12 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         `⚡ ${actor.name}の『${skill.name}』！ 攻撃力を高め、即座に連続行動！！`,
         'buff'
       );
+    } else if (skill.id === 'mana_barrier') {
+      appendBattleLog(
+        state,
+        `💠 ${actor.name}は『${skill.name}』を展開した！（被ダメ軽減＆次ターン早回し）`,
+        'buff'
+      );
     } else if (skill.id === 'guard' || skill.id === 'smoke_guard') {
       appendBattleLog(
         state,
@@ -1984,6 +1990,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     'spirit_shot',
     'quick_arrow',
     'guard',
+    'mana_barrier',
   ]);
   const isSpecialSkill = !basicActionIds.has(skill.id);
 

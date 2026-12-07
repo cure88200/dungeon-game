@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.8',
+  APP_VERSION: '1.0.9',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   BASE_PLAYER_STATS: {
@@ -132,7 +132,7 @@ export const JOBS = {
     passiveName: '時間干渉',
     passiveDesc: 'すべての敵ゲージ遅延スキルの遅延量 +15 ＆ 味方加速スキルの加速量 +15。',
     description: '敵全体の行動順を押し戻し、仲間のターンを強制的に引き寄せる時空魔術師。',
-    starterSkills: ['chrono_bolt', 'gravity_slow', 'quick_shift', 'delay_strike', 'guard'],
+    starterSkills: ['chrono_bolt', 'gravity_slow', 'quick_shift', 'delay_strike', 'mana_barrier'],
   },
   saintpriest: {
     id: 'saintpriest',
@@ -144,7 +144,7 @@ export const JOBS = {
     passiveName: '聖なる祈り（オーバーヒール）',
     passiveDesc: '自分の手番ごとに最もHP割合が低い味方を最大HPの 8% 自動回復。さらにプリーストのみ特性として最大HPの 150% までオーバーヒール（超過回復）できる！',
     description: '全体ヒールや全体支援に加え、プリースト固有特性で最大HPの150%までオーバーヒールできる回復の要。',
-    starterSkills: ['holy_ray', 'heal_pulse', 'bless_order', 'judgment', 'guard'],
+    starterSkills: ['holy_ray', 'heal_pulse', 'bless_order', 'judgment', 'mana_barrier'],
   },
   summoner: {
     id: 'summoner',
@@ -156,7 +156,7 @@ export const JOBS = {
     passiveName: '精霊契約',
     passiveDesc: '各バトル開始時に相棒『🦊カーバンクル』を自動召喚（同時最大2体）。召喚獣もタイムラインで自律共闘する！',
     description: '重いHP＆硬直代償で強力な炎霊イフリートや疾風フェンリルを呼び出し共闘させる召喚士。',
-    starterSkills: ['spirit_shot', 'summon_ifrit', 'summon_fenrir', 'summon_order', 'guard'],
+    starterSkills: ['spirit_shot', 'summon_ifrit', 'summon_fenrir', 'summon_order', 'mana_barrier'],
   },
   archer: {
     id: 'archer',
@@ -202,7 +202,7 @@ export const JOBS = {
     passiveName: '運命のいたずら',
     passiveDesc: '回避率19%＆クリティカル威力+35%を持ち、行動終了時に22%の確率でゲージが 45 残る。',
     description: '高い会心率・回避率と、攻撃しながら味方全体を支援する切り札で戦場を翻弄するアルカナ使い。',
-    starterSkills: ['trick_card', 'destiny_draw', 'double_act', 'delay_strike', 'guard'],
+    starterSkills: ['trick_card', 'destiny_draw', 'double_act', 'delay_strike', 'mana_barrier'],
   },
 };
 
@@ -277,6 +277,20 @@ export const SKILLS = {
     gaugeCost: 65,
     selfBuff: { type: 'guard', name: '防御(被ダメ-50%)', value: 0.5, turns: 1 },
     description: '次の手番まで被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える。',
+    sfx: 'guard',
+    starter: true,
+  },
+  mana_barrier: {
+    id: 'mana_barrier',
+    name: 'マナバリア',
+    icon: '💠',
+    category: '魔法障壁・早回し',
+    targetType: 'self',
+    power: 0,
+    cooldown: 0,
+    gaugeCost: 65,
+    selfBuff: { type: 'guard', name: '魔法障壁(被ダメ-50%)', value: 0.5, turns: 1 },
+    description: '次の手番まで魔法障壁を展開して被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える。',
     sfx: 'guard',
     starter: true,
   },
@@ -2162,6 +2176,13 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.9',
+    title: '魔法職の防御スキルを「マナバリア」へ変更',
+    items: [
+      '魔法職（魔術師・プリースト・サモナー・アルカナ）の「タクティカルガード」を、同性能・魔法障壁演出の新スキル「💠 マナバリア」へ変更しました。',
+    ],
+  },
   {
     version: '1.0.8',
     title: 'ナイト強化＆スキル刷新 ＆ プリーストのオーバーヒール特性を追加',
