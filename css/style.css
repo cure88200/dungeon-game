@@ -322,20 +322,31 @@ code {
 
 .app-version-badge {
   letter-spacing: 0.04em;
+  display: inline-block;
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  background: #1f6feb;
+  color: #ffffff;
+  font-weight: 800;
+}
+
+[data-theme='light-hc'] .app-version-badge {
+  background: #0969da;
+  color: #ffffff;
 }
 
 .app-version-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.24rem 0.65rem;
+  gap: 0.42rem;
+  padding: 0.24rem 0.7rem 0.24rem 0.34rem;
   border-radius: 999px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-default);
-  color: var(--fg-default);
+  border: 1.5px solid var(--border-default);
+  background: var(--bg-overlay);
+  color: var(--fg-emphasis);
   font-family: var(--font-mono);
   font-size: 0.74rem;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
@@ -343,14 +354,15 @@ code {
 .app-version-btn::after {
   content: '📝 更新履歴';
   font-family: inherit;
-  font-size: 0.68rem;
-  color: var(--fg-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--fg-default);
 }
 
 .app-version-btn:hover,
 .app-version-btn:focus-visible {
-  border-color: var(--fg-emphasis);
-  background: var(--bg-inset);
+  border-color: var(--border-emphasis);
+  background: var(--bg-hover);
   color: var(--fg-emphasis);
 }
 
@@ -2121,15 +2133,16 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 .floating-pop.pop-delay {
   left: auto;
   right: 8px;
-  top: -10px;
+  top: auto;
+  bottom: -10px;
   transform: none;
-  animation-name: floatUpFadeRight;
+  animation-name: floatUpFadeDelayBottom;
 }
 
 .floating-pop.pop-miss {
   background: var(--bg-inset);
-  color: var(--fg-muted);
-  border-color: var(--border-strong);
+  color: var(--fg-default);
+  border-color: var(--border-default);
   font-size: 0.78rem;
   letter-spacing: 0.04em;
 }
@@ -2288,20 +2301,69 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .skill-meta-pill.is-ready {
-  background: var(--bg-emphasis);
-  color: var(--fg-on-emphasis);
-  border-color: var(--bg-emphasis);
+  background: #238636;
+  color: #ffffff;
+  border-color: #3fb950;
+}
+
+[data-theme='light-hc'] .skill-meta-pill.is-ready {
+  background: #116329;
+  color: #ffffff;
+  border-color: #055d20;
 }
 
 .skill-meta-pill.is-cooldown {
   background: var(--bg-inset);
-  color: var(--fg-muted);
+  color: var(--fg-default);
   border-style: dashed;
 }
 
-.skill-meta-pill.is-cost {
+.skill-meta-pill.is-ct {
+  background: var(--bg-overlay);
   color: var(--fg-default);
-  border-color: var(--border-strong);
+  border-color: var(--border-default);
+}
+
+.skill-meta-pill.is-cost {
+  background: var(--bg-overlay);
+  color: var(--fg-emphasis);
+  border-color: var(--border-default);
+}
+
+.command-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 0.7rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--border-muted);
+}
+
+.btn-retreat-inline {
+  border-color: #f85149;
+  color: #ffb4ad;
+  background: rgba(248, 81, 73, 0.14);
+  font-weight: 800;
+}
+
+.btn-retreat-inline:hover,
+.btn-retreat-inline:focus-visible {
+  background: rgba(248, 81, 73, 0.28);
+  border-color: #ff7b72;
+  color: #ffffff;
+}
+
+[data-theme='light-hc'] .btn-retreat-inline {
+  border-color: #cf222e;
+  color: #82071e;
+  background: #ffebe9;
+}
+
+[data-theme='light-hc'] .btn-retreat-inline:hover,
+[data-theme='light-hc'] .btn-retreat-inline:focus-visible {
+  background: #ffd8d3;
+  border-color: #a40e26;
+  color: #660012;
 }
 
 .skill-cat-tag {
@@ -2961,10 +3023,17 @@ details[open] > .accordion-summary .accordion-chevron {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   font-weight: 800;
-  padding: 0.12rem 0.48rem;
+  padding: 0.14rem 0.54rem;
   border-radius: 999px;
-  background: var(--bg-emphasis);
-  color: var(--fg-on-emphasis);
+  background: #1f6feb;
+  color: #ffffff;
+  border: 1px solid #58a6ff;
+}
+
+[data-theme='light-hc'] .changelog-ver-badge {
+  background: #0969da;
+  color: #ffffff;
+  border-color: #0550ae;
 }
 
 .changelog-ver-title {
@@ -3291,6 +3360,25 @@ details[open] > .accordion-summary .accordion-chevron {
   }
 }
 
+@keyframes floatUpFadeDelayBottom {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.92);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(8px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+}
+
 @keyframes potionGlowPulse {
   0%,
   100% {
@@ -3441,8 +3529,8 @@ body.reward-chat-open .command-card {
   gap: 0.5rem;
   margin: 0.45rem 0 0.25rem;
   padding: 0.25rem 0.5rem;
-  border-top: 1px dashed var(--border-strong);
-  border-bottom: 1px dashed var(--border-strong);
+  border-top: 1px dashed var(--border-emphasis);
+  border-bottom: 1px dashed var(--border-emphasis);
   background: var(--bg-inset);
   color: var(--fg-emphasis);
   font-family: var(--font-mono);
@@ -3467,7 +3555,7 @@ body.reward-chat-open .command-card {
   padding: 0.14rem 0.42rem;
   border-radius: 999px;
   border: 1px solid var(--border-default);
-  background: var(--bg-card);
+  background: var(--bg-overlay);
   color: var(--fg-default);
   font-size: 0.7rem;
   font-weight: 700;
@@ -3548,7 +3636,7 @@ body.reward-chat-open .command-card {
 }
 
 .ready-tag.wait {
-  border-color: var(--border-strong);
+  border-color: var(--border-default);
   background: var(--bg-inset);
   color: var(--fg-muted);
 }

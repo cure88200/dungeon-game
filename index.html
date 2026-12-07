@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.3" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.4" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -397,14 +397,6 @@
             </div>
             <div class="battle-meta-actions">
               <button
-                id="btn-battle-retreat"
-                class="btn btn-secondary btn-sm hidden"
-                type="button"
-                title="探索を終了して現在の獲得魔石の75%を持ち帰ります"
-              >
-                🏕️ 自主帰還 (75%)
-              </button>
-              <button
                 id="btn-battle-copy-url"
                 class="btn btn-secondary btn-sm hidden"
                 type="button"
@@ -434,7 +426,7 @@
         <div class="card arena-card">
           <div class="arena-section enemies-section">
             <div class="arena-label-row">
-              <span class="arena-side-tag enemy-tag">ENEMIES（クリックまたはEnterで攻撃対象を選択）</span>
+              <span class="arena-side-tag enemy-tag">ENEMIES（クリックで攻撃対象を選択）</span>
             </div>
             <div id="battle-enemies-grid" class="units-grid enemies-grid">
               <!-- JSで敵ユニットカード描画 -->
@@ -447,7 +439,7 @@
 
           <div class="arena-section players-section">
             <div class="arena-label-row">
-              <span class="arena-side-tag ally-tag">PARTY（味方ユニット・クリックで単体支援対象を選択）</span>
+              <span class="arena-side-tag ally-tag">PARTY（クリックで支援対象を選択）</span>
             </div>
             <div id="battle-players-grid" class="units-grid players-grid">
               <!-- JSで味方ユニットカード描画 -->
@@ -470,6 +462,16 @@
           </div>
           <div id="skills-command-grid" class="skills-grid" role="group" aria-label="バトルスキルコマンド">
             <!-- JSでスキルコマンドボタン描画 -->
+          </div>
+          <div class="command-footer-actions">
+            <button
+              id="btn-battle-retreat"
+              class="btn btn-secondary btn-sm btn-retreat-inline hidden"
+              type="button"
+              title="探索を終了して現在の獲得魔石の75%を持ち帰ります"
+            >
+              🏕️ 自主帰還・撤退 (魔石75%持ち帰り)
+            </button>
           </div>
         </div>
 
@@ -721,7 +723,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.3</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.4</span>
     </button>
   </footer>
 
@@ -926,6 +928,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.3"></script>
+  <script type="module" src="./js/app.js?v=1.0.4"></script>
 </body>
 </html>

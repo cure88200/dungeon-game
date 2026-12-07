@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.3';
+} from './data.js?v=1.0.4';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.3';
+} from './emojis.js?v=1.0.4';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.3';
+} from './storage.js?v=1.0.4';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -57,9 +57,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.3';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.3';
-import { sound } from './audio.js?v=1.0.3';
+} from './battle.js?v=1.0.4';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.4';
+import { sound } from './audio.js?v=1.0.4';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4654,10 +4654,11 @@ function renderCommandPanel(state, options = {}) {
     const sk = SKILLS[skId];
     if (!sk) continue;
     const cd = displayPlayer.cooldowns?.[skId] || 0;
+    const maxCt = Math.max(0, Math.floor(Number(sk.cooldown) || 0));
     const usable = Boolean(controllable) && cd <= 0;
     const gaugeLabel =
-      sk.castDelay > 0
-        ? `⚡ 詠唱${sk.gaugeCost}→発動${sk.castDelay}`
+      sk.castTurns > 0
+        ? `⚡ 詠唱${sk.castGaugeCost || 90}→硬直${sk.gaugeCost}`
         : `⚡ ゲージ消費 ${sk.gaugeCost}`;
 
     const btn = document.createElement('button');
@@ -4671,8 +4672,9 @@ function renderCommandPanel(state, options = {}) {
       </div>
       <div class="skill-meta-row">
         <span class="skill-meta-pill ${cd > 0 ? 'is-cooldown' : 'is-ready'}">${
-          cd > 0 ? `⏳ 残りCT ${cd}T` : '✓ 使用可'
+          cd > 0 ? `⏳ 残りCT ${cd}/${maxCt}T` : '✓ 使用可'
         }</span>
+        <span class="skill-meta-pill is-ct">${maxCt > 0 ? `🔄 CT ${maxCt}T` : '🔄 CTなし'}</span>
         <span class="skill-meta-pill is-cost">${gaugeLabel}</span>
       </div>
       <div class="skill-desc">${sk.description}</div>
