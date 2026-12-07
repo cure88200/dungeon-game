@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.6';
+} from './data.js?v=1.0.7';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.6';
+} from './emojis.js?v=1.0.7';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.6';
+} from './storage.js?v=1.0.7';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -47,6 +47,7 @@ import {
   computeDecayedDelay,
   createRunState,
   addLateJoinerToRun,
+  removePlayerFromRun,
   predictTimeline,
   executePlayerAction,
   useBattlePotion,
@@ -57,9 +58,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.6';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.6';
-import { sound } from './audio.js?v=1.0.6';
+} from './battle.js?v=1.0.7';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.7';
+import { sound } from './audio.js?v=1.0.7';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -187,6 +188,7 @@ const appState = {
   inviteRoomTarget: '',
   inviteAutoCloseTimer: null,
   isJoiningRoom: false,
+  kickTargetClientId: '',
 };
 
 // ==================== P2Pネットワーク初期化 ====================
@@ -479,6 +481,10 @@ function bindUIEvents() {
       if (retreatModal && !retreatModal.classList.contains('hidden')) {
         closeRetreatConfirmModal();
       }
+      const kickModal = $('modal-kick-confirm');
+      if (kickModal && !kickModal.classList.contains('hidden')) {
+        closeKickConfirmModal();
+      }
     }
   });
 
@@ -582,6 +588,37 @@ function bindUIEvents() {
   });
   $('btn-remind-ready')?.addEventListener('click', () => {
     sendHostReadyReminder();
+  });
+
+  // ホスト用：寝落ちメンバー退出・代理移行確認モーダル
+  $('btn-close-kick-modal')?.addEventListener('click', () => {
+    sound.play('click');
+    closeKickConfirmModal();
+  });
+  $('btn-cancel-kick')?.addEventListener('click', () => {
+    sound.play('click');
+    closeKickConfirmModal();
+  });
+  $('modal-kick-confirm')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-kick-confirm')) {
+      closeKickConfirmModal();
+    }
+  });
+  $('btn-confirm-kick')?.addEventListener('click', () => {
+    const targetId = appState.kickTargetClientId;
+    closeKickConfirmModal();
+    if (targetId) {
+      sound.play('click');
+      kickMemberFromRoom(targetId);
+    }
+  });
+  $('btn-switch-to-proxy')?.addEventListener('click', () => {
+    const targetId = appState.kickTargetClientId;
+    closeKickConfirmModal();
+    if (targetId) {
+      sound.play('click');
+      setMemberProxyControl(targetId, true);
+    }
   });
 
   $('btn-battle-copy-url').addEventListener('click', () => {
@@ -1100,6 +1137,175 @@ function executeConfirmedRetreat() {
 }
 
 /**
+ * ホスト：待機中のアクティブゲスト全員がReadyになったか評価・通知する
+ */
+function evaluateHostAllReadyNotification() {
+  if (net.role !== 'host') return;
+  const activeGuests = appState.roomParticipants.filter((p) => !p.isHost && !p.disconnected);
+  const allReady = activeGuests.length > 0 && activeGuests.every((g) => Boolean(g.ready));
+  if (!allReady) {
+    appState.allReadyNotifiedKey = '';
+    return;
+  }
+  const readyKey = activeGuests.map((g) => g.clientId).sort().join(',');
+  if (appState.allReadyNotifiedKey !== readyKey) {
+    appState.allReadyNotifiedKey = readyKey;
+    sound.play('buff');
+    showToast('全員 Ready！', 'パーティ全員が準備完了になりました。出撃できます！');
+    appendFeedItem('✅ ゲスト全員が Ready になりました！出撃可能です。', 'system');
+  }
+}
+
+/**
+ * ホスト：現在の代理操作対象クライアントID一覧を gameState へ同期する
+ */
+function syncProxyClientIdsOnState(state) {
+  if (!state) return;
+  state.proxyClientIds = appState.roomParticipants
+    .filter((p) => !p.isHost && (p.proxyControlled || p.disconnected))
+    .map((p) => p.clientId);
+}
+
+/**
+ * ホスト：ダンジョン中の退出・代理移行確認モーダルを開く
+ */
+function openKickConfirmModal(targetClientId, targetName) {
+  if (net.role !== 'host' || !targetClientId || targetClientId === clientId) return;
+  const modal = $('modal-kick-confirm');
+  if (!modal) return;
+  appState.kickTargetClientId = targetClientId;
+
+  const member = appState.roomParticipants.find((m) => m.clientId === targetClientId);
+  const mainEl = $('kick-confirm-main');
+  const descEl = $('kick-confirm-desc');
+  const proxyBtn = $('btn-switch-to-proxy');
+  const isInDungeon = appState.screen === 'battle' && Boolean(appState.gameState);
+
+  if (mainEl) {
+    mainEl.textContent = `「${targetName || member?.name || 'メンバー'}」さんをパーティから退出させますか？`;
+  }
+  if (descEl) {
+    descEl.textContent = isInDungeon
+      ? '退出させると対象メンバーのキャラも探索から離脱します。キャラを残したまま「代理操作」へ移行してホストが代わりに操作することもできます。'
+      : '対象メンバーを待機ルームから退出させます。';
+  }
+  if (proxyBtn) {
+    const showProxyChoice = isInDungeon && !member?.proxyControlled && !member?.disconnected;
+    proxyBtn.classList.toggle('hidden', !showProxyChoice);
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeKickConfirmModal() {
+  appState.kickTargetClientId = '';
+  const modal = $('modal-kick-confirm');
+  if (modal) modal.classList.add('hidden');
+}
+
+/**
+ * ホスト：代理操作中のメンバーが報酬・続行選択で止まっている場合に自動で代行進行させる
+ */
+function resolvePendingPhasesForProxyMember(targetClientId) {
+  const state = appState.gameState;
+  if (!state) return;
+  if (state.phase === 'reward' && !state.rewardSelections?.[targetClientId]) {
+    selectPlayerReward(state, targetClientId, 0);
+  } else if (state.phase === 'continue_choice' && !state.continueVotes?.[targetClientId]) {
+    const hostVote = state.continueVotes?.[clientId] || 'continue';
+    chooseContinueOrClear(state, targetClientId, hostVote, false);
+  }
+}
+
+/**
+ * ホスト：指定メンバーの代理操作モードを設定する
+ */
+function setMemberProxyControl(targetClientId, enabled) {
+  if (net.role !== 'host' || !targetClientId || targetClientId === clientId) return;
+  const member = appState.roomParticipants.find((p) => p.clientId === targetClientId);
+  if (!member || member.isHost) return;
+
+  const nextVal = Boolean(enabled);
+  if (Boolean(member.proxyControlled) === nextVal) return;
+  member.proxyControlled = nextVal;
+
+  const msg = nextVal
+    ? `🤖 ホストが ${member.name} さんを代理操作モードへ移行しました。`
+    : `✋ ${member.name} さんの代理操作モードを解除しました。`;
+  appendFeedItem(msg, 'system');
+  net.broadcastToGuests({ type: 'SYSTEM_FEED', payload: { text: msg } });
+
+  if (appState.gameState) {
+    syncProxyClientIdsOnState(appState.gameState);
+    if (nextVal) {
+      resolvePendingPhasesForProxyMember(targetClientId);
+    }
+  }
+
+  broadcastRoomState();
+  if (appState.screen === 'battle' && appState.gameState) {
+    onHostGameStateUpdated();
+  } else {
+    refreshAllLobbyUI();
+  }
+}
+
+function toggleMemberProxyControl(targetClientId) {
+  const member = appState.roomParticipants.find((p) => p.clientId === targetClientId);
+  if (!member) return;
+  sound.play('click');
+  setMemberProxyControl(targetClientId, !member.proxyControlled);
+}
+
+/**
+ * ホスト：待機中・探索中のメンバーを強制退出させる
+ */
+function kickMemberFromRoom(targetClientId) {
+  if (net.role !== 'host' || !targetClientId || targetClientId === clientId) return;
+  const idx = appState.roomParticipants.findIndex((p) => p.clientId === targetClientId);
+  if (idx < 0) return;
+
+  const target = appState.roomParticipants[idx];
+  if (target.isHost) return;
+
+  net.sendToGuest(targetClientId, {
+    type: 'KICKED_FROM_ROOM',
+    payload: { reason: 'ホストによりパーティ／ルームから退出されました。' },
+  });
+  net.disconnectGuest(targetClientId);
+
+  appState.roomParticipants.splice(idx, 1);
+
+  const kickMsg = `🚪 ホストが ${target.name} さんをパーティから退出させました。`;
+  appendFeedItem(kickMsg, 'system');
+  net.broadcastToGuests({
+    type: 'SYSTEM_FEED',
+    payload: { text: kickMsg },
+  });
+
+  if (appState.screen === 'battle' && appState.gameState) {
+    removePlayerFromRun(appState.gameState, targetClientId);
+    syncProxyClientIdsOnState(appState.gameState);
+    recomputeHostUnionPool();
+    broadcastRoomState();
+    onHostGameStateUpdated();
+  } else {
+    evaluateHostAllReadyNotification();
+    recomputeHostUnionPool();
+    broadcastRoomState();
+    refreshAllLobbyUI();
+  }
+}
+
+/**
+ * ゲスト：自分が代理操作モードにされているときに操作権限へ復帰する
+ */
+function resumeMyGuestControl() {
+  if (net.role !== 'guest') return;
+  sound.play('click');
+  net.sendToHost({ type: 'GUEST_RESUME_CONTROL', payload: {} });
+}
+
+/**
  * ゲスト自身の Ready（準備完了）状態を切り替えてホストへ送信する
  */
 function toggleGuestReadyState() {
@@ -1210,6 +1416,7 @@ function buildMyParticipantProfile(isHostFlag = false) {
     prefDisplayMode: appState.prefDisplayMode,
     isHost: isHostFlag,
     ready: Boolean(isHostFlag || appState.localGuestReady),
+    proxyControlled: false,
     disconnected: false,
   };
 }
@@ -1463,6 +1670,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
         prefDisplayMode: payload.prefDisplayMode === 'simultaneous' ? 'simultaneous' : 'sequential',
         isHost: false,
         ready: false,
+        proxyControlled: false,
         disconnected: false,
       };
 
@@ -1471,9 +1679,11 @@ function handleHostReceiveMessage(senderClientId, msg) {
       if (existingIdx >= 0) {
         if (isInDungeon) {
           appState.roomParticipants[existingIdx].disconnected = false;
+          appState.roomParticipants[existingIdx].proxyControlled = false;
           appState.roomParticipants[existingIdx].unlockedIds = guestEntry.unlockedIds;
           appState.roomParticipants[existingIdx].prefSpeed = guestEntry.prefSpeed;
           appState.roomParticipants[existingIdx].prefDisplayMode = guestEntry.prefDisplayMode;
+          syncProxyClientIdsOnState(appState.gameState);
         } else {
           appState.roomParticipants[existingIdx] = guestEntry;
         }
@@ -1576,22 +1786,32 @@ function handleHostReceiveMessage(senderClientId, msg) {
       if (idx < 0 || appState.roomParticipants[idx].isHost) return;
       const nextReady = Boolean(payload.ready);
       appState.roomParticipants[idx].ready = nextReady;
-
-      const activeGuests = appState.roomParticipants.filter((p) => !p.isHost && !p.disconnected);
-      const allReady = activeGuests.length > 0 && activeGuests.every((g) => Boolean(g.ready));
-      if (!allReady) {
-        appState.allReadyNotifiedKey = '';
-      } else {
-        const readyKey = activeGuests.map((g) => g.clientId).sort().join(',');
-        if (appState.allReadyNotifiedKey !== readyKey) {
-          appState.allReadyNotifiedKey = readyKey;
-          sound.play('buff');
-          showToast('全員 Ready！', 'パーティ全員が準備完了になりました。出撃できます！');
-          appendFeedItem('✅ ゲスト全員が Ready になりました！出撃可能です。', 'system');
-        }
-      }
+      evaluateHostAllReadyNotification();
       broadcastRoomState();
       refreshAllLobbyUI();
+      break;
+    }
+
+    case 'GUEST_RESUME_CONTROL': {
+      const idx = appState.roomParticipants.findIndex((p) => p.clientId === senderClientId);
+      if (idx < 0 || appState.roomParticipants[idx].isHost) return;
+      const member = appState.roomParticipants[idx];
+      if (!member.proxyControlled && !member.disconnected) return;
+      member.proxyControlled = false;
+      member.disconnected = false;
+
+      const resumeMsg = `✋ ${member.name} さんが操作に復帰しました！`;
+      appendFeedItem(resumeMsg, 'system');
+      net.broadcastToGuests({ type: 'SYSTEM_FEED', payload: { text: resumeMsg } });
+      showToast('操作復帰', `${member.name} さんが操作を再開しました。`);
+
+      broadcastRoomState();
+      if (appState.screen === 'battle' && appState.gameState) {
+        syncProxyClientIdsOnState(appState.gameState);
+        onHostGameStateUpdated();
+      } else {
+        refreshAllLobbyUI();
+      }
       break;
     }
 
@@ -1605,6 +1825,8 @@ function handleHostReceiveMessage(senderClientId, msg) {
         typeof payload.targetId === 'string' ? payload.targetId : ''
       );
       if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
         onHostGameStateUpdated();
       }
       break;
@@ -1618,6 +1840,8 @@ function handleHostReceiveMessage(senderClientId, msg) {
         typeof payload.targetId === 'string' ? payload.targetId : ''
       );
       if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
         onHostGameStateUpdated();
       }
       break;
@@ -1631,6 +1855,8 @@ function handleHostReceiveMessage(senderClientId, msg) {
         Number(payload.optionIndex)
       );
       if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
         onHostGameStateUpdated();
       }
       break;
@@ -1642,6 +1868,8 @@ function handleHostReceiveMessage(senderClientId, msg) {
       if (!decision) return;
       const res = chooseContinueOrClear(appState.gameState, senderClientId, decision, false);
       if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
         onHostGameStateUpdated();
       }
       break;
@@ -1838,6 +2066,14 @@ function handleGuestReceiveMessage(msg) {
       break;
     }
 
+    case 'KICKED_FROM_ROOM': {
+      const reason = String(payload?.reason || 'ホストによりルームから退出されました。');
+      showToast('退出通知', reason);
+      appendFeedItem(`🚪 ${reason}`, 'system');
+      leaveToTitleLobby();
+      break;
+    }
+
     case 'ROOM_CLOSED': {
       showToast('ルーム解散', 'ホストがルームを閉じました。');
       appendFeedItem('🏠 ホストがルームを閉じました。ソロプレイ画面へ戻ります。', 'system');
@@ -1862,8 +2098,10 @@ function handleGuestDisconnect(guestClientId) {
 
   if (appState.screen === 'lobby') {
     appState.roomParticipants.splice(idx, 1);
+    evaluateHostAllReadyNotification();
   } else {
     leaver.disconnected = true;
+    syncProxyClientIdsOnState(appState.gameState);
     if (
       appState.gameState?.phase === 'reward' &&
       !appState.gameState.rewardSelections[guestClientId]
@@ -1874,7 +2112,7 @@ function handleGuestDisconnect(guestClientId) {
       chooseContinueOrClear(appState.gameState, guestClientId, 'continue', false);
       onHostGameStateUpdated();
     } else if (appState.gameState) {
-      renderBattleUI();
+      onHostGameStateUpdated();
     }
   }
 
@@ -1982,7 +2220,7 @@ function returnPartyToWaitingRoom() {
   document.body.classList.remove('reward-chat-open');
   appState.roomParticipants = appState.roomParticipants
     .filter((p) => !p.disconnected)
-    .map((p) => ({ ...p, ready: Boolean(p.isHost) }));
+    .map((p) => ({ ...p, ready: Boolean(p.isHost), proxyControlled: false }));
   const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
   if (meIdx >= 0) {
     appState.roomParticipants[meIdx] = buildMyParticipantProfile(true);
@@ -1996,6 +2234,7 @@ function returnPartyToWaitingRoom() {
 
 function onHostGameStateUpdated() {
   if (!appState.gameState) return;
+  syncProxyClientIdsOnState(appState.gameState);
   broadcastGameState();
   processIncomingGameState(appState.gameState);
   scheduleEnemyTurnIfNeeded();
@@ -2667,13 +2906,24 @@ function getControllableActivePlayer(state) {
     (p) => !p.isSummon && p.id === state.activeUnitId && p.alive && !p.pendingCast
   );
   if (!activePlayer) return null;
-  if (activePlayer.clientId === clientId) return activePlayer;
+
+  const isProxied = (cid) =>
+    (Array.isArray(state.proxyClientIds) && state.proxyClientIds.includes(cid)) ||
+    Boolean(appState.roomParticipants.find((m) => m.clientId === cid)?.proxyControlled);
+
+  if (activePlayer.clientId === clientId) {
+    // 自分がゲストでホストに代理操作されている間は本人入力を保留（復帰ボタンで再開）
+    if (net.role === 'guest' && isProxied(clientId)) {
+      return null;
+    }
+    return activePlayer;
+  }
 
   if (net.role === 'host') {
     const memberInfo = appState.roomParticipants.find(
       (m) => m.clientId === activePlayer.clientId
     );
-    if (!memberInfo || memberInfo.disconnected) {
+    if (!memberInfo || memberInfo.disconnected || memberInfo.proxyControlled || isProxied(activePlayer.clientId)) {
       return activePlayer;
     }
   }
@@ -3407,6 +3657,7 @@ function renderWaitingRoomPanel() {
   const activeList = appState.roomParticipants.filter((p) => !p.disconnected);
   $('member-count').textContent = String(activeList.length);
 
+  const isHost = net.role === 'host';
   const memberGrid = $('room-member-list');
   memberGrid.innerHTML = '';
   for (const m of activeList) {
@@ -3437,7 +3688,27 @@ function renderWaitingRoomPanel() {
     )}% / 回避:${Math.round((mStats.evadeRate || 0) * 100)}%
         </div>
       </div>
+      ${
+        isHost && !m.isHost
+          ? `<div class="member-host-actions">
+              <button
+                type="button"
+                class="btn-host-mini btn-kick-mini"
+                data-kick-member="${escapeHtml(m.clientId)}"
+                title="${escapeHtml(m.name)}さんをルームから退出させる"
+              >🚪 退出</button>
+            </div>`
+          : ''
+      }
     `;
+    const kickBtn = card.querySelector('[data-kick-member]');
+    if (kickBtn) {
+      kickBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.play('click');
+        kickMemberFromRoom(m.clientId);
+      });
+    }
     memberGrid.appendChild(card);
   }
 
@@ -3450,7 +3721,6 @@ function renderWaitingRoomPanel() {
     roomSub.textContent = `${activeList.length} / 4人`;
   }
 
-  const isHost = net.role === 'host';
   const guests = activeList.filter((m) => !m.isHost);
   const readyGuests = guests.filter((m) => Boolean(m.ready));
   const unreadyGuests = guests.filter((m) => !m.ready);
@@ -3956,14 +4226,27 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
       </div>
       <div class="unit-badges-row"></div>
       <div class="unit-relics-strip hidden"></div>
+      <div class="ally-host-actions hidden"></div>
     `;
   }
+
+  const curState = appState.sequenceDisplayState || appState.gameState;
+  const memberInfo = !isSummon
+    ? appState.roomParticipants.find((m) => m.clientId === p.clientId)
+    : null;
+  const isDisconnected = !isSummon && Boolean(memberInfo?.disconnected);
+  const isProxyControlled =
+    !isSummon &&
+    (isDisconnected ||
+      Boolean(memberInfo?.proxyControlled) ||
+      (Array.isArray(curState?.proxyClientIds) && curState.proxyClientIds.includes(p.clientId)));
 
   card.querySelector('.unit-avatar').textContent = p.icon;
   card.querySelector('.unit-name').innerHTML = `
     <span>${escapeHtml(p.name)}</span>
     ${isMe ? '<span class="you-tag">YOU</span>' : ''}
     ${isSummon ? `<span class="summon-tag">${isMySummon ? 'MY SUMMON' : 'SUMMON'}</span>` : ''}
+    ${isProxyControlled ? `<span class="proxy-tag">${isDisconnected ? '切断・代理中' : '🤖 代理操作中'}</span>` : ''}
     ${isActive ? '<span class="role-tag">TURN</span>' : ''}
     ${isAllyTarget ? '<span class="target-reticle">支援対象</span>' : ''}
   `;
@@ -4004,6 +4287,55 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     stripEl.dataset.relicsSig = '';
     stripEl.classList.add('hidden');
     stripEl.innerHTML = '';
+  }
+
+  const hostActBar = card.querySelector('.ally-host-actions');
+  if (hostActBar) {
+    const showHostCtrl =
+      net.role === 'host' &&
+      !isSummon &&
+      p.clientId !== clientId &&
+      curState?.phase !== 'result';
+    if (!showHostCtrl) {
+      hostActBar.classList.add('hidden');
+      hostActBar.dataset.hostActSig = '';
+      hostActBar.innerHTML = '';
+    } else {
+      hostActBar.classList.remove('hidden');
+      const sig = `${p.clientId}:${isDisconnected}:${Boolean(memberInfo?.proxyControlled)}`;
+      if (hostActBar.dataset.hostActSig !== sig) {
+        hostActBar.dataset.hostActSig = sig;
+        hostActBar.innerHTML = `
+          ${
+            !isDisconnected
+              ? `<button type="button" class="btn-host-mini ${
+                  memberInfo?.proxyControlled ? 'is-proxy-active' : ''
+                }" data-toggle-proxy="${escapeHtml(p.clientId)}">${
+                  memberInfo?.proxyControlled ? '✋ 代理終了' : '🤖 代理操作'
+                }</button>`
+              : ''
+          }
+          <button type="button" class="btn-host-mini btn-kick-mini" data-kick-ally="${escapeHtml(
+            p.clientId
+          )}">🚪 退出</button>
+        `;
+        const proxyBtn = hostActBar.querySelector('[data-toggle-proxy]');
+        if (proxyBtn) {
+          proxyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleMemberProxyControl(p.clientId);
+          });
+        }
+        const kickBtn = hostActBar.querySelector('[data-kick-ally]');
+        if (kickBtn) {
+          kickBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            sound.play('click');
+            openKickConfirmModal(p.clientId, p.name);
+          });
+        }
+      }
+    }
   }
 }
 
@@ -4469,6 +4801,11 @@ function renderCommandPanel(state, options = {}) {
     state.players[0];
   const displayPlayer = controllable || myPlayer;
 
+  const myIsProxiedByHost =
+    net.role === 'guest' &&
+    Array.isArray(state.proxyClientIds) &&
+    state.proxyClientIds.includes(clientId);
+
   if (isPlayingSeq && appState.sequenceFocus?.bannerText) {
     banner.className = 'turn-banner';
     banner.innerHTML = `
@@ -4481,6 +4818,15 @@ function renderCommandPanel(state, options = {}) {
     const potionBtn = $('btn-use-potion');
     if (potionBtn) potionBtn.disabled = true;
     return;
+  } else if (myIsProxiedByHost) {
+    banner.className = 'turn-banner';
+    banner.innerHTML = `
+      <span>🤖 現在ホストがあなたの操作を代理しています</span>
+      <button id="btn-resume-control-inline" class="btn-resume-control" type="button">✋ 起きた！操作に復帰する</button>
+    `;
+    banner.querySelector('#btn-resume-control-inline')?.addEventListener('click', () => {
+      resumeMyGuestControl();
+    });
   } else if (controllable) {
     const enemyTarget = state.enemies.find((e) => e.id === appState.selectedEnemyId);
     const allyTarget = state.players.find((p) => p.id === appState.selectedAllyId);
@@ -4490,7 +4836,7 @@ function renderCommandPanel(state, options = {}) {
     banner.innerHTML = `
       <span>▶ ${
         isProxy
-          ? `${escapeHtml(controllable.name)}（切断代理操作）のターン`
+          ? `${escapeHtml(controllable.name)}（代理操作中）のターン`
           : 'あなたのターン：コマンドを選択してください'
       }</span>
       <span class="turn-banner-sub">
@@ -4681,12 +5027,38 @@ function renderRewardOverlay(state) {
   statusRow.innerHTML = '';
   for (const p of state.players.filter((u) => !u.isSummon)) {
     const picked = state.rewardSelections?.[p.clientId];
+    const wrap = document.createElement('span');
+    wrap.className = 'overlay-pill-wrap';
     const pill = document.createElement('span');
     pill.className = 'stat-pill';
     pill.innerHTML = picked
       ? `✓ ${escapeHtml(p.name)}: <strong>${escapeHtml(picked.icon)} ${escapeHtml(picked.name)}</strong>`
       : `… ${escapeHtml(p.name)}: 選択中`;
-    statusRow.appendChild(pill);
+    wrap.appendChild(pill);
+
+    if (net.role === 'host' && !picked && p.clientId !== clientId) {
+      const proxyBtn = document.createElement('button');
+      proxyBtn.type = 'button';
+      proxyBtn.className = 'btn-host-mini';
+      proxyBtn.textContent = '🤖 代理進行';
+      proxyBtn.title = `${p.name}さんを代理モードにして自動で報酬を受け取り先へ進みます`;
+      proxyBtn.addEventListener('click', () => {
+        sound.play('click');
+        setMemberProxyControl(p.clientId, true);
+      });
+      wrap.appendChild(proxyBtn);
+
+      const kickBtn = document.createElement('button');
+      kickBtn.type = 'button';
+      kickBtn.className = 'btn-host-mini btn-kick-mini';
+      kickBtn.textContent = '🚪 退出';
+      kickBtn.addEventListener('click', () => {
+        sound.play('click');
+        openKickConfirmModal(p.clientId, p.name);
+      });
+      wrap.appendChild(kickBtn);
+    }
+    statusRow.appendChild(wrap);
   }
 }
 
@@ -4724,12 +5096,27 @@ function renderContinueOverlay(state) {
   statusRow.innerHTML = '';
   for (const p of state.players.filter((u) => !u.isSummon)) {
     const v = state.continueVotes?.[p.clientId];
+    const wrap = document.createElement('span');
+    wrap.className = 'overlay-pill-wrap';
     const pill = document.createElement('span');
     pill.className = 'stat-pill';
     const voteLabel =
       v === 'clear' ? '🏆 帰還クリア希望' : v === 'continue' ? '🔥 深層続行希望' : '🤔 相談中...';
     pill.innerHTML = `${escapeHtml(p.name)}: <strong>${voteLabel}</strong>`;
-    statusRow.appendChild(pill);
+    wrap.appendChild(pill);
+
+    if (net.role === 'host' && !v && p.clientId !== clientId) {
+      const kickBtn = document.createElement('button');
+      kickBtn.type = 'button';
+      kickBtn.className = 'btn-host-mini btn-kick-mini';
+      kickBtn.textContent = '🚪 退出';
+      kickBtn.addEventListener('click', () => {
+        sound.play('click');
+        openKickConfirmModal(p.clientId, p.name);
+      });
+      wrap.appendChild(kickBtn);
+    }
+    statusRow.appendChild(wrap);
   }
 }
 

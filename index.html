@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.6" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.7" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -723,7 +723,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.6</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.7</span>
     </button>
   </footer>
 
@@ -904,6 +904,43 @@
     </div>
   </div>
 
+  <!-- ホスト用：寝落ちメンバー退出・代理移行確認モーダル -->
+  <div
+    id="modal-kick-confirm"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="kick-modal-title"
+  >
+    <div class="emoji-modal-box invite-modal-box retreat-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="kick-modal-title">🚪 メンバーの退出・代理操作</h2>
+        <button id="btn-close-kick-modal" class="btn btn-secondary btn-sm" type="button" aria-label="閉じる">
+          ✕
+        </button>
+      </div>
+      <div class="invite-modal-body">
+        <p id="kick-confirm-main" class="invite-modal-main">
+          対象メンバーをパーティから退出させますか？
+        </p>
+        <p id="kick-confirm-desc" class="invite-modal-sub" role="status" aria-live="polite">
+          退出させると対象メンバーは探索から離脱します。キャラを残したまま「代理操作」へ切り替えることもできます。
+        </p>
+      </div>
+      <div class="invite-modal-actions">
+        <button id="btn-confirm-kick" class="btn btn-danger btn-sm" type="button">
+          🚪 退出させる
+        </button>
+        <button id="btn-switch-to-proxy" class="btn btn-primary btn-sm" type="button">
+          🤖 代理操作に移行
+        </button>
+        <button id="btn-cancel-kick" class="btn btn-secondary btn-sm" type="button">
+          キャンセル
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- アップデート更新履歴モーダル -->
   <div
     id="modal-changelog"
@@ -928,6 +965,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.6"></script>
+  <script type="module" src="./js/app.js?v=1.0.7"></script>
 </body>
 </html>

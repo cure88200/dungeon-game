@@ -4041,6 +4041,128 @@ body.reward-chat-open .command-card {
   }
 }
 
+/* =========================================================
+   v1.0.7 ホスト用 寝落ちメンバー退出 ＆ 代理操作UI
+   ========================================================= */
+.member-host-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.ally-host-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.42rem;
+  padding-top: 0.38rem;
+  border-top: 1px dashed var(--border-muted);
+}
+
+.btn-host-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.16rem 0.48rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-overlay);
+  color: var(--fg-default);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-host-mini:hover,
+.btn-host-mini:focus-visible {
+  border-color: var(--border-emphasis);
+  color: var(--fg-emphasis);
+  background: var(--bg-hover);
+}
+
+.btn-host-mini.is-proxy-active {
+  background: #1f6feb;
+  border-color: #58a6ff;
+  color: #ffffff;
+}
+
+[data-theme='light-hc'] .btn-host-mini.is-proxy-active {
+  background: #0969da;
+  border-color: #0550ae;
+  color: #ffffff;
+}
+
+.btn-host-mini.btn-kick-mini {
+  border-color: #f85149;
+  color: #ffb4ad;
+  background: rgba(248, 81, 73, 0.14);
+}
+
+.btn-host-mini.btn-kick-mini:hover,
+.btn-host-mini.btn-kick-mini:focus-visible {
+  background: rgba(248, 81, 73, 0.28);
+  color: #ffffff;
+}
+
+[data-theme='light-hc'] .btn-host-mini.btn-kick-mini {
+  border-color: #cf222e;
+  color: #82071e;
+  background: #ffebe9;
+}
+
+[data-theme='light-hc'] .btn-host-mini.btn-kick-mini:hover,
+[data-theme='light-hc'] .btn-host-mini.btn-kick-mini:focus-visible {
+  background: #ffd8d3;
+  color: #660012;
+}
+
+.proxy-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  background: #9a6700;
+  color: #ffffff;
+  border: 1px solid #d29922;
+}
+
+[data-theme='light-hc'] .proxy-tag {
+  background: #744500;
+  color: #ffffff;
+  border-color: #9a6700;
+}
+
+.btn-resume-control {
+  margin-left: auto;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  border: 1.5px solid #3fb950;
+  background: #238636;
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+[data-theme='light-hc'] .btn-resume-control {
+  background: #116329;
+  border-color: #055d20;
+  color: #ffffff;
+}
+
+.overlay-pill-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 @media (max-width: 340px) {
   .stamps-grid {
     grid-template-columns: repeat(4, 1fr);

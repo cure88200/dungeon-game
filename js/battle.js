@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.6';
-import { computePlayerBaseStats } from './storage.js?v=1.0.6';
-import { extractSingleEmoji } from './emojis.js?v=1.0.6';
+} from './data.js?v=1.0.7';
+import { computePlayerBaseStats } from './storage.js?v=1.0.7';
+import { extractSingleEmoji } from './emojis.js?v=1.0.7';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -2777,4 +2777,78 @@ function finalizeRun(state, outcome = 'defeat') {
       'danger'
     );
   }
+}
+
+/**
+ * 寝落ち・離脱などによりホスト権限でプレイヤーを探索パーティから退出させる
+ */
+export function removePlayerFromRun(state, targetClientId) {
+  if (!state || !targetClientId || state.phase === 'result') {
+    return { ok: false, reason: '現在は退出処理を行えません。' };
+  }
+  const targetIdx = (state.players || []).findIndex(
+    (p) => !p.isSummon && p.clientId === targetClientId
+  );
+  if (targetIdx < 0) {
+    return { ok: false, reason: '対象のプレイヤーが見つかりません。' };
+  }
+
+  const targetPlayer = state.players[targetIdx];
+  const targetName = targetPlayer.name || 'メンバー';
+  const wasActiveUnit = state.activeUnitId === targetPlayer.id;
+
+  // 該当プレイヤーとその召喚獣をパーティ配列から除外
+  state.players = state.players.filter(
+    (p) =>
+      p.clientId !== targetClientId &&
+      p.ownerClientId !== targetClientId &&
+      p.ownerId !== targetPlayer.id
+  );
+  if (state.rewardChoices) delete state.rewardChoices[targetClientId];
+  if (state.rewardSelections) delete state.rewardSelections[targetClientId];
+  if (state.continueVotes) delete state.continueVotes[targetClientId];
+
+  appendBattleLog(state, `🚪 ${targetName} さんはパーティから離脱（退出）しました。`, 'system');
+
+  const remainHumans = getHumanPlayers(state);
+  if (remainHumans.length === 0) {
+    finalizeRun(state, 'defeat');
+    return { ok: true, targetName };
+  }
+
+  if (state.phase === 'battle') {
+    const aliveHumans = remainHumans.filter((p) => p.alive && p.hp > 0);
+    if (aliveHumans.length === 0) {
+      finalizeRun(state, 'defeat');
+      return { ok: true, targetName };
+    }
+    if (wasActiveUnit || !state.players.some((p) => p.id === state.activeUnitId)) {
+      state.activeUnitId = null;
+      checkBattleOutcomeOrAdvance(state);
+    } else {
+      state.timeline = predictTimeline(state, null, 9);
+    }
+  } else if (state.phase === 'reward') {
+    const allSelected = remainHumans.every((p) => Boolean(state.rewardSelections?.[p.clientId]));
+    if (allSelected) {
+      if (state.lastBossReward) {
+        state.phase = 'continue_choice';
+        state.continueVotes = {};
+        appendBattleLog(
+          state,
+          `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
+          'system'
+        );
+      } else {
+        setupFloorBattle(state, state.floor + 1);
+      }
+    }
+  } else if (state.phase === 'continue_choice') {
+    const votes = remainHumans.map((p) => state.continueVotes?.[p.clientId]).filter(Boolean);
+    if (votes.length === remainHumans.length && votes.every((v) => v === votes[0])) {
+      chooseContinueOrClear(state, remainHumans[0].clientId, votes[0], true);
+    }
+  }
+
+  return { ok: true, targetName };
 }

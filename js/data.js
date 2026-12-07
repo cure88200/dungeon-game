@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.6',
+  APP_VERSION: '1.0.7',
   BOSS_INTERVAL: 5,
   BASE_PLAYER_STATS: {
     maxHp: 100,
@@ -2140,6 +2140,14 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.7',
+    title: 'ホストによるメンバー退出・代理操作移行機能を追加',
+    items: [
+      '拠点待機室でホストがゲストをルームから退出させられる機能を追加しました。',
+      'ダンジョン中（戦闘／報酬／続行選択）に離席・寝落ちしたゲストを、ホストが「代理操作に移行（解除・本人復帰も可）」または「パーティから退出」させられる機能を追加しました。',
+    ],
+  },
   {
     version: '1.0.6',
     title: '招待URL合流処理の統合 ＆ 接続安定性の改善',

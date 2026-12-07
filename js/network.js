@@ -500,6 +500,22 @@ export class NetworkManager {
     }
   }
 
+  /** ホスト側：指定ゲストの接続を管理テーブルから即時除外し、通知パケット到達猶予の後に回線を閉じる */
+  disconnectGuest(clientId) {
+    if (this.role !== 'host' || !clientId) return;
+    const adapter = this.guestConns.get(clientId);
+    if (!adapter) return;
+    this.guestConns.delete(clientId);
+    if (adapter.rawConn?.peer) {
+      this.peerToClientMap.delete(adapter.rawConn.peer);
+    }
+    setTimeout(() => {
+      try {
+        adapter.close?.();
+      } catch (_) {}
+    }, 120);
+  }
+
   _emitStatus(text) {
     this.callbacks.onStatusChange?.(text);
   }
