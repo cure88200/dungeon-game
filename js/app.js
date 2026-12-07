@@ -2406,7 +2406,8 @@ function applyImpactToSimUnit(simState, finalState, imp) {
     u.isCharging = false;
   }
   if (imp.heal > 0) {
-    u.hp = Math.min(u.maxHp, u.hp + imp.heal);
+    const cap = imp.overhealCap || Math.max(u.maxHp, u.hp + imp.heal);
+    u.hp = Math.min(cap, u.hp + imp.heal);
   }
   if (imp.delay > 0) {
     u.gauge = Math.max(0, u.gauge - imp.delay);
@@ -4162,8 +4163,16 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const safeMaxHp = Math.max(1, Math.floor(Number(eff.maxHp) || Number(p.maxHp) || 1));
   const rawHp = Math.max(0, Math.floor(Number(p.hp) || 0));
   const isDead = !p.alive || rawHp <= 0;
-  const safeHp = isDead ? 0 : Math.min(safeMaxHp, rawHp);
+  const safeHp = isDead ? 0 : rawHp;
+  const overhealAmt = isDead ? 0 : Math.max(0, safeHp - safeMaxHp);
+  const isOverhealed = overhealAmt > 0;
   const hpPct = isDead ? 0 : Math.max(2, Math.min(100, Math.round((safeHp / safeMaxHp) * 100)));
+  const maxOverhealBonus = Math.max(
+    1,
+    Math.round(safeMaxHp * ((GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5) - 1))
+  );
+  const overhealPct =
+    isDead || !isOverhealed ? 0 : Math.max(4, Math.min(100, Math.round((overhealAmt / maxOverhealBonus) * 100)));
   const ctPct = isDead ? 0 : Math.max(0, Math.min(100, Math.round(p.gauge)));
   const isSummon = Boolean(p.isSummon);
   const isMe = !isSummon && p.clientId === clientId;
@@ -4190,10 +4199,14 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     })
     .join('');
 
+  const overhealChipHtml = isOverhealed
+    ? `<span class="buff-chip overheal-chip">💚 超過+${overhealAmt}</span>`
+    : '';
   const castChipHtml = p.pendingCast
     ? `<span class="cast-chip">🕯 詠唱中: ${escapeHtml(p.pendingCast.skillName)}</span>`
     : '';
   const buffsHtml =
+    overhealChipHtml +
     castChipHtml +
     (p.buffs || []).map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`).join('');
 
@@ -4213,6 +4226,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
         </div>
         <div class="bar-track hp-bar-track" role="progressbar" aria-label="${escapeHtml(p.name)}のHP" aria-valuemin="0">
           <div class="hp-fill"></div>
+          <div class="hp-overheal-fill"></div>
         </div>
       </div>
       <div class="bar-group">
@@ -4256,11 +4270,17 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     !isSummon ? ` / 🧪${Math.max(0, Number(p.potions) || 0)}` : ''
   }`;
 
-  card.querySelector('.hp-val-label').textContent = `${safeHp} / ${safeMaxHp}`;
+  card.querySelector('.hp-val-label').textContent = `${safeHp} / ${safeMaxHp}${
+    isOverhealed ? ` (+${overhealAmt})` : ''
+  }`;
   const hpTrack = card.querySelector('.hp-bar-track');
   hpTrack.setAttribute('aria-valuenow', String(safeHp));
-  hpTrack.setAttribute('aria-valuemax', String(safeMaxHp));
+  hpTrack.setAttribute('aria-valuemax', String(isOverhealed ? Math.max(safeHp, safeMaxHp) : safeMaxHp));
   card.querySelector('.hp-fill').style.width = `${hpPct}%`;
+  const overFill = card.querySelector('.hp-overheal-fill');
+  if (overFill) {
+    overFill.style.width = `${overhealPct}%`;
+  }
 
   card.querySelector('.ct-val-label').textContent =
     !isDead && p.gauge < 0 ? `硬直 ${Math.round(p.gauge)}%` : `${ctPct}%`;
@@ -4503,12 +4523,14 @@ function renderBattleUI(stateOverride = null, options = {}) {
     const isInvincible =
       !isUnitDead &&
       (p.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
+    const isOverhealed = !isUnitDead && (Number(p.hp) || 0) > (Number(eff.maxHp) || Number(p.maxHp) || 1);
     card.className = [
       'unit-card',
       'ally-unit',
       isSummon ? 'summon-unit' : '',
       isUnitDead ? 'dead' : '',
       isInvincible ? 'invincible-unit' : '',
+      isOverhealed ? 'overhealed-unit' : '',
       isActive && !isUnitDead ? 'active-turn' : '',
       isAllyTarget && !isUnitDead ? 'selected-ally-target' : '',
       isActingSpot ? 'acting-spotlight' : '',
@@ -4883,7 +4905,11 @@ function renderCommandPanel(state, options = {}) {
       1,
       Math.round((allyTarget.baseMaxHp || allyTarget.maxHp || 100) * 0.2)
     );
-    const isTargetFull = allyTarget.hp >= targetEff.maxHp;
+    const isPriestUser = displayPlayer.jobId === 'saintpriest';
+    const targetHpCap = isPriestUser
+      ? Math.round(targetEff.maxHp * (GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5))
+      : targetEff.maxHp;
+    const isTargetFull = allyTarget.hp >= targetHpCap;
     const canPotion = Boolean(controllable) && remPotions > 0 && allyTarget.alive && !isTargetFull;
 
     const myEff = getEffectiveStats(displayPlayer);
@@ -4903,7 +4929,11 @@ function renderCommandPanel(state, options = {}) {
     } else if (!controllable) {
       potionHint.textContent = '自分のターンになるとターン消費なしで使用できます';
     } else if (isTargetFull) {
-      potionHint.textContent = `${allyTarget.name} のHPは満タンです（負傷した味方を選択可）`;
+      potionHint.textContent = isPriestUser
+        ? `${allyTarget.name} のオーバーヒールが上限(150%)に達しています`
+        : `${allyTarget.name} のHPは満タンです（負傷した味方を選択可）`;
+    } else if (isPriestUser && allyTarget.hp >= targetEff.maxHp) {
+      potionHint.textContent = `ターン消費なし → ${allyTarget.name} をオーバーヒール +${healPreview}（最大150%まで）`;
     } else {
       potionHint.textContent = `ターン消費なし → ${allyTarget.name} のHPを +${healPreview} 回復（基礎HPの20%）`;
     }
@@ -5292,7 +5322,7 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   }
 
   if (imp.heal > 0) {
-    spawnFloatingText(unitEl, `+${imp.heal} HP`, 'pop-heal');
+    spawnFloatingText(unitEl, `+${imp.heal} HP${imp.overhealed ? ' (超過!)' : ''}`, 'pop-heal');
   }
 
   if (imp.delay > 0) {

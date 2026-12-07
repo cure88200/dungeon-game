@@ -1969,6 +1969,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .bar-track {
+  position: relative;
   height: 11px;
   background: var(--bg-inset);
   border-radius: 3px;
@@ -1980,6 +1981,36 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   height: 100%;
   background: var(--fg-emphasis);
   transition: width 0.25s ease;
+}
+
+.hp-overheal-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  background: #2ea043;
+  opacity: 0.92;
+  pointer-events: none;
+  transition: width 0.25s ease;
+}
+
+[data-theme='light-hc'] .hp-overheal-fill {
+  background: #1a7f37;
+}
+
+.buff-chip.overheal-chip {
+  background: #1a7f37;
+  color: #ffffff;
+  border-color: #2ea043;
+}
+
+.unit-card.overhealed-unit .hp-val-label {
+  color: #3fb950;
+  font-weight: 800;
+}
+
+[data-theme='light-hc'] .unit-card.overhealed-unit .hp-val-label {
+  color: #116329;
 }
 
 .ct-track {

@@ -5,6 +5,7 @@
 export const GAME_CONFIG = {
   APP_VERSION: '1.0.8',
   BOSS_INTERVAL: 5,
+  PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   BASE_PLAYER_STATS: {
     maxHp: 100,
     atk: 20,
@@ -115,10 +116,10 @@ export const JOBS = {
     icon: '🛡️',
     roleLabel: '重装タンク・守護',
     initialUnlocked: true,
-    statMods: { hpMul: 1.42, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0, maxCritRate: 0.55, evadeRate: 0.03 },
+    statMods: { hpMul: 3.20, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0, maxCritRate: 0.55, evadeRate: 0.03 },
     passiveName: '不落の盾',
     passiveDesc: '回避率は低い(3%)が常時被ダメージを 15% 軽減し、敵の単体攻撃を引きつけやすい。',
-    description: '全体防御シールドや「挑発＋無敵」で味方を守り抜き、受けた傷を力に変える重装ナイト。',
+    description: '剣士の倍以上となる圧倒的な初期体力に加え、全体防御シールドや「挑発＋無敵」で味方を守り抜く重装ナイト。',
     starterSkills: ['shield_bash', 'fortress', 'revenge_smash', 'aegis_taunt', 'guard'],
   },
   chronomancer: {
@@ -137,12 +138,12 @@ export const JOBS = {
     id: 'saintpriest',
     name: 'プリースト',
     icon: '🌿',
-    roleLabel: '回復・全体支援',
+    roleLabel: '回復・全体支援・超過癒やし',
     initialUnlocked: true,
     statMods: { hpMul: 1.12, atkMul: 0.92, spdMul: 1.04, critAdd: 0.05, maxCritRate: 0.60, evadeRate: 0.08 },
-    passiveName: '聖なる祈り',
-    passiveDesc: '自分の手番が回ってくるたび、最もHP割合が低い味方のHPを最大HPの 8% 自動回復する。',
-    description: '全体ヒールやパーティ全体への攻撃＆加速支援で継戦能力を大きく高めるプリースト。',
+    passiveName: '聖なる祈り（オーバーヒール）',
+    passiveDesc: '自分の手番ごとに最もHP割合が低い味方を最大HPの 8% 自動回復。さらにプリーストのみ特性として最大HPの 150% までオーバーヒール（超過回復）できる！',
+    description: '全体ヒールや全体支援に加え、プリースト固有特性で最大HPの150%までオーバーヒールできる回復の要。',
     starterSkills: ['holy_ray', 'heal_pulse', 'bless_order', 'judgment', 'guard'],
   },
   summoner: {
@@ -2163,10 +2164,11 @@ export function getInitialUnlockedIds() {
 export const RELEASE_NOTES = [
   {
     version: '1.0.8',
-    title: 'ナイトのスキル刷新（クロノブレイク廃止＆ヘイト＋無敵スキル追加）',
+    title: 'ナイト強化＆スキル刷新 ＆ プリーストのオーバーヒール特性を追加',
     items: [
-      'ナイトの「クロノブレイク」を廃止し、新スキル「聖盾・絶対挑発」（CT 5）を追加しました。',
-      '「聖盾・絶対挑発」を発動すると、次の自分の手番まで敵の単体攻撃を確定で自身に引きつけ、受ける全ダメージと遅延効果を完全に無効化する無敵状態になります。',
+      'ナイトの初期体力（HP倍率）を剣士の2倍以上（基礎HP 320）へ大幅に引き上げました。',
+      'ナイトの「クロノブレイク」を廃止し、CT長め（CT 5）のヘイト＋無敵スキル「聖盾・絶対挑発」を追加しました。次の自分の手番まで敵の単体攻撃を確定で引きつけ、全ダメージと遅延効果を無効化します。',
+      'プリーストのみの固有特性として、最大HPの 150% まで超過回復できる「オーバーヒール」（回復スキル・聖なる祈り・ポーション・自己回復対応）を追加しました。',
     ],
   },
   {

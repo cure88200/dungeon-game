@@ -28,6 +28,30 @@ export function resolveHitChance(attackerAccuracy = 1.0, defenderEvadeRate = 0) 
   return Math.max(0.15, Math.min(1.0, raw));
 }
 
+/** 回復適用時の最大HP上限（プリーストのみ最大HPの150%までオーバーヒール可能） */
+export function getUnitHealCap(target, targetMaxHp, healer = null) {
+  const safeMax = Math.max(1, Number(targetMaxHp) || Number(target?.maxHp) || 1);
+  const prevHp = Math.max(0, Number(target?.hp) || 0);
+  const ratio = GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5;
+  const targetCap = healer?.jobId === 'saintpriest' ? Math.round(safeMax * ratio) : safeMax;
+  // 既にオーバーヒールされている超過分を非プリーストの回復で誤って削らないよう prevHp で保護
+  return Math.max(prevHp, targetCap);
+}
+
+/** 対象ユニットへ回復を適用し、実回復量・オーバーヒール有無・上限を返す */
+function applyHealToUnit(unit, unitMaxHp, rawHeal, healer = null) {
+  const safeMax = Math.max(1, Number(unitMaxHp) || Number(unit?.maxHp) || 1);
+  const cap = getUnitHealCap(unit, safeMax, healer);
+  const prevHp = Math.max(0, Number(unit?.hp) || 0);
+  const nextHp = Math.min(cap, prevHp + Math.max(0, Math.round(Number(rawHeal) || 0)));
+  unit.hp = nextHp;
+  return {
+    heal: Math.max(0, nextHp - prevHp),
+    overhealed: nextHp > safeMax,
+    cap,
+  };
+}
+
 /**
  * 連続遅延時の減衰率（同一の敵へ連続付与するほど効果が減少し、敵の手番が来たら100%へリセット）
  */
@@ -835,11 +859,9 @@ export function setupFloorBattle(state, floor) {
       p.hp = Math.max(1, Math.round(p.maxHp * 0.45));
       floorHealSummaries.push({ id: p.id, name: p.name, heal: p.hp, revived: true });
     } else if (floor > 1) {
-      const prevHp = p.hp;
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.22));
-      const gained = p.hp - prevHp;
-      if (gained > 0) {
-        floorHealSummaries.push({ id: p.id, name: p.name, heal: gained, revived: false });
+      const healRes = applyHealToUnit(p, p.maxHp, Math.round(p.maxHp * 0.22), p);
+      if (healRes.heal > 0) {
+        floorHealSummaries.push({ id: p.id, name: p.name, heal: healRes.heal, revived: false });
       }
     } else {
       p.hp = p.maxHp;
@@ -1024,28 +1046,50 @@ function onUnitTurnStart(state, unit) {
 
   if (unit.side === 'player') {
     const eff = getEffectiveStats(unit);
-    // 星喰みの覇王冠／再生の宝珠のリジェネ
-    if (eff.turnRegenRatio > 0 && unit.hp < eff.maxHp) {
-      const heal = Math.max(1, Math.round(eff.maxHp * eff.turnRegenRatio));
-      unit.hp = Math.min(eff.maxHp, unit.hp + heal);
-      appendBattleLog(state, `💚 ${unit.name}は再生の力でHPが ${heal} 回復した！`, 'heal');
-    }
-
-    // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い負傷味方を8%回復
-    if (unit.jobId === 'saintpriest') {
-      const hurtAllies = state.players.filter((p) => p.alive && p.hp > 0 && p.hp < getEffectiveStats(p).maxHp);
-      if (hurtAllies.length > 0) {
-        hurtAllies.sort((a, b) => a.hp / getEffectiveStats(a).maxHp - b.hp / getEffectiveStats(b).maxHp);
-        const target = hurtAllies[0];
-        const tMax = getEffectiveStats(target).maxHp;
-        target.maxHp = tMax;
-        const prayHeal = Math.max(1, Math.round(tMax * 0.08));
-        target.hp = Math.min(tMax, target.hp + prayHeal);
+    // 星喰みの覇王冠／再生の宝珠のリジェネ（プリースト自身は150%までオーバーヒール可能）
+    if (eff.turnRegenRatio > 0) {
+      const regenRes = applyHealToUnit(
+        unit,
+        eff.maxHp,
+        Math.max(1, Math.round(eff.maxHp * eff.turnRegenRatio)),
+        unit
+      );
+      if (regenRes.heal > 0) {
         appendBattleLog(
           state,
-          `🌿 [聖なる祈り] ${unit.name}の祈りで ${target.name} のHPが ${prayHeal} 回復した！`,
+          `💚 ${unit.name}は再生の力でHPが ${regenRes.heal} 回復した！${regenRes.overhealed ? '（オーバーヒール！）' : ''}`,
           'heal'
         );
+      }
+    }
+
+    // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い味方を8%回復（最大HP150%までオーバーヒール）
+    if (unit.jobId === 'saintpriest') {
+      const eligibleAllies = state.players.filter((p) => {
+        if (!p.alive || p.hp <= 0) return false;
+        const pEff = getEffectiveStats(p);
+        return p.hp < getUnitHealCap(p, pEff.maxHp, unit);
+      });
+      if (eligibleAllies.length > 0) {
+        eligibleAllies.sort(
+          (a, b) => a.hp / getEffectiveStats(a).maxHp - b.hp / getEffectiveStats(b).maxHp
+        );
+        const target = eligibleAllies[0];
+        const tMax = getEffectiveStats(target).maxHp;
+        target.maxHp = tMax;
+        const prayRes = applyHealToUnit(
+          target,
+          tMax,
+          Math.max(1, Math.round(tMax * 0.08)),
+          unit
+        );
+        if (prayRes.heal > 0) {
+          appendBattleLog(
+            state,
+            `🌿 [聖なる祈り] ${unit.name}の祈りで ${target.name} のHPが ${prayRes.heal} 回復した！${prayRes.overhealed ? '（オーバーヒール！）' : ''}`,
+            'heal'
+          );
+        }
       }
     }
   }
@@ -1294,18 +1338,28 @@ export function useBattlePotion(state, clientId, targetId) {
   const targetEff = getEffectiveStats(target);
   target.maxHp = targetEff.maxHp;
 
-  if (target.hp >= target.maxHp) {
-    return { ok: false, reason: `${target.name}のHPはすでに満タンです。` };
+  const isPriestActor = actor.jobId === 'saintpriest';
+  const maxAllowed = isPriestActor ? getUnitHealCap(target, target.maxHp, actor) : target.maxHp;
+  if (target.hp >= maxAllowed) {
+    return {
+      ok: false,
+      reason: isPriestActor
+        ? `${target.name}のオーバーヒールが上限(150%)に達しています。`
+        : `${target.name}のHPはすでに満タンです。`,
+    };
   }
 
   const entryBaseHp = target.baseMaxHp || target.maxHp;
-  const healAmt = Math.max(1, Math.round(entryBaseHp * 0.2));
-  target.hp = Math.min(target.maxHp, target.hp + healAmt);
+  const rawHealAmt = Math.max(1, Math.round(entryBaseHp * 0.2));
+  const healRes = applyHealToUnit(target, target.maxHp, rawHealAmt, actor);
+  const healAmt = healRes.heal;
   actor.potions -= 1;
 
   appendBattleLog(
     state,
-    `🧪 ${actor.name}はポーションを使用（ターン消費なし）！ ${target.name}のHPが ${healAmt} 回復した！（残 ${actor.potions}個）`,
+    `🧪 ${actor.name}はポーションを使用（ターン消費なし）！ ${target.name}のHPが ${healAmt} 回復した！${
+      healRes.overhealed ? '（オーバーヒール！）' : ''
+    }（残 ${actor.potions}個）`,
     'heal'
   );
 
@@ -1323,6 +1377,8 @@ export function useBattlePotion(state, clientId, targetId) {
         targetId: target.id,
         targetName: target.name,
         heal: healAmt,
+        overhealed: healRes.overhealed,
+        overhealCap: healRes.cap,
       },
     ],
     statsDelta: {
@@ -1672,26 +1728,48 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       });
     }
 
-    // 吸血レリック回復
+    // 吸血レリック回復（プリーストのみオーバーヒール150%対応）
     if (effActor.lifesteal > 0 && totalDamageDealt > 0 && actor.alive) {
-      const vampHeal = Math.max(1, Math.round(totalDamageDealt * effActor.lifesteal));
+      const vampRaw = Math.max(1, Math.round(totalDamageDealt * effActor.lifesteal));
       actor.maxHp = effActor.maxHp;
-      actor.hp = Math.min(actor.maxHp, actor.hp + vampHeal);
-      impacts.push({
-        targetId: actor.id,
-        targetName: actor.name,
-        heal: vampHeal,
-      });
-      appendBattleLog(state, `🩸 HP吸収で ${actor.name} のHPが ${vampHeal} 回復！`, 'heal');
+      const vampRes = applyHealToUnit(actor, actor.maxHp, vampRaw, actor);
+      if (vampRes.heal > 0) {
+        impacts.push({
+          targetId: actor.id,
+          targetName: actor.name,
+          heal: vampRes.heal,
+          overhealed: vampRes.overhealed,
+          overhealCap: vampRes.cap,
+        });
+        appendBattleLog(
+          state,
+          `🩸 HP吸収で ${actor.name} のHPが ${vampRes.heal} 回復！${vampRes.overhealed ? '（オーバーヒール！）' : ''}`,
+          'heal'
+        );
+      }
     }
 
     // スキル固有の自己回復（紅蓮の蝕光など）
     if (skill.selfHealRatioOnCast && actor.alive) {
-      const castHeal = Math.max(1, Math.round(effActor.maxHp * skill.selfHealRatioOnCast));
+      const castRaw = Math.max(1, Math.round(effActor.maxHp * skill.selfHealRatioOnCast));
       actor.maxHp = effActor.maxHp;
-      actor.hp = Math.min(actor.maxHp, actor.hp + castHeal);
-      impacts.push({ targetId: actor.id, targetName: actor.name, heal: castHeal });
-      appendBattleLog(state, `🌑 『${skill.name}』の効果で ${actor.name} のHPが ${castHeal} 回復！`, 'heal');
+      const castHealRes = applyHealToUnit(actor, actor.maxHp, castRaw, actor);
+      if (castHealRes.heal > 0) {
+        impacts.push({
+          targetId: actor.id,
+          targetName: actor.name,
+          heal: castHealRes.heal,
+          overhealed: castHealRes.overhealed,
+          overhealCap: castHealRes.cap,
+        });
+        appendBattleLog(
+          state,
+          `🌑 『${skill.name}』の効果で ${actor.name} のHPが ${castHealRes.heal} 回復！${
+            castHealRes.overhealed ? '（オーバーヒール！）' : ''
+          }`,
+          'heal'
+        );
+      }
     }
 
     // 攻撃と同時に味方全体ゲージ加速を行うスキル（星屑のオーバードライブ等）
@@ -1717,9 +1795,14 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         for (const p of alivePlayers) {
           const pEff = getEffectiveStats(p);
           p.maxHp = pEff.maxHp;
-          const h = Math.max(1, Math.round(p.maxHp * 0.20));
-          p.hp = Math.min(p.maxHp, p.hp + h);
-          impacts.push({ targetId: p.id, targetName: p.name, heal: h });
+          const sunRes = applyHealToUnit(p, p.maxHp, Math.max(1, Math.round(p.maxHp * 0.20)), actor);
+          impacts.push({
+            targetId: p.id,
+            targetName: p.name,
+            heal: sunRes.heal,
+            overhealed: sunRes.overhealed,
+            overhealCap: sunRes.cap,
+          });
         }
         appendBattleLog(state, `🎲 運命のカード【太陽】発動！ 味方全体のHPが 20% 回復した！`, 'heal');
       } else {
@@ -1736,17 +1819,24 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
 
   // 2. 回復・味方加速・バフ処理
   if (skill.healRatio || skill.hasteAmount || skill.selfBuff || skill.targetBuff) {
+    let anyOverhealed = false;
     for (const target of targets) {
       const effTarget = getEffectiveStats(target);
       target.maxHp = effTarget.maxHp;
 
       let healAmt = 0;
+      let targetOverhealed = false;
+      let targetOverhealCap = target.maxHp;
       if (skill.healRatio) {
-        healAmt = Math.max(
+        const rawHeal = Math.max(
           1,
           Math.round(target.maxHp * skill.healRatio + effActor.atk * (skill.healAtkScale || 0))
         );
-        target.hp = Math.min(target.maxHp, target.hp + healAmt);
+        const healRes = applyHealToUnit(target, target.maxHp, rawHeal, actor);
+        healAmt = healRes.heal;
+        targetOverhealed = healRes.overhealed;
+        targetOverhealCap = healRes.cap;
+        if (targetOverhealed && healAmt > 0) anyOverhealed = true;
       }
 
       let hasteAmt = 0;
@@ -1770,6 +1860,8 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         targetId: target.id,
         targetName: target.name,
         heal: healAmt,
+        overhealed: targetOverhealed,
+        overhealCap: targetOverhealCap,
         haste: hasteAmt,
         buffName: buffToApply?.name || null,
       });
@@ -1794,7 +1886,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         'buff'
       );
     } else {
-      appendBattleLog(state, `✨ ${actor.name}が『${skill.name}』を発動！`, 'heal');
+      appendBattleLog(
+        state,
+        `✨ ${actor.name}が『${skill.name}』を発動！${anyOverhealed ? '（オーバーヒール！）' : ''}`,
+        'heal'
+      );
     }
   }
 
@@ -2649,9 +2745,9 @@ export function selectPlayerReward(state, clientId, optionIndex) {
     player.maxHp = eff.maxHp;
     if (chosen.id === 'relic_vital_heart') {
       const gain = Math.max(player.maxHp - oldMax, Math.round(player.maxHp * 0.3));
-      player.hp = Math.min(player.maxHp, player.hp + gain);
+      applyHealToUnit(player, player.maxHp, gain, player);
     } else if (player.maxHp > oldMax) {
-      player.hp = Math.min(player.maxHp, player.hp + (player.maxHp - oldMax));
+      applyHealToUnit(player, player.maxHp, player.maxHp - oldMax, player);
     }
   } else if (chosen.kind === 'skill') {
     if (!player.skills.includes(chosen.id)) {
