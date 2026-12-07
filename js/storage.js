@@ -10,8 +10,8 @@ import {
   PERMANENT_UPGRADES,
   SHOP_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.10';
-import { extractSingleEmoji } from './emojis.js?v=1.0.10';
+} from './data.js?v=1.0.11';
+import { extractSingleEmoji } from './emojis.js?v=1.0.11';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';

@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.10';
-import { computePlayerBaseStats } from './storage.js?v=1.0.10';
-import { extractSingleEmoji } from './emojis.js?v=1.0.10';
+} from './data.js?v=1.0.11';
+import { computePlayerBaseStats } from './storage.js?v=1.0.11';
+import { extractSingleEmoji } from './emojis.js?v=1.0.11';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -50,6 +50,41 @@ function applyHealToUnit(unit, unitMaxHp, rawHeal, healer = null) {
     overhealed: nextHp > safeMax,
     cap,
   };
+}
+
+/**
+ * プレイヤーの現在状態（アルカナのコピー済みスキル保持など）を加味して実効スキル定義を返す
+ */
+export function getEffectiveSkillForActor(actor, skillId) {
+  const base = SKILLS[skillId];
+  if (!base) return null;
+  if (skillId === 'arcana_mimic' && actor?.copiedSkill && actor.copiedSkill.remainingTurns > 0) {
+    const c = actor.copiedSkill;
+    const descParts = [
+      `【複製残${c.remainingTurns}T】${c.sourceEnemyName || '敵'}からコピーした『${c.name}』を発動！`,
+      c.targetType === 'enemy_all' ? '敵全体に' : '敵単体に',
+      `ATK×${Number(c.power || 1).toFixed(2)} ダメージ`,
+      c.delayAmount ? `＋行動ゲージ-${c.delayAmount}遅延` : '',
+      c.selfBuff ? `＋${c.selfBuff.name}` : '',
+    ].filter(Boolean);
+    return {
+      ...base,
+      id: 'arcana_mimic',
+      name: `[複製] ${c.name}`,
+      icon: c.icon || '🪞',
+      category: `コピー残${c.remainingTurns}T`,
+      targetType: c.targetType || 'enemy_single',
+      power: c.power ?? 1.0,
+      delayAmount: c.delayAmount || 0,
+      selfBuff: c.selfBuff ? { ...c.selfBuff } : null,
+      gaugeCost: c.gaugeCost ?? 95,
+      cooldown: 0,
+      sfx: c.sfx || 'attack',
+      isCopiedSkill: true,
+      description: descParts.join(' '),
+    };
+  }
+  return base;
 }
 
 /**
@@ -523,6 +558,7 @@ function createHumanPlayerObject(p, idx = 0) {
     alive: true,
     freeTurnActive: false,
     pendingCast: null,
+    copiedSkill: null,
     aimStacks: 0,
     potions: Math.min(3, Math.max(0, Math.floor(Number(p.potions ?? p.plannedPotions) || 0))),
     skills: [...jobDef.starterSkills],
@@ -877,6 +913,7 @@ export function setupFloorBattle(state, floor) {
     );
     p.freeTurnActive = false;
     p.pendingCast = null;
+    p.copiedSkill = null;
     p.aimStacks = 0;
     p.buffs = [];
     if (floor <= 3) {
@@ -1187,7 +1224,8 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       activeSim.gauge = Math.max(0, activeSim.gauge - 100);
     }
   } else if (previewAction && activeSim && previewAction.actorId === activeSim.id) {
-    const skill = SKILLS[previewAction.skillId];
+    const actorOrigin = (state.players || []).find((u) => u.id === activeSim.id);
+    const skill = getEffectiveSkillForActor(actorOrigin, previewAction.skillId);
     if (skill) {
       const willCastStart = (skill.castTurns || 0) > 0;
       result.push({
@@ -1210,6 +1248,12 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       } else {
         if (skill.freeTurn) {
           activeSim.freeTurnSim = true;
+          if (skill.selfHasteAmount) {
+            activeSim.gauge = Math.min(145, activeSim.gauge + skill.selfHasteAmount);
+          }
+          if (skill.selfBuff?.type === 'spd_up') {
+            activeSim.spd = Math.max(5, Math.round(activeSim.spd * (1 + (skill.selfBuff.value || 0))));
+          }
         } else {
           let nextG = activeSim.gauge - (skill.gaugeCost ?? 100);
           if (skill.hasteAmount && skill.targetType === 'ally_all') {
@@ -1412,12 +1456,19 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     return { ok: false, reason: '現在は詠唱中です。' };
   }
 
-  const skill = SKILLS[skillId];
+  const skill = getEffectiveSkillForActor(actor, skillId);
   if (!skill || !actor.skills.includes(skillId)) {
     return { ok: false, reason: '使用できないスキルです。' };
   }
-  if ((actor.cooldowns?.[skillId] || 0) > 0) {
+  if ((actor.cooldowns?.[skillId] || 0) > 0 && !skill.isCopiedSkill) {
     return { ok: false, reason: 'クールダウン中です。' };
+  }
+  if (
+    skillId === 'arcana_mimic' &&
+    !skill.isCopiedSkill &&
+    (actor.buffs || []).some((b) => b.type === 'mimic_wait')
+  ) {
+    return { ok: false, reason: 'すでにコピー待機中です。敵から攻撃を受けると技をコピーできます。' };
   }
 
   const targets = resolveActualTargets(state, actor, skill, targetId);
@@ -1571,6 +1622,9 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
+  const justAppliedBuffTypes = new Set();
+  let tarotBonusGauge = 0;
+
   // 1. 攻撃ダメージ・遅延処理
   if (skill.power > 0) {
     let effectivePower = skill.power;
@@ -1708,12 +1762,6 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       }
     }
 
-    // 攻撃後に「集中(atk_up 1T)」バフを消費（階層継続デバフはターン経過で減らさない）
-    actor.buffs = (actor.buffs || []).filter((b) => !(b.type === 'atk_up' && b.turns <= 1));
-    for (const b of actor.buffs) {
-      if (!b.persistentFloor && b.turns > 1) b.turns -= 1;
-    }
-
     // アーチャー固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率と命中率が蓄積上昇（最大3重複）
     if (actor.jobId === 'archer' && actor.alive) {
       actor.aimStacks = Math.min(3, (actor.aimStacks || 0) + 1);
@@ -1726,6 +1774,120 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         accuracyBonus: actor.aimStacks * 0.08,
         turns: 3,
       });
+      justAppliedBuffTypes.add('archer_focus');
+    }
+
+    // アルカナ『アルカナ・ルーレット』の大アルカナランダム効果
+    if (skill.arcanaTarotEffect && actor.alive) {
+      const tarotRoll = Math.random();
+      if (tarotRoll < 1 / 3) {
+        // 【愚者】回避+25%(2T) ＆ 自身ゲージ+35
+        actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'evade_up');
+        actor.buffs.push({ type: 'evade_up', name: '愚者の舞(回避+25%)', value: 0.25, turns: 2 });
+        justAppliedBuffTypes.add('evade_up');
+        tarotBonusGauge += 35;
+        impacts.push({
+          targetId: actor.id,
+          targetName: actor.name,
+          haste: 35,
+          buffName: '愚者(回避+25%・+35CT)',
+        });
+        appendBattleLog(
+          state,
+          `🎭 大アルカナ【愚者】発動！ ${actor.name}は回避+25%(2T)＆行動ゲージ +35 加速！`,
+          'buff'
+        );
+      } else if (tarotRoll < 2 / 3) {
+        // 【魔術師】味方全体に会心+20%(2T) ＆ 生きている敵全体へ追撃
+        const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+        for (const p of alivePlayers) {
+          p.buffs = (p.buffs || []).filter((b) => b.type !== 'crit_up');
+          p.buffs.push({ type: 'crit_up', name: '魔術師の導き(会心+20%)', value: 0.20, turns: 2 });
+          if (p.id === actor.id) justAppliedBuffTypes.add('crit_up');
+          impacts.push({ targetId: p.id, targetName: p.name, buffName: '会心+20%' });
+        }
+        const remainEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
+        for (const re of remainEnemies) {
+          const reEff = getEffectiveStats(re);
+          const chaseHitChance = resolveHitChance(effActor.accuracy, reEff.evadeRate || 0);
+          if (Math.random() <= chaseHitChance) {
+            const variance = 0.92 + Math.random() * 0.16;
+            const chaseCrit = Math.random() < effActor.critRate;
+            if (chaseCrit) anyCrit = true;
+            const chaseDmg = Math.max(
+              1,
+              Math.round(
+                effActor.atk *
+                  0.85 *
+                  effActor.damageBonusMul *
+                  variance *
+                  (chaseCrit ? effActor.critDmg : 1)
+              )
+            );
+            re.hp = Math.max(0, re.hp - chaseDmg);
+            let chaseDefeated = false;
+            if (re.hp <= 0) {
+              re.alive = false;
+              re.gauge = 0;
+              chaseDefeated = true;
+              killsThisAction += 1;
+            }
+            totalDamageDealt += chaseDmg;
+            if (chaseDmg > maxSingleDamageDealt) maxSingleDamageDealt = chaseDmg;
+            impacts.push({
+              targetId: re.id,
+              targetName: re.name,
+              damage: chaseDmg,
+              isCrit: chaseCrit,
+              defeated: chaseDefeated,
+            });
+          } else {
+            impacts.push({ targetId: re.id, targetName: re.name, damage: 0, missed: true });
+          }
+        }
+        appendBattleLog(
+          state,
+          `🎭 大アルカナ【魔術師】発動！ 味方全体の会心率+20%(2T)＆敵全体へ魔術追撃！`,
+          'buff'
+        );
+      } else {
+        // 【運命の輪】生きている対象（または生存先頭敵）へ遅延-35 ＆ 味方全体HP12%回復
+        const aliveTarget =
+          targets.find((t) => t.alive && t.hp > 0) ||
+          state.enemies.find((e) => e.alive && e.hp > 0);
+        if (aliveTarget) {
+          const dRes = computeDecayedDelay(35 + (effActor.extraSkillDelay || 0), aliveTarget.delayStacks || 0);
+          if (dRes.appliedDelay > 0) {
+            aliveTarget.gauge = Math.max(0, aliveTarget.gauge - dRes.appliedDelay);
+          }
+          aliveTarget.delayStacks = (aliveTarget.delayStacks || 0) + 1;
+          impacts.push({
+            targetId: aliveTarget.id,
+            targetName: aliveTarget.name,
+            delay: dRes.appliedDelay,
+            delayDecayPct: dRes.decayPct,
+            delayResisted: dRes.resisted,
+          });
+        }
+        const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+        for (const p of alivePlayers) {
+          const pEff = getEffectiveStats(p);
+          p.maxHp = pEff.maxHp;
+          const wheelHeal = applyHealToUnit(p, p.maxHp, Math.max(1, Math.round(p.maxHp * 0.12)), actor);
+          impacts.push({
+            targetId: p.id,
+            targetName: p.name,
+            heal: wheelHeal.heal,
+            overhealed: wheelHeal.overhealed,
+            overhealCap: wheelHeal.cap,
+          });
+        }
+        appendBattleLog(
+          state,
+          `🎭 大アルカナ【運命の輪】発動！ 敵の時間を押し戻し味方全体のHPを 12% 回復！`,
+          'heal'
+        );
+      }
     }
 
     // 吸血レリック回復（プリーストのみオーバーヒール150%対応）
@@ -1817,60 +1979,91 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
-  // 2. 回復・味方加速・バフ処理
-  if (skill.healRatio || skill.hasteAmount || skill.selfBuff || skill.targetBuff) {
+  // 2. 回復・味方加速・バフ処理（攻撃スキルに付随する selfBuff も必ず術者本人へ適用する）
+  if (skill.healRatio || skill.hasteAmount || skill.selfHasteAmount || skill.selfBuff || skill.targetBuff) {
     let anyOverhealed = false;
-    for (const target of targets) {
-      const effTarget = getEffectiveStats(target);
-      target.maxHp = effTarget.maxHp;
+    const isSelfTargetSkill = skill.targetType === 'self';
+    const isAssistTarget = skill.targetType === 'ally_all' || skill.targetType === 'ally_single' || isSelfTargetSkill;
 
-      let healAmt = 0;
-      let targetOverhealed = false;
-      let targetOverhealCap = target.maxHp;
-      if (skill.healRatio) {
-        const rawHeal = Math.max(
-          1,
-          Math.round(target.maxHp * skill.healRatio + effActor.atk * (skill.healAtkScale || 0))
-        );
-        const healRes = applyHealToUnit(target, target.maxHp, rawHeal, actor);
-        healAmt = healRes.heal;
-        targetOverhealed = healRes.overhealed;
-        targetOverhealCap = healRes.cap;
-        if (targetOverhealed && healAmt > 0) anyOverhealed = true;
-      }
+    if (isAssistTarget && (skill.healRatio || skill.hasteAmount || skill.selfHasteAmount || skill.targetBuff || (isSelfTargetSkill && skill.selfBuff))) {
+      for (const target of targets) {
+        const effTarget = getEffectiveStats(target);
+        target.maxHp = effTarget.maxHp;
 
-      let hasteAmt = 0;
-      if (skill.hasteAmount) {
-        const totalHaste = skill.hasteAmount + effActor.extraSkillHaste;
-        if (target.id !== actor.id) {
-          hasteAmt = totalHaste;
-          target.gauge = Math.min(145, target.gauge + hasteAmt);
-        } else if (skill.targetType === 'ally_all' || skill.targetType === 'ally_single') {
-          hasteAmt = totalHaste;
+        let healAmt = 0;
+        let targetOverhealed = false;
+        let targetOverhealCap = target.maxHp;
+        if (skill.healRatio) {
+          const rawHeal = Math.max(
+            1,
+            Math.round(target.maxHp * skill.healRatio + effActor.atk * (skill.healAtkScale || 0))
+          );
+          const healRes = applyHealToUnit(target, target.maxHp, rawHeal, actor);
+          healAmt = healRes.heal;
+          targetOverhealed = healRes.overhealed;
+          targetOverhealCap = healRes.cap;
+          if (targetOverhealed && healAmt > 0) anyOverhealed = true;
         }
-      }
 
-      const buffToApply = skill.selfBuff || skill.targetBuff;
-      if (buffToApply) {
-        target.buffs = (target.buffs || []).filter((b) => b.type !== buffToApply.type);
-        target.buffs.push({ ...buffToApply });
-      }
+        let hasteAmt = 0;
+        if (skill.hasteAmount) {
+          const totalHaste = skill.hasteAmount + effActor.extraSkillHaste;
+          if (target.id !== actor.id) {
+            hasteAmt = totalHaste;
+            target.gauge = Math.min(145, target.gauge + hasteAmt);
+          } else if (skill.targetType === 'ally_all' || skill.targetType === 'ally_single') {
+            hasteAmt = totalHaste;
+          }
+        }
+        if (skill.selfHasteAmount && target.id === actor.id) {
+          hasteAmt += skill.selfHasteAmount;
+        }
 
+        const buffToApply = isSelfTargetSkill ? skill.selfBuff : skill.targetBuff;
+        if (buffToApply) {
+          target.buffs = (target.buffs || []).filter((b) => b.type !== buffToApply.type);
+          target.buffs.push({ ...buffToApply });
+          if (target.id === actor.id) justAppliedBuffTypes.add(buffToApply.type);
+        }
+
+        impacts.push({
+          targetId: target.id,
+          targetName: target.name,
+          heal: healAmt,
+          overhealed: targetOverhealed,
+          overhealCap: targetOverhealCap,
+          haste: hasteAmt,
+          buffName: buffToApply?.name || null,
+        });
+      }
+    } else if (skill.selfBuff && actor.alive) {
+      // 敵対象スキル（例：コピーした陽炎の斬撃など）に付随する自己バフを確実に術者本人へ付与
+      actor.buffs = (actor.buffs || []).filter((b) => b.type !== skill.selfBuff.type);
+      actor.buffs.push({ ...skill.selfBuff });
+      justAppliedBuffTypes.add(skill.selfBuff.type);
       impacts.push({
-        targetId: target.id,
-        targetName: target.name,
-        heal: healAmt,
-        overhealed: targetOverhealed,
-        overhealCap: targetOverhealCap,
-        haste: hasteAmt,
-        buffName: buffToApply?.name || null,
+        targetId: actor.id,
+        targetName: actor.name,
+        buffName: skill.selfBuff.name,
       });
     }
 
-    if (skill.freeTurn) {
+    if (skill.id === 'double_act') {
+      appendBattleLog(
+        state,
+        `⚡ ${actor.name}の『${skill.name}』！ SPD+35%(2T)＆行動ゲージ+${skill.selfHasteAmount || 30}加速し、即座にもう一度行動！！`,
+        'buff'
+      );
+    } else if (skill.freeTurn) {
       appendBattleLog(
         state,
         `⚡ ${actor.name}の『${skill.name}』！ 攻撃力を高め、即座に連続行動！！`,
+        'buff'
+      );
+    } else if (skill.id === 'arcana_mimic' && !skill.isCopiedSkill) {
+      appendBattleLog(
+        state,
+        `🪞 ${actor.name}は『${skill.name}』を構えた！（被ダメ-25%・次に受けた敵の攻撃を2Tコピー！）`,
         'buff'
       );
     } else if (skill.id === 'mana_barrier') {
@@ -1891,7 +2084,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         `⚜️ ${actor.name}は『${skill.name}』を発動！ 敵の攻撃を引きつけ完全無敵になった！`,
         'buff'
       );
-    } else {
+    } else if (!skill.isCopiedSkill) {
       appendBattleLog(
         state,
         `✨ ${actor.name}が『${skill.name}』を発動！${anyOverhealed ? '（オーバーヒール！）' : ''}`,
@@ -1943,17 +2136,59 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
-  // 3. クールダウン設定
-  if (skill.cooldown > 0) {
+  // 2.8. 行動終了時のターンバフ経過 ＆ アルカナのコピー技残ターン管理
+  if (!skill.freeTurn) {
+    actor.buffs = (actor.buffs || []).filter((b) => {
+      if (
+        b.persistentFloor ||
+        b.type === 'guard' ||
+        b.type === 'invincible_taunt' ||
+        b.type === 'mimic_copied' ||
+        justAppliedBuffTypes.has(b.type)
+      ) {
+        return true;
+      }
+      if ((b.turns || 1) <= 1) return false;
+      b.turns -= 1;
+      return true;
+    });
+  }
+
+  if (actor.copiedSkill && (skill.isCopiedSkill || !skill.freeTurn)) {
+    actor.copiedSkill.remainingTurns -= 1;
+    if (actor.copiedSkill.remainingTurns <= 0) {
+      const expiredName = actor.copiedSkill.name;
+      actor.copiedSkill = null;
+      actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'mimic_copied');
+      actor.cooldowns.arcana_mimic = SKILLS.arcana_mimic?.cooldown || 3;
+      appendBattleLog(state, `🪞 ${actor.name}のコピー技『${expiredName}』の持続時間が終了した。`, 'system');
+    } else {
+      actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'mimic_copied');
+      actor.buffs.push({
+        type: 'mimic_copied',
+        name: `🪞 コピー:${actor.copiedSkill.name}(残${actor.copiedSkill.remainingTurns}T)`,
+        turns: actor.copiedSkill.remainingTurns,
+      });
+    }
+  }
+
+  // 3. クールダウン設定（アルカナ・ミミックはコピー終了時にCTを付与するため待機発動時は即時設定しない）
+  if (skill.cooldown > 0 && skill.id !== 'arcana_mimic') {
     actor.cooldowns[skill.id] = skill.cooldown;
   }
 
-  // 4. 行動後ゲージ処理（二回行動スキル / 双翼のフェザー / アルカナ判定 / 高コスト硬直）
+  // 4. 行動後ゲージ処理（即時行動スキル / 双翼のフェザー / アルカナ判定 / 高コスト硬直）
   let triggeredFeather = false;
   if (skill.freeTurn) {
     actor.freeTurnActive = true;
+    if (skill.selfHasteAmount) {
+      actor.gauge = Math.min(145, actor.gauge + skill.selfHasteAmount);
+    }
   } else {
     let nextGauge = Math.max(-75, actor.gauge - (skill.gaugeCost ?? 100));
+    if (tarotBonusGauge > 0) {
+      nextGauge += tarotBonusGauge;
+    }
     if (skill.hasteAmount && (skill.targetType === 'ally_all' || targetId === actor.id)) {
       nextGauge += skill.hasteAmount + effActor.extraSkillHaste;
     }
@@ -2045,6 +2280,46 @@ function resolveActualTargets(state, actor, skill, targetId) {
   }
 }
 
+/** 敵の攻撃を受けた（対象にされた）生存味方に『コピー待機』バフがあれば、その敵技を2T複製させる */
+function tryCopyEnemyAttackOnTargets(state, enemyActor, targets, copyMeta, impacts = []) {
+  if (!enemyActor || !copyMeta || !Array.isArray(targets)) return;
+  for (const t of targets) {
+    if (!t || !t.alive || t.hp <= 0 || t.isSummon) continue;
+    const hasWait = (t.buffs || []).some((b) => b.type === 'mimic_wait');
+    if (!hasWait) continue;
+
+    const copied = {
+      name: copyMeta.name || '敵の攻撃',
+      icon: copyMeta.icon || enemyActor.icon || '⚔️',
+      targetType: copyMeta.targetType || 'enemy_single',
+      power: copyMeta.power ?? 1.0,
+      delayAmount: copyMeta.delayAmount || 0,
+      selfBuff: copyMeta.selfBuff ? { ...copyMeta.selfBuff } : null,
+      gaugeCost: 95,
+      sfx: copyMeta.sfx || 'attack',
+      sourceEnemyName: enemyActor.name || 'エネミー',
+      remainingTurns: 2,
+    };
+    t.copiedSkill = copied;
+    t.buffs = (t.buffs || []).filter((b) => b.type !== 'mimic_wait' && b.type !== 'mimic_copied');
+    t.buffs.push({
+      type: 'mimic_copied',
+      name: `🪞 コピー:${copied.name}(残2T)`,
+      turns: 2,
+    });
+    impacts.push({
+      targetId: t.id,
+      targetName: t.name,
+      buffName: `🪞 コピー:${copied.name}`,
+    });
+    appendBattleLog(
+      state,
+      `🪞 ${t.name}は ${enemyActor.name}の『${copied.name}』を複製した！（2ターン発動可能！）`,
+      'buff'
+    );
+  }
+}
+
 /**
  * 現在手番の敵AI行動を1回実行する（ホスト側でタイマー経由で呼び出し）
  */
@@ -2100,6 +2375,13 @@ export function executeEnemyTurn(state) {
         `🐉 ${actor.name}の超必殺『${actionName}』！！ ${detailText}`,
         'danger'
       );
+      tryCopyEnemyAttackOnTargets(
+        state,
+        actor,
+        alivePlayers,
+        { name: actionName, icon: '🐉', targetType: 'enemy_all', power: 1.65, delayAmount: 20, sfx: 'heavy' },
+        impacts
+      );
     } else {
       actionName = 'メガトン粉砕撃';
       const target = pickWeightedPlayerTarget(alivePlayers);
@@ -2134,6 +2416,13 @@ export function executeEnemyTurn(state) {
           'danger'
         );
       }
+      tryCopyEnemyAttackOnTargets(
+        state,
+        actor,
+        [target],
+        { name: actionName, icon: '🗿', targetType: 'enemy_single', power: 1.85, sfx: 'heavy' },
+        impacts
+      );
     }
   } else if (actor.isBoss && actor.aiTurnCount % 3 === 2) {
     actor.isCharging = true;
@@ -2246,6 +2535,20 @@ export function executeEnemyTurn(state) {
         'enemy'
       );
     }
+    tryCopyEnemyAttackOnTargets(
+      state,
+      actor,
+      [target],
+      {
+        name: actionName,
+        icon: '🦋',
+        targetType: 'enemy_single',
+        power: 1.0,
+        selfBuff: { type: 'evade_up', name: '陽炎(回避+15%)', value: 0.15, turns: 2 },
+        sfx: 'attack',
+      },
+      impacts
+    );
   } else if (actor.isBoss && Math.random() < 0.4) {
     actionName = 'クロノテイル';
     sfx = 'enemy_hit';
@@ -2274,6 +2577,13 @@ export function executeEnemyTurn(state) {
       state,
       `🐉 ${actor.name}の『${actionName}』！ ${detailText}`,
       'enemy'
+    );
+    tryCopyEnemyAttackOnTargets(
+      state,
+      actor,
+      alivePlayers,
+      { name: actionName, icon: '🐉', targetType: 'enemy_all', power: 0.9, sfx: 'enemy_hit' },
+      impacts
     );
   } else {
     const target = pickWeightedPlayerTarget(alivePlayers);
@@ -2328,6 +2638,20 @@ export function executeEnemyTurn(state) {
         'enemy'
       );
     }
+    tryCopyEnemyAttackOnTargets(
+      state,
+      actor,
+      [target],
+      {
+        name: actionName,
+        icon: actor.icon || '⚔️',
+        targetType: 'enemy_single',
+        power: isSlimeSlow ? 0.85 : 1.0,
+        delayAmount: isSlimeSlow ? 20 : 0,
+        sfx: isSlimeSlow ? 'delay' : 'attack',
+      },
+      impacts
+    );
   }
 
   for (const imp of impacts) {
@@ -2597,6 +2921,7 @@ function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0) {
     player.gauge = 0;
     player.freeTurnActive = false;
     player.pendingCast = null;
+    player.copiedSkill = null;
   }
   return {
     damage,

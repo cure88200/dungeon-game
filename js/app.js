@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.10';
+} from './data.js?v=1.0.11';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.10';
+} from './emojis.js?v=1.0.11';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,13 +37,14 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.10';
+} from './storage.js?v=1.0.11';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
   resolveRoomBattlePreferences,
   resolveHitChance,
   getEffectiveStats,
+  getEffectiveSkillForActor,
   computeDecayedDelay,
   createRunState,
   addLateJoinerToRun,
@@ -58,9 +59,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.10';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.10';
-import { sound } from './audio.js?v=1.0.10';
+} from './battle.js?v=1.0.11';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.11';
+import { sound } from './audio.js?v=1.0.11';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -2790,7 +2791,7 @@ function triggerSkillCommand(skillId) {
   const activePlayer = getControllableActivePlayer(state);
   if (!activePlayer) return;
 
-  const skill = SKILLS[skillId];
+  const skill = getEffectiveSkillForActor(activePlayer, skillId);
   if (!skill) return;
 
   let targetId = null;
@@ -4826,7 +4827,7 @@ function renderTimelineTrack(state) {
   let timelineItems = state.timeline || [];
 
   if (controllable && appState.hoveredSkillId) {
-    const sk = SKILLS[appState.hoveredSkillId];
+    const sk = getEffectiveSkillForActor(controllable, appState.hoveredSkillId);
     if (sk) {
       const targetId =
         sk.targetType === 'enemy_single'
@@ -5068,11 +5069,15 @@ function renderCommandPanel(state, options = {}) {
   }
 
   for (const skId of displayPlayer.skills) {
-    const sk = SKILLS[skId];
+    const sk = getEffectiveSkillForActor(displayPlayer, skId);
     if (!sk) continue;
     const cd = displayPlayer.cooldowns?.[skId] || 0;
     const maxCt = Math.max(0, Math.floor(Number(sk.cooldown) || 0));
-    const usable = Boolean(controllable) && cd <= 0;
+    const isMimicWaiting =
+      skId === 'arcana_mimic' &&
+      !sk.isCopiedSkill &&
+      (displayPlayer.buffs || []).some((b) => b.type === 'mimic_wait');
+    const usable = Boolean(controllable) && cd <= 0 && !isMimicWaiting;
     const gaugeLabel =
       sk.castTurns > 0
         ? `⚡ 詠唱${sk.castGaugeCost || 90}→硬直${sk.gaugeCost}`
@@ -5080,17 +5085,22 @@ function renderCommandPanel(state, options = {}) {
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'skill-btn';
+    btn.className = `skill-btn${sk.isCopiedSkill ? ' is-copied-skill' : ''}`;
     btn.disabled = !usable;
+    const statusPillHtml = sk.isCopiedSkill
+      ? `<span class="skill-meta-pill is-copied">🪞 コピー残${displayPlayer.copiedSkill?.remainingTurns || 1}T</span>`
+      : isMimicWaiting
+      ? '<span class="skill-meta-pill is-cooldown">🪞 コピー待機中</span>'
+      : `<span class="skill-meta-pill ${cd > 0 ? 'is-cooldown' : 'is-ready'}">${
+          cd > 0 ? `⏳ 残りCT ${cd}/${maxCt}T` : '✓ 使用可'
+        }</span>`;
     btn.innerHTML = `
       <div class="skill-top-row">
         <span class="skill-title">${sk.icon} ${sk.name}</span>
         <span class="skill-cat-tag">${sk.category}</span>
       </div>
       <div class="skill-meta-row">
-        <span class="skill-meta-pill ${cd > 0 ? 'is-cooldown' : 'is-ready'}">${
-          cd > 0 ? `⏳ 残りCT ${cd}/${maxCt}T` : '✓ 使用可'
-        }</span>
+        ${statusPillHtml}
         <span class="skill-meta-pill is-ct">${maxCt > 0 ? `🔄 CT ${maxCt}T` : '🔄 CTなし'}</span>
         <span class="skill-meta-pill is-cost">${gaugeLabel}</span>
       </div>

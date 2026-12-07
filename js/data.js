@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.10',
+  APP_VERSION: '1.0.11',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   BASE_PLAYER_STATS: {
@@ -201,8 +201,8 @@ export const JOBS = {
     statMods: { hpMul: 0.94, atkMul: 1.06, spdMul: 1.16, critAdd: 0.22, critDmgAdd: 0.35, maxCritRate: 0.90, evadeRate: 0.19 },
     passiveName: '運命のいたずら',
     passiveDesc: '回避率19%＆クリティカル威力+35%を持ち、行動終了時に22%の確率でゲージが 45 残る。',
-    description: '高い会心率・回避率と、攻撃しながら味方全体を支援する切り札で戦場を翻弄するアルカナ使い。',
-    starterSkills: ['trick_card', 'destiny_draw', 'double_act', 'delay_strike', 'mana_barrier'],
+    description: '高い会心率・回避率に加え、敵の攻撃を2Tコピーする幻鏡技やタロットの運命札で戦場を翻弄するアルカナ使い。',
+    starterSkills: ['trick_card', 'destiny_draw', 'arcana_mimic', 'arcana_roulette', 'mana_barrier'],
   },
 };
 
@@ -241,14 +241,15 @@ export const SKILLS = {
     id: 'double_act',
     name: 'ファストステップ',
     icon: '⚡',
-    category: '二回行動バフ',
+    category: '加速・即時行動',
     targetType: 'self',
     power: 0,
     cooldown: 3,
     gaugeCost: 0,
     freeTurn: true,
-    selfBuff: { type: 'atk_up', name: '集中(ATK+35%)', value: 0.35, turns: 1 },
-    description: '【二回行動】次の攻撃威力を+35%高め、即座にもう一度行動する！',
+    selfHasteAmount: 30,
+    selfBuff: { type: 'spd_up', name: '疾風(SPD+35%)', value: 0.35, turns: 2 },
+    description: '【即時行動】2ターンの間SPDを+35%高め、行動ゲージ+30加速して即座にもう一度行動する！',
     sfx: 'buff',
     starter: true,
   },
@@ -566,6 +567,43 @@ export const SKILLS = {
     cooldown: 2,
     gaugeCost: 100,
     description: '敵全体に ATK×1.05 ダメージを与え、さらに味方全体へ「HP20%回復」か「ゲージ+35加速」を発動！',
+    sfx: 'crit',
+    starter: true,
+  },
+  arcana_mimic: {
+    id: 'arcana_mimic',
+    name: 'アルカナ・ミミック',
+    icon: '🪞',
+    category: '幻鏡コピー・守護',
+    targetType: 'self',
+    power: 0,
+    cooldown: 3,
+    gaugeCost: 75,
+    selfBuff: {
+      type: 'mimic_wait',
+      name: 'コピー待機(被ダメ-25%・次攻撃を2T複製)',
+      value: 0.25,
+      dmgReduction: 0.25,
+      turns: 2,
+    },
+    description:
+      '【幻鏡コピー】2Tの間コピー待機（被ダメ-25%）に入り、次に受けた敵の攻撃（単体/全体・追加効果）を複製して2ターンの間その技を発動できる！',
+    sfx: 'buff',
+    starter: true,
+  },
+  arcana_roulette: {
+    id: 'arcana_roulette',
+    name: 'アルカナ・ルーレット',
+    icon: '🎭',
+    category: '運命札・会心抽選',
+    targetType: 'enemy_single',
+    power: 1.25,
+    bonusCritRate: 0.25,
+    arcanaTarotEffect: true,
+    cooldown: 2,
+    gaugeCost: 100,
+    description:
+      '敵単体に ATK×1.25(会心+25%)を放ち、大アルカナ【愚者(回避+25%・ゲージ+35)／魔術師(全体追撃・味方会心+20%)／運命の輪(遅延-35・全体回復12%)】のいずれかを発動！',
     sfx: 'crit',
     starter: true,
   },
@@ -2176,6 +2214,14 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.11',
+    title: 'ファストステップ強化 ＆ アルカナ専用スキル2種を刷新',
+    items: [
+      '「⚡ ファストステップ」のバフ内容を速度強化（SPD+35%・2T）＋行動ゲージ+30加速＋即時行動へ変更しました。',
+      'アルカナから「ファストステップ」「クロノブレイク」を廃止し、新スキル「🪞 アルカナ・ミミック」（次に受けた敵の攻撃を2ターン複製して発動）と「🎭 アルカナ・ルーレット」（3種の大アルカナ発動）を追加しました。',
+    ],
+  },
   {
     version: '1.0.9',
     title: '魔法職の防御スキルを「マナバリア」へ変更',
