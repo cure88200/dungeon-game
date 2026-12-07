@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.13';
-import { computePlayerBaseStats } from './storage.js?v=1.0.13';
-import { extractSingleEmoji } from './emojis.js?v=1.0.13';
+} from './data.js?v=1.0.14';
+import { computePlayerBaseStats } from './storage.js?v=1.0.14';
+import { extractSingleEmoji } from './emojis.js?v=1.0.14';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -83,6 +83,30 @@ export function getEffectiveSkillForActor(actor, skillId) {
       isCopiedSkill: true,
       description: descParts.join(' '),
     };
+  }
+  if (actor?.jobId === 'aegisknight') {
+    if (skillId === 'guard') {
+      return {
+        ...base,
+        selfBuff: {
+          type: 'guard',
+          name: '防御(被ダメ-50% 残4T)',
+          baseLabel: '防御(被ダメ-50%)',
+          value: 0.5,
+          turns: 4,
+        },
+        description:
+          '【ナイト特性】4ターンの間被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える。',
+      };
+    }
+    if (skillId === 'fortress') {
+      return {
+        ...base,
+        selfGuardTurns: 4,
+        description:
+          '味方全員に次の手番まで被ダメージ50%軽減の守護障壁を張り、自身の軽減は4ターン継続＆ゲージ20残す！',
+      };
+    }
   }
   return base;
 }
@@ -1069,7 +1093,17 @@ function onUnitTurnStart(state, unit) {
     }
   }
   if (unit.buffs && unit.buffs.length > 0) {
-    unit.buffs = unit.buffs.filter((b) => b.type !== 'guard' && b.type !== 'invincible_taunt');
+    unit.buffs = unit.buffs.flatMap((b) => {
+      if (b.type === 'invincible_taunt') return [];
+      if (b.type === 'guard') {
+        const rem = Math.floor(Number(b.turns) || 1);
+        if (rem <= 1) return [];
+        const nextTurns = rem - 1;
+        const nextName = b.baseLabel ? `${b.baseLabel} 残${nextTurns}T` : b.name;
+        return [{ ...b, turns: nextTurns, name: nextName }];
+      }
+      return [b];
+    });
   }
 
   if (unit.cooldowns) {
@@ -2019,10 +2053,28 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           hasteAmt += skill.selfHasteAmount;
         }
 
-        const buffToApply = isSelfTargetSkill ? skill.selfBuff : skill.targetBuff;
+        const rawBuff = isSelfTargetSkill ? skill.selfBuff : skill.targetBuff;
+        const buffToApply =
+          rawBuff &&
+          skill.id === 'fortress' &&
+          target.id === actor.id &&
+          actor.jobId === 'aegisknight'
+            ? {
+                ...rawBuff,
+                name: '守護障壁(被ダメ-50% 残4T)',
+                baseLabel: '守護障壁(被ダメ-50%)',
+                turns: skill.selfGuardTurns || 4,
+              }
+            : rawBuff
+            ? { ...rawBuff }
+            : null;
         if (buffToApply) {
-          target.buffs = (target.buffs || []).filter((b) => b.type !== buffToApply.type);
-          target.buffs.push({ ...buffToApply });
+          const existingSame = (target.buffs || []).find((b) => b.type === buffToApply.type);
+          // 既に残ターンの長い同種バフ（ナイトの4T軽減など）を1Tバフで短縮上書きしない
+          if (!existingSame || (existingSame.turns || 1) <= (buffToApply.turns || 1)) {
+            target.buffs = (target.buffs || []).filter((b) => b.type !== buffToApply.type);
+            target.buffs.push(buffToApply);
+          }
           if (target.id === actor.id) justAppliedBuffTypes.add(buffToApply.type);
         }
 
@@ -2072,12 +2124,20 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         `💠 ${actor.name}は『${skill.name}』を展開した！（被ダメ軽減＆次ターン早回し）`,
         'buff'
       );
-    } else if (skill.id === 'guard' || skill.id === 'smoke_guard') {
+    } else if (skill.id === 'fortress') {
       appendBattleLog(
         state,
-        `🛡️ ${actor.name}は『${skill.name}』で身構えた！（被ダメ軽減＆次ターン早回し）`,
+        `🏰 ${actor.name}は『${skill.name}』を展開！ 味方全体に守護障壁${
+          actor.jobId === 'aegisknight' ? '（自身は被ダメ軽減4T継続！）' : ''
+        }を張った！`,
         'buff'
       );
+    } else if (skill.id === 'guard' || skill.id === 'smoke_guard') {
+      const guardSuffix =
+        skill.id === 'guard' && actor.jobId === 'aegisknight'
+          ? '（被ダメ-50% 4T継続＆次ターン早回し）'
+          : '（被ダメ軽減＆次ターン早回し）';
+      appendBattleLog(state, `🛡️ ${actor.name}は『${skill.name}』で身構えた！${guardSuffix}`, 'buff');
     } else if (skill.id === 'aegis_taunt') {
       appendBattleLog(
         state,

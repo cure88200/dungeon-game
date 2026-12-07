@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.13',
+  APP_VERSION: '1.0.14',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   BASE_PLAYER_STATS: {
@@ -277,7 +277,7 @@ export const SKILLS = {
     cooldown: 0,
     gaugeCost: 65,
     selfBuff: { type: 'guard', name: '防御(被ダメ-50%)', value: 0.5, turns: 1 },
-    description: '次の手番まで被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える。',
+    description: '次の手番まで被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える（ナイト使用時は軽減4T継続）。',
     sfx: 'guard',
     starter: true,
   },
@@ -365,7 +365,7 @@ export const SKILLS = {
     cooldown: 3,
     gaugeCost: 80,
     targetBuff: { type: 'guard', name: '守護障壁(被ダメ-50%)', value: 0.5, turns: 1 },
-    description: '味方全員に次の手番まで被ダメージ50%軽減の守護障壁を張り、自身のゲージも20残す！',
+    description: '味方全員に次の手番まで被ダメージ50%軽減の守護障壁を張り、ナイト自身の軽減は4T継続＆ゲージ20残す！',
     sfx: 'guard',
     starter: true,
   },
@@ -2214,6 +2214,13 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.14',
+    title: 'ナイトの防御スキル軽減継続時間を強化',
+    items: [
+      'ナイトが「タクティカルガード」または「イージスフォートレス」を使用した際、ナイト自身の被ダメージ50%軽減バフが 4ターン継続するようになりました（イージスフォートレスの味方への軽減は従来通り1ターン）。',
+    ],
+  },
   {
     version: '1.0.12',
     title: '恒久強化のまとめて強化（+10 / +100）＆ 個別リセット機能を追加',
