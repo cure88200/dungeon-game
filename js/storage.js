@@ -10,8 +10,8 @@ import {
   PERMANENT_UPGRADES,
   SHOP_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.11';
-import { extractSingleEmoji } from './emojis.js?v=1.0.11';
+} from './data.js?v=1.0.12';
+import { extractSingleEmoji } from './emojis.js?v=1.0.12';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -264,8 +264,65 @@ export function getUpgradeCost(upgradeDef, currentLevel) {
   return upgradeDef.baseCost + upgradeDef.costStep * currentLevel;
 }
 
-/** 指定ジョブの恒久育成を1段階購入する */
-export function purchaseUpgrade(jobId, upgradeId) {
+/** 指定レベルから count 段階まとめて強化する際の合計消費魔石を算出 */
+export function getUpgradeBulkCost(upgradeDef, currentLevel, count = 1) {
+  const cnt = Math.floor(Number(count) || 0);
+  const cur = Math.max(0, Math.floor(Number(currentLevel) || 0));
+  if (!upgradeDef || cnt <= 0 || cur + cnt > upgradeDef.maxLevel) return Infinity;
+  let total = 0;
+  for (let i = 0; i < cnt; i++) {
+    total += getUpgradeCost(upgradeDef, cur + i);
+  }
+  return total;
+}
+
+/** Lv.0 から currentLevel までに累計投資された魔石数を算出 */
+export function getUpgradeTotalSpentGems(upgradeDef, currentLevel) {
+  const cur = Math.max(0, Math.floor(Number(currentLevel) || 0));
+  if (!upgradeDef || cur <= 0) return 0;
+  return getUpgradeBulkCost(upgradeDef, 0, Math.min(cur, upgradeDef.maxLevel));
+}
+
+/** 強化リセット時に返還される魔石数（累計消費の半分）を算出 */
+export function getUpgradeRefundGems(upgradeDef, currentLevel) {
+  return Math.floor(getUpgradeTotalSpentGems(upgradeDef, currentLevel) * 0.5);
+}
+
+/** 指定ジョブの恒久育成を count 段階（既定 1段階）購入する */
+export function purchaseUpgrade(jobId, upgradeId, count = 1) {
+  const save = loadSaveData();
+  if (!JOBS[jobId]) {
+    return { ok: false, reason: '不明なジョブです', save };
+  }
+  const def = PERMANENT_UPGRADES.find((u) => u.id === upgradeId);
+  if (!def) return { ok: false, reason: '不明な強化項目です', save };
+
+  const cnt = Math.max(1, Math.floor(Number(count) || 1));
+  if (!save.jobUpgrades[jobId]) {
+    save.jobUpgrades[jobId] = createEmptyUpgrades();
+  }
+
+  const curLv = save.jobUpgrades[jobId][upgradeId] || 0;
+  if (curLv >= def.maxLevel) {
+    return { ok: false, reason: '最大レベルに達しています', save };
+  }
+  if (curLv + cnt > def.maxLevel) {
+    return { ok: false, reason: `最大レベル(${def.maxLevel})を超えるため強化できません`, save };
+  }
+
+  const cost = getUpgradeBulkCost(def, curLv, cnt);
+  if (save.gems < cost) {
+    return { ok: false, reason: '星屑の魔石が足りません', save };
+  }
+
+  save.gems -= cost;
+  save.jobUpgrades[jobId][upgradeId] = curLv + cnt;
+  const saved = saveDataToStorage(save);
+  return { ok: true, save: saved, newLevel: curLv + cnt, cost, count: cnt };
+}
+
+/** 指定ジョブ・指定強化項目を Lv.0 にリセットし、累計消費魔石の半分を返還する */
+export function resetJobUpgrade(jobId, upgradeId) {
   const save = loadSaveData();
   if (!JOBS[jobId]) {
     return { ok: false, reason: '不明なジョブです', save };
@@ -277,20 +334,17 @@ export function purchaseUpgrade(jobId, upgradeId) {
     save.jobUpgrades[jobId] = createEmptyUpgrades();
   }
 
-  const curLv = save.jobUpgrades[jobId][upgradeId] || 0;
-  if (curLv >= def.maxLevel) {
-    return { ok: false, reason: '最大レベルに達しています', save };
+  const curLv = Math.max(0, Math.floor(Number(save.jobUpgrades[jobId][upgradeId]) || 0));
+  if (curLv <= 0) {
+    return { ok: false, reason: '強化レベルが 0 のためリセットできません', save };
   }
 
-  const cost = getUpgradeCost(def, curLv);
-  if (save.gems < cost) {
-    return { ok: false, reason: '星屑の魔石が足りません', save };
-  }
-
-  save.gems -= cost;
-  save.jobUpgrades[jobId][upgradeId] = curLv + 1;
+  const totalSpent = getUpgradeTotalSpentGems(def, curLv);
+  const refundGems = getUpgradeRefundGems(def, curLv);
+  save.jobUpgrades[jobId][upgradeId] = 0;
+  save.gems = Math.max(0, Math.round(Number(save.gems) || 0)) + refundGems;
   const saved = saveDataToStorage(save);
-  return { ok: true, save: saved, newLevel: curLv + 1 };
+  return { ok: true, save: saved, prevLevel: curLv, totalSpent, refundGems };
 }
 
 /** 拠点ショップで回復ポーション3個セットを購入する（◆3 で 3つ増加） */

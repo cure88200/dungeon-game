@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.11';
+} from './data.js?v=1.0.12';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.11';
+} from './emojis.js?v=1.0.12';
 import {
   getSessionClientId,
   loadSaveData,
@@ -30,14 +30,18 @@ import {
   getJobUpgrades,
   getJobTotalUpgradeLevel,
   getUpgradeCost,
+  getUpgradeBulkCost,
+  getUpgradeTotalSpentGems,
+  getUpgradeRefundGems,
   purchaseUpgrade,
+  resetJobUpgrade,
   purchasePotionPack,
   consumeRunEntryPotions,
   returnUnusedPotionsToStock,
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.11';
+} from './storage.js?v=1.0.12';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -59,9 +63,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.11';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.11';
-import { sound } from './audio.js?v=1.0.11';
+} from './battle.js?v=1.0.12';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.12';
+import { sound } from './audio.js?v=1.0.12';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -190,6 +194,7 @@ const appState = {
   inviteAutoCloseTimer: null,
   isJoiningRoom: false,
   kickTargetClientId: '',
+  upgradeResetTarget: null,
 };
 
 // ==================== P2Pネットワーク初期化 ====================
@@ -486,6 +491,10 @@ function bindUIEvents() {
       if (kickModal && !kickModal.classList.contains('hidden')) {
         closeKickConfirmModal();
       }
+      const upgradeResetModal = $('modal-upgrade-reset-confirm');
+      if (upgradeResetModal && !upgradeResetModal.classList.contains('hidden')) {
+        closeUpgradeResetConfirmModal();
+      }
     }
   });
 
@@ -620,6 +629,24 @@ function bindUIEvents() {
       sound.play('click');
       setMemberProxyControl(targetId, true);
     }
+  });
+
+  // 恒久強化リセット確認モーダル
+  $('btn-close-upgrade-reset')?.addEventListener('click', () => {
+    sound.play('click');
+    closeUpgradeResetConfirmModal();
+  });
+  $('btn-cancel-upgrade-reset')?.addEventListener('click', () => {
+    sound.play('click');
+    closeUpgradeResetConfirmModal();
+  });
+  $('modal-upgrade-reset-confirm')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-upgrade-reset-confirm')) {
+      closeUpgradeResetConfirmModal();
+    }
+  });
+  $('btn-confirm-upgrade-reset')?.addEventListener('click', () => {
+    executeConfirmedUpgradeReset();
   });
 
   $('btn-battle-copy-url').addEventListener('click', () => {
@@ -1201,6 +1228,63 @@ function closeKickConfirmModal() {
   appState.kickTargetClientId = '';
   const modal = $('modal-kick-confirm');
   if (modal) modal.classList.add('hidden');
+}
+
+/**
+ * 恒久強化のリセット確認モーダルを開く
+ */
+function openUpgradeResetConfirmModal(jobId, upgradeId) {
+  const modal = $('modal-upgrade-reset-confirm');
+  if (!modal) return;
+  const job = JOBS[jobId];
+  const def = PERMANENT_UPGRADES.find((u) => u.id === upgradeId);
+  if (!job || !def) return;
+
+  const jobUpgrades = getJobUpgrades(saveData, jobId);
+  const curLv = Math.max(0, Math.floor(Number(jobUpgrades[upgradeId]) || 0));
+  if (curLv <= 0) return;
+
+  const totalSpent = getUpgradeTotalSpentGems(def, curLv);
+  const refundGems = getUpgradeRefundGems(def, curLv);
+  appState.upgradeResetTarget = { jobId, upgradeId };
+
+  const mainEl = $('upgrade-reset-main');
+  const descEl = $('upgrade-reset-desc');
+  if (mainEl) {
+    mainEl.textContent = `${job.icon} ${job.name} の『${def.icon} ${def.name} (Lv.${curLv})』を Lv.0 へリセットしますか？`;
+  }
+  if (descEl) {
+    descEl.innerHTML = `⚠️ <strong>ご注意：</strong>リセットするとレベルは 0 に戻り、これまでの累計使用魔石（<strong>◆ ${totalSpent.toLocaleString()}</strong>）の半分である <strong>◆ ${refundGems.toLocaleString()}</strong> のみ返還されます（残りの魔石は戻りません）。`;
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeUpgradeResetConfirmModal() {
+  appState.upgradeResetTarget = null;
+  const modal = $('modal-upgrade-reset-confirm');
+  if (modal) modal.classList.add('hidden');
+}
+
+function executeConfirmedUpgradeReset() {
+  const target = appState.upgradeResetTarget;
+  closeUpgradeResetConfirmModal();
+  if (!target) return;
+
+  const res = resetJobUpgrade(target.jobId, target.upgradeId);
+  if (!res.ok) {
+    if (res.reason) showToast('リセット不可', res.reason);
+    return;
+  }
+  saveData = res.save;
+  sound.play('heal');
+  const job = JOBS[target.jobId];
+  const def = PERMANENT_UPGRADES.find((u) => u.id === target.upgradeId);
+  showToast(
+    '強化をリセットしました',
+    `${job?.name || ''} の ${def?.name || ''} (Lv.${res.prevLevel} → 0) をリセットし、◆ ${res.refundGems.toLocaleString()} 魔石が戻りました。`
+  );
+  syncLocalProfileChange();
+  refreshAllLobbyUI();
 }
 
 /**
@@ -3847,15 +3931,38 @@ function renderUpgradesTab() {
     </div>
   `;
 
+  const applyUpgradePurchase = (upgradeId, cnt) => {
+    const res = purchaseUpgrade(targetJob.id, upgradeId, cnt);
+    if (res.ok) {
+      saveData = res.save;
+      sound.play('buff');
+      syncLocalProfileChange();
+      refreshAllLobbyUI();
+    } else if (res.reason) {
+      showToast('強化不可', res.reason);
+    }
+  };
+
   for (const def of PERMANENT_UPGRADES) {
     const lv = targetUpgrades[def.id] || 0;
     const isMax = lv >= def.maxLevel;
     const cost = getUpgradeCost(def, lv);
-    const canBuy = !isMax && saveData.gems >= cost;
+    const canBuy1 = !isMax && saveData.gems >= cost;
+    const cost10 = getUpgradeBulkCost(def, lv, 10);
+    const canShow10 = !isMax && lv + 10 <= def.maxLevel && saveData.gems >= cost10;
+    const cost100 = getUpgradeBulkCost(def, lv, 100);
+    const canShow100 = !isMax && lv + 100 <= def.maxLevel && saveData.gems >= cost100;
 
     const card = document.createElement('div');
     card.className = 'upgrade-card';
     card.innerHTML = `
+      <button
+        type="button"
+        class="upgrade-reset-btn"
+        title="${lv > 0 ? '強化をリセット（使用魔石の半分返還）' : 'Lv.0のためリセット不可'}"
+        aria-label="${escapeHtml(def.name)}の強化をリセット"
+        ${lv > 0 ? '' : 'disabled'}
+      >🗑️</button>
       <div>
         <div class="upgrade-top">
           <span class="upgrade-icon" aria-hidden="true">${def.icon}</span>
@@ -3866,22 +3973,39 @@ function renderUpgradesTab() {
         </div>
         <p class="upgrade-desc">${def.description}</p>
       </div>
-      <button class="btn ${canBuy ? 'btn-primary' : 'btn-secondary'} btn-sm full-width" ${
-      canBuy ? '' : 'disabled'
-    }>
-        ${isMax ? 'MAX強化済み' : `◆ ${cost} 魔石で強化する`}
-      </button>
+      <div class="upgrade-actions">
+        <button
+          type="button"
+          class="btn ${canBuy1 ? 'btn-primary' : 'btn-secondary'} btn-sm upgrade-buy-btn"
+          data-upgrade-cnt="1"
+          ${canBuy1 ? '' : 'disabled'}
+        >
+          ${isMax ? 'MAX強化済み' : `◆ ${cost.toLocaleString()} で +1 強化`}
+        </button>
+        ${
+          canShow10
+            ? `<button type="button" class="btn btn-primary btn-sm upgrade-bulk-btn" data-upgrade-cnt="10">+10 (◆${cost10.toLocaleString()})</button>`
+            : ''
+        }
+        ${
+          canShow100
+            ? `<button type="button" class="btn btn-primary btn-sm upgrade-bulk-btn" data-upgrade-cnt="100">+100 (◆${cost100.toLocaleString()})</button>`
+            : ''
+        }
+      </div>
     `;
 
-    const btn = card.querySelector('button');
-    btn.addEventListener('click', () => {
-      const res = purchaseUpgrade(targetJob.id, def.id);
-      if (res.ok) {
-        saveData = res.save;
-        sound.play('buff');
-        syncLocalProfileChange();
-        refreshAllLobbyUI();
-      }
+    card.querySelector('.upgrade-reset-btn')?.addEventListener('click', () => {
+      if (lv <= 0) return;
+      sound.play('click');
+      openUpgradeResetConfirmModal(targetJob.id, def.id);
+    });
+
+    card.querySelectorAll('[data-upgrade-cnt]').forEach((buyBtn) => {
+      buyBtn.addEventListener('click', () => {
+        const cnt = Math.max(1, Math.floor(Number(buyBtn.dataset.upgradeCnt) || 1));
+        applyUpgradePurchase(def.id, cnt);
+      });
     });
 
     grid.appendChild(card);

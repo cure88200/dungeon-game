@@ -1359,6 +1359,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .upgrade-card {
+  position: relative;
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -1373,6 +1374,66 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  padding-right: 2rem;
+}
+
+.upgrade-reset-btn {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid #dc2626;
+  background: rgba(220, 38, 38, 0.14);
+  color: #f87171;
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.upgrade-reset-btn:hover:not(:disabled),
+.upgrade-reset-btn:focus-visible:not(:disabled) {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.upgrade-reset-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+[data-theme='light-hc'] .upgrade-reset-btn {
+  border-color: #b91c1c;
+  background: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+}
+
+[data-theme='light-hc'] .upgrade-reset-btn:hover:not(:disabled),
+[data-theme='light-hc'] .upgrade-reset-btn:focus-visible:not(:disabled) {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.upgrade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.upgrade-buy-btn {
+  flex: 1 1 auto;
+}
+
+.upgrade-bulk-btn {
+  flex: 0 1 auto;
+  white-space: nowrap;
+  font-family: var(--font-mono);
 }
 
 .upgrade-icon {

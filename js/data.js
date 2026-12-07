@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.11',
+  APP_VERSION: '1.0.12',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   BASE_PLAYER_STATS: {
@@ -2214,6 +2214,14 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.12',
+    title: '恒久強化のまとめて強化（+10 / +100）＆ 個別リセット機能を追加',
+    items: [
+      '必要な星屑の魔石を所持している場合、恒久強化カードに「+10」「+100」のまとめて強化ボタンが表示されるようになりました。',
+      '各強化カードの右上に赤いリセット（ゴミ箱）ボタンを追加し、確認ダイアログ（はい／いいえ）を経て消費した魔石の半分を返還して Lv.0 へリセットできるようになりました。',
+    ],
+  },
   {
     version: '1.0.11',
     title: 'ファストステップ強化 ＆ アルカナ専用スキル2種を刷新',

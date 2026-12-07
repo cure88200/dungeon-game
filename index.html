@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dungeon</title>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.11" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.12" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -723,7 +723,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.11</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.12</span>
     </button>
   </footer>
 
@@ -941,6 +941,40 @@
     </div>
   </div>
 
+  <!-- 恒久強化リセット確認モーダル -->
+  <div
+    id="modal-upgrade-reset-confirm"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="upgrade-reset-modal-title"
+  >
+    <div class="emoji-modal-box invite-modal-box retreat-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="upgrade-reset-modal-title">🗑️ 強化のリセット確認</h2>
+        <button id="btn-close-upgrade-reset" class="btn btn-secondary btn-sm" type="button" aria-label="閉じる">
+          ✕
+        </button>
+      </div>
+      <div class="invite-modal-body">
+        <p id="upgrade-reset-main" class="invite-modal-main">
+          この項目の強化レベルを Lv.0 へリセットしますか？
+        </p>
+        <p id="upgrade-reset-desc" class="invite-modal-sub" role="status" aria-live="polite">
+          ⚠️ リセットすると消費した魔石の半分だけが返還され、残りの半分は失われます。
+        </p>
+      </div>
+      <div class="invite-modal-actions">
+        <button id="btn-confirm-upgrade-reset" class="btn btn-danger btn-sm" type="button">
+          はい
+        </button>
+        <button id="btn-cancel-upgrade-reset" class="btn btn-secondary btn-sm" type="button">
+          いいえ
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- アップデート更新履歴モーダル -->
   <div
     id="modal-changelog"
@@ -965,6 +999,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.11"></script>
+  <script type="module" src="./js/app.js?v=1.0.12"></script>
 </body>
 </html>
