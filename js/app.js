@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.4';
+} from './data.js?v=1.0.5';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.4';
+} from './emojis.js?v=1.0.5';
 import {
   getSessionClientId,
   loadSaveData,
@@ -37,7 +37,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.4';
+} from './storage.js?v=1.0.5';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -57,9 +57,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.4';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.4';
-import { sound } from './audio.js?v=1.0.4';
+} from './battle.js?v=1.0.5';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.5';
+import { sound } from './audio.js?v=1.0.5';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -1066,7 +1066,12 @@ function openRetreatConfirmModal() {
   const estGems = Math.round(previewCurrentBaseGems(state, 'retreat') * bonusMul);
   const descEl = $('retreat-confirm-desc');
   if (descEl) {
-    descEl.innerHTML = `現在までに獲得した魔石の <strong>75%</strong>（獲得見込み: <strong>◆ ${estGems.toLocaleString()}</strong>）を拠点へ持ち帰って探索を終了します。`;
+    if (estGems <= 0) {
+      descEl.innerHTML =
+        'まだ敵の撃破や階層クリアがないため、このまま自主帰還しても獲得魔石は <strong>◆ 0</strong> となります。';
+    } else {
+      descEl.innerHTML = `現在までに獲得した魔石の <strong>75%</strong>（獲得見込み: <strong>◆ ${estGems.toLocaleString()}</strong>）を拠点へ持ち帰って探索を終了します。`;
+    }
   }
   modal.classList.remove('hidden');
 }

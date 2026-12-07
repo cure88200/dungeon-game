@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.4',
+  APP_VERSION: '1.0.5',
   BOSS_INTERVAL: 5,
   BASE_PLAYER_STATS: {
     maxHp: 100,
@@ -19,7 +19,7 @@ export const GAME_CONFIG = {
 
 /**
  * ダンジョン難易度設定（5階層ごとにボス出現・全滅まで周回続行または帰還クリア選択可能）
- * ※ 旧INFERNO水準を新NORMAL基準とし、プレイヤーの強化・成長に合わせて動的スケーリングも適用する
+ * ※ NORMAL を 1.0 倍基準とし、プレイヤーの強化・成長に合わせて動的スケーリングも適用する
  */
 export const DIFFICULTIES = {
   casual: {
@@ -27,48 +27,48 @@ export const DIFFICULTIES = {
     label: 'CASUAL',
     nameJa: 'カジュアル',
     bossInterval: 5,
-    enemyHpMul: 1.25,
-    enemyAtkMul: 1.15,
-    enemySpdMul: 1.02,
-    gemMul: 1.1,
+    enemyHpMul: 0.7,
+    enemyAtkMul: 0.75,
+    enemySpdMul: 0.9,
+    gemMul: 0.6,
     playerScaleExp: { hp: 0.52, atk: 0.36, spd: 0.40 },
-    description: '5階層ごとにボス出現 ／ 敵HP 1.25倍・ATK 1.15倍・成長適応控えめで無双しやすい ／ 獲得魔石 ×1.1',
+    description: '5階層ごとにボス出現 ／ 敵HP 0.7倍・ATK 0.75倍・成長適応控えめで遊びやすい ／ 獲得魔石 ×0.6',
   },
   normal: {
     id: 'normal',
     label: 'NORMAL',
     nameJa: 'ノーマル',
     bossInterval: 5,
-    enemyHpMul: 1.9,
-    enemyAtkMul: 1.6,
-    enemySpdMul: 1.15,
-    gemMul: 2.2,
+    enemyHpMul: 1.0,
+    enemyAtkMul: 1.0,
+    enemySpdMul: 1.0,
+    gemMul: 1.0,
     playerScaleExp: { hp: 0.68, atk: 0.48, spd: 0.54 },
-    description: '5階層ごとにボス出現 ／ 敵HP 1.9倍・ATK 1.6倍（旧インフェルノ相当の標準難度・成長適応あり）／ 獲得魔石 ×2.2',
+    description: '5階層ごとにボス出現 ／ 敵HP 1.0倍・ATK 1.0倍・成長適応ありの標準バランス ／ 獲得魔石 ×1.0',
   },
   hard: {
     id: 'hard',
     label: 'HARD',
     nameJa: 'ハード',
     bossInterval: 5,
-    enemyHpMul: 2.65,
-    enemyAtkMul: 2.05,
-    enemySpdMul: 1.24,
-    gemMul: 3.4,
+    enemyHpMul: 1.4,
+    enemyAtkMul: 1.3,
+    enemySpdMul: 1.08,
+    gemMul: 1.4,
     playerScaleExp: { hp: 0.78, atk: 0.56, spd: 0.62 },
-    description: '5階層ごとにボス出現 ／ 敵HP 2.65倍・ATK 2.05倍・高成長適応の熟練者向け ／ 獲得魔石 ×3.4',
+    description: '5階層ごとにボス出現 ／ 敵HP 1.4倍・ATK 1.3倍・高成長適応の熟練者向け ／ 獲得魔石 ×1.4',
   },
   inferno: {
     id: 'inferno',
     label: 'INFERNO',
     nameJa: 'インフェルノ',
     bossInterval: 5,
-    enemyHpMul: 3.6,
-    enemyAtkMul: 2.55,
-    enemySpdMul: 1.34,
-    gemMul: 5.0,
+    enemyHpMul: 1.9,
+    enemyAtkMul: 1.6,
+    enemySpdMul: 1.16,
+    gemMul: 2.0,
     playerScaleExp: { hp: 0.86, atk: 0.64, spd: 0.70 },
-    description: '5階層ごとにボス出現 ／ 敵HP 3.6倍・ATK 2.55倍・極限成長適応＆強敵護衛 ／ 獲得魔石 ×5.0',
+    description: '5階層ごとにボス出現 ／ 敵HP 1.9倍・ATK 1.6倍・極限成長適応＆強敵護衛 ／ 獲得魔石 ×2.0',
   },
 };
 
@@ -1189,9 +1189,9 @@ export const ENEMIES = {
     id: 'slime',
     name: 'ジェリースライム',
     icon: '🟢',
-    baseHp: 58,
-    baseAtk: 13,
-    baseSpd: 17,
+    baseHp: 110,
+    baseAtk: 21,
+    baseSpd: 20,
     evadeRate: 0.0,
     baseAccuracy: 1.0,
     isBoss: false,
@@ -1201,9 +1201,9 @@ export const ENEMIES = {
     id: 'goblin',
     name: 'ゴブリン斥候',
     icon: '👺',
-    baseHp: 46,
-    baseAtk: 15,
-    baseSpd: 26,
+    baseHp: 88,
+    baseAtk: 24,
+    baseSpd: 30,
     evadeRate: 0.08,
     baseAccuracy: 1.0,
     isBoss: false,
@@ -1213,9 +1213,9 @@ export const ENEMIES = {
     id: 'golem',
     name: 'ルーンゴーレム',
     icon: '🗿',
-    baseHp: 105,
-    baseAtk: 22,
-    baseSpd: 13,
+    baseHp: 200,
+    baseAtk: 35,
+    baseSpd: 15,
     evadeRate: 0.0,
     baseAccuracy: 0.95,
     isBoss: false,
@@ -1225,9 +1225,9 @@ export const ENEMIES = {
     id: 'wisp',
     name: 'クロノウィスプ',
     icon: '💠',
-    baseHp: 64,
-    baseAtk: 16,
-    baseSpd: 23,
+    baseHp: 122,
+    baseAtk: 26,
+    baseSpd: 26,
     evadeRate: 0.10,
     baseAccuracy: 1.02,
     isBoss: false,
@@ -1237,9 +1237,9 @@ export const ENEMIES = {
     id: 'lifesprout',
     name: '癒やしの木霊',
     icon: '🌱',
-    baseHp: 74,
-    baseAtk: 13,
-    baseSpd: 20,
+    baseHp: 141,
+    baseAtk: 21,
+    baseSpd: 23,
     evadeRate: 0.05,
     baseAccuracy: 1.0,
     isBoss: false,
@@ -1250,9 +1250,9 @@ export const ENEMIES = {
     id: 'mirage',
     name: '蜃気楼の幻影',
     icon: '🦋',
-    baseHp: 56,
-    baseAtk: 17,
-    baseSpd: 28,
+    baseHp: 106,
+    baseAtk: 27,
+    baseSpd: 32,
     evadeRate: 0.55,
     baseAccuracy: 1.05,
     isBoss: false,
@@ -1263,9 +1263,9 @@ export const ENEMIES = {
     id: 'chrono_dragon',
     name: '時喰みの古竜 クロノス',
     icon: '🐉',
-    baseHp: 310,
-    baseAtk: 26,
-    baseSpd: 21,
+    baseHp: 590,
+    baseAtk: 42,
+    baseSpd: 24,
     evadeRate: 0.05,
     baseAccuracy: 1.08,
     isBoss: true,
@@ -1329,7 +1329,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'berserker',
     unlockName: 'ジョブ『🪓 バーサーカー』',
     unlockEffectDesc: 'HPが減るほど攻撃力が最大+55%上昇し、自傷二回行動『ブラッドレイジ』を操る背水アタッカー職。',
-    rewardGems: 20,
+    rewardGems: 4,
   },
   {
     id: 'ach_kill_5',
@@ -1341,7 +1341,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_chrono_gear',
     unlockName: 'レリック『⚙️ 時空の歯車』',
     unlockEffectDesc: '全攻撃に「敵ゲージ -12 遅延」を付与し、遅延スキルの効果をさらに +15 強化する。',
-    rewardGems: 25,
+    rewardGems: 5,
   },
   {
     id: 'ach_skill_6_job',
@@ -1353,7 +1353,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'trickster',
     unlockName: 'ジョブ『🃏 アルカナ』',
     unlockEffectDesc: '回避率19%＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援するアルカナ使い。',
-    rewardGems: 25,
+    rewardGems: 5,
   },
   {
     id: 'ach_skill_10',
@@ -1365,7 +1365,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_twin_feather',
     unlockName: 'レリック『🪶 双翼のフェザー』',
     unlockEffectDesc: '行動終了時、30%（スタックごとに+15%）の確率で行動ゲージが 50 残る。',
-    rewardGems: 25,
+    rewardGems: 5,
   },
   {
     id: 'ach_floor_3',
@@ -1377,7 +1377,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_crit_lens',
     unlockName: 'レリック『🧐 会心のモノクル』',
     unlockEffectDesc: 'クリティカル率 +10%、クリティカル威力 +40%（重複スタック可）。',
-    rewardGems: 30,
+    rewardGems: 6,
   },
   {
     id: 'ach_damage_800',
@@ -1389,7 +1389,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'meteor_burst',
     unlockName: '報酬スキル『☄️ メテオバースト』',
     unlockEffectDesc: '【1T詠唱】1ターン詠唱後に敵全体へ ATK×4.50 ダメージ＆行動ゲージ -50 遅延を与える究極魔法。',
-    rewardGems: 35,
+    rewardGems: 7,
   },
   {
     id: 'ach_clear_1',
@@ -1401,7 +1401,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_abyss_crown',
     unlockName: 'レリック『👑 星喰みの覇王冠』',
     unlockEffectDesc: '全ステータス(HP/ATK/SPD) +20% ＆ 自分の手番ごとに最大HPの 10% を自動回復する。',
-    rewardGems: 60,
+    rewardGems: 12,
   },
   {
     id: 'ach_runs_2',
@@ -1413,7 +1413,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_gold_pouch',
     unlockName: 'レリック『💰 探求者の魔石袋』',
     unlockEffectDesc: '全ステータス +5% ＆ 帰還時の獲得魔石ボーナス +15%（ショップ用資金集めに最適）。',
-    rewardGems: 20,
+    rewardGems: 4,
   },
   {
     id: 'ach_runs_5',
@@ -1425,7 +1425,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_counter_thorn',
     unlockName: 'レリック『🌵 荊棘の護符』',
     unlockEffectDesc: '最大HP +14% ＆ 被ダメージ -6% ＆ 会心ダメージ +15%。',
-    rewardGems: 30,
+    rewardGems: 6,
   },
   {
     id: 'ach_runs_10',
@@ -1437,7 +1437,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_dodge_sandal',
     unlockName: 'レリック『💨 陽動の疾風靴』',
     unlockEffectDesc: '回避率 +14% ＆ 各バトル開始時の初期行動ゲージ +18。',
-    rewardGems: 40,
+    rewardGems: 8,
   },
   {
     id: 'ach_kill_15',
@@ -1449,7 +1449,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_quick_quiver',
     unlockName: 'レリック『🏹 速射の矢筒』',
     unlockEffectDesc: '素早さ(SPD) +14% ＆ 全与ダメージ +8%。',
-    rewardGems: 30,
+    rewardGems: 6,
   },
   {
     id: 'ach_kill_35',
@@ -1461,7 +1461,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_rage_gauntlet',
     unlockName: 'レリック『🥊 破壊の籠手』',
     unlockEffectDesc: '攻撃力(ATK) +24% ＆ 会心ダメージ +30%。',
-    rewardGems: 45,
+    rewardGems: 9,
   },
   {
     id: 'ach_kill_80',
@@ -1473,7 +1473,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_chronos_eye',
     unlockName: 'レリック『👁️ 刻神の魔眼』',
     unlockEffectDesc: '素早さ +22% ＆ 全攻撃に「敵ゲージ -14 遅延」付与 ＆ 遅延スキル効果 +12。',
-    rewardGems: 80,
+    rewardGems: 16,
   },
   {
     id: 'ach_skill_25',
@@ -1485,7 +1485,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_miracle_bell',
     unlockName: 'レリック『🔔 奇跡の聖鈴』',
     unlockEffectDesc: '最大HP +10% ＆ 素早さ +10% ＆ 行動後12%の確率で行動ゲージが 50 残る。',
-    rewardGems: 35,
+    rewardGems: 7,
   },
   {
     id: 'ach_skill_60',
@@ -1497,7 +1497,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'starlight_overdrive',
     unlockName: '報酬スキル『🌠 星屑のオーバードライブ』',
     unlockEffectDesc: '敵全体に ATK×1.75(会心+30%/ゲージ-15)を叩き込み、味方全体の行動ゲージ +25 加速！',
-    rewardGems: 55,
+    rewardGems: 11,
   },
   {
     id: 'ach_damage_3000',
@@ -1509,7 +1509,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_mystic_tome',
     unlockName: 'レリック『📘 賢者の魔導書』',
     unlockEffectDesc: '全攻撃・スキルの与ダメージ +22% ＆ クリティカル率 +4%。',
-    rewardGems: 40,
+    rewardGems: 8,
   },
   {
     id: 'ach_damage_12000',
@@ -1521,7 +1521,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_overload_core',
     unlockName: 'レリック『💎 臨界の核晶』',
     unlockEffectDesc: '全与ダメージ +28% ＆ クリティカル率 +8% ＆ 会心ダメージ +45%。',
-    rewardGems: 85,
+    rewardGems: 17,
   },
   {
     id: 'ach_floor_5',
@@ -1533,7 +1533,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_moon_pendant',
     unlockName: 'レリック『🌙 月光のペンダント』',
     unlockEffectDesc: '毎ターン最大HPの 5% 自動回復 ＆ 回避率 +8%。',
-    rewardGems: 40,
+    rewardGems: 8,
   },
   {
     id: 'ach_floor_10',
@@ -1545,7 +1545,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'relic_seraph_wing',
     unlockName: 'レリック『🪽 熾天使の翼』',
     unlockEffectDesc: '回避率 +16% ＆ 毎ターンHP 8% 自動回復 ＆ 22%の確率で行動後ゲージ 50 残存。',
-    rewardGems: 90,
+    rewardGems: 18,
   },
   {
     id: 'ach_clear_3',
@@ -1557,7 +1557,7 @@ export const ACHIEVEMENTS = [
     unlockId: 'crimson_eclipse',
     unlockName: '報酬スキル『🌑 紅蓮の蝕光』',
     unlockEffectDesc: '【1T詠唱】敵全体に ATK×3.90(会心+25%) を放ち、自身のHPを最大HPの25%回復する究極魔法。',
-    rewardGems: 100,
+    rewardGems: 20,
   },
 
   // === クリア階層・撃破数・最大ダメージなどのキリ番マイルストーン実績 ===
@@ -1571,7 +1571,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '初突破ボーナス魔石',
     unlockEffectDesc: 'チュートリアル探索を乗り越えた証。追加の魔石を受け取れる！',
-    rewardGems: 15,
+    rewardGems: 3,
   },
   {
     id: 'ach_clear_floor_5',
@@ -1583,7 +1583,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '5Fクリア記念魔石',
     unlockEffectDesc: '最初のボス階層を突破した証として魔石を獲得！',
-    rewardGems: 50,
+    rewardGems: 10,
   },
   {
     id: 'ach_clear_floor_10',
@@ -1595,7 +1595,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '10Fクリア記念魔石',
     unlockEffectDesc: 'Floor 10 の強大な古竜を撃破した栄誉の報酬！',
-    rewardGems: 100,
+    rewardGems: 20,
   },
   {
     id: 'ach_clear_floor_15',
@@ -1607,7 +1607,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '15Fクリア記念魔石',
     unlockEffectDesc: '幾多の強敵を乗り越えた冒険者への大報酬！',
-    rewardGems: 150,
+    rewardGems: 30,
   },
   {
     id: 'ach_clear_floor_20',
@@ -1618,8 +1618,8 @@ export const ACHIEVEMENTS = [
     unlockKind: 'milestone',
     unlockId: null,
     unlockName: '20Fクリア記念魔石',
-    unlockEffectDesc: 'Floor 20 クリア達成の栄冠！大量の魔石を獲得！',
-    rewardGems: 220,
+    unlockEffectDesc: 'Floor 20 クリア達成の栄冠！魔石を獲得！',
+    rewardGems: 45,
   },
   {
     id: 'ach_clear_floor_30',
@@ -1631,7 +1631,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '30Fクリア記念魔石',
     unlockEffectDesc: '絶え間ない適応スケーリングを制して Floor 30 を踏破！',
-    rewardGems: 350,
+    rewardGems: 70,
   },
   {
     id: 'ach_clear_floor_50',
@@ -1643,7 +1643,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '50Fクリア記念魔石',
     unlockEffectDesc: '前人未踏の Floor 50 クリアを達成した頂点の証！',
-    rewardGems: 600,
+    rewardGems: 120,
   },
   {
     id: 'ach_floor_15',
@@ -1655,7 +1655,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '15F到達ボーナス魔石',
     unlockEffectDesc: 'さらなる深層へ足を踏み入れた探求者の褒賞。',
-    rewardGems: 90,
+    rewardGems: 18,
   },
   {
     id: 'ach_floor_20',
@@ -1667,7 +1667,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '20F到達ボーナス魔石',
     unlockEffectDesc: 'Floor 20 到達達成の特別ボーナス！',
-    rewardGems: 140,
+    rewardGems: 28,
   },
   {
     id: 'ach_floor_30',
@@ -1679,7 +1679,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '30F到達ボーナス魔石',
     unlockEffectDesc: 'Floor 30 到達達成の特別ボーナス！',
-    rewardGems: 240,
+    rewardGems: 48,
   },
   {
     id: 'ach_floor_50',
@@ -1691,7 +1691,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '50F到達ボーナス魔石',
     unlockEffectDesc: 'Floor 50 到達達成の大褒賞！',
-    rewardGems: 450,
+    rewardGems: 90,
   },
   {
     id: 'ach_floor_100',
@@ -1702,8 +1702,8 @@ export const ACHIEVEMENTS = [
     unlockKind: 'milestone',
     unlockId: null,
     unlockName: '100F到達伝説魔石',
-    unlockEffectDesc: 'Floor 100 到達という偉業に対する破格の魔石！',
-    rewardGems: 1000,
+    unlockEffectDesc: 'Floor 100 到達という偉業に対する貴重な魔石！',
+    rewardGems: 200,
   },
   {
     id: 'ach_kill_10',
@@ -1715,7 +1715,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐10体記念魔石',
     unlockEffectDesc: '最初のキリ番討伐ボーナス！',
-    rewardGems: 20,
+    rewardGems: 4,
   },
   {
     id: 'ach_kill_50',
@@ -1727,7 +1727,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐50体記念魔石',
     unlockEffectDesc: '累計 50体撃破達成のボーナス魔石！',
-    rewardGems: 50,
+    rewardGems: 10,
   },
   {
     id: 'ach_kill_100',
@@ -1739,7 +1739,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐100体記念魔石',
     unlockEffectDesc: '累計 100体撃破達成の大台報酬！',
-    rewardGems: 90,
+    rewardGems: 18,
   },
   {
     id: 'ach_kill_250',
@@ -1751,7 +1751,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐250体記念魔石',
     unlockEffectDesc: '累計 250体撃破達成のボーナス魔石！',
-    rewardGems: 160,
+    rewardGems: 32,
   },
   {
     id: 'ach_kill_500',
@@ -1763,7 +1763,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐500体記念魔石',
     unlockEffectDesc: '累計 500体撃破達成の豪華魔石！',
-    rewardGems: 280,
+    rewardGems: 55,
   },
   {
     id: 'ach_kill_1000',
@@ -1775,7 +1775,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐1000体英雄魔石',
     unlockEffectDesc: '累計 1,000体撃破の偉業を達成！',
-    rewardGems: 500,
+    rewardGems: 100,
   },
   {
     id: 'ach_kill_3000',
@@ -1787,7 +1787,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '討伐3000体伝説魔石',
     unlockEffectDesc: '圧倒的な討伐数に捧げる最高位の魔石！',
-    rewardGems: 1000,
+    rewardGems: 200,
   },
   {
     id: 'ach_maxdmg_100',
@@ -1799,7 +1799,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ100記念魔石',
     unlockEffectDesc: '3桁ダメージを叩き出した記念報酬！',
-    rewardGems: 20,
+    rewardGems: 4,
   },
   {
     id: 'ach_maxdmg_300',
@@ -1811,7 +1811,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ300記念魔石',
     unlockEffectDesc: '鋭い一撃で強敵を穿った記念報酬！',
-    rewardGems: 35,
+    rewardGems: 7,
   },
   {
     id: 'ach_maxdmg_500',
@@ -1823,7 +1823,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ500記念魔石',
     unlockEffectDesc: '500超えの破壊力を発揮した証！',
-    rewardGems: 50,
+    rewardGems: 10,
   },
   {
     id: 'ach_maxdmg_1000',
@@ -1835,7 +1835,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ1,000記念魔石',
     unlockEffectDesc: '1,000ダメージ突破！大台の達成報酬！',
-    rewardGems: 80,
+    rewardGems: 16,
   },
   {
     id: 'ach_maxdmg_3000',
@@ -1847,7 +1847,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ3,000記念魔石',
     unlockEffectDesc: '一撃 3,000 を超える圧倒的火力の証！',
-    rewardGems: 150,
+    rewardGems: 30,
   },
   {
     id: 'ach_maxdmg_10000',
@@ -1859,7 +1859,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ10,000記念魔石',
     unlockEffectDesc: '一撃 10,000 到達の豪快な褒賞！',
-    rewardGems: 300,
+    rewardGems: 60,
   },
   {
     id: 'ach_maxdmg_30000',
@@ -1871,7 +1871,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ30,000記念魔石',
     unlockEffectDesc: '桁違いの威力に到達した究極の報酬！',
-    rewardGems: 600,
+    rewardGems: 120,
   },
   {
     id: 'ach_maxdmg_100000',
@@ -1883,7 +1883,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '最大ダメ10万突破魔石',
     unlockEffectDesc: '10万ダメージ突破という究極の到達点！',
-    rewardGems: 1200,
+    rewardGems: 240,
   },
   {
     id: 'ach_damage_30000',
@@ -1895,7 +1895,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '累計ダメ3万記念魔石',
     unlockEffectDesc: '累計与ダメージ 30,000 達成ボーナス！',
-    rewardGems: 110,
+    rewardGems: 22,
   },
   {
     id: 'ach_damage_100000',
@@ -1907,7 +1907,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '累計ダメ10万記念魔石',
     unlockEffectDesc: '累計与ダメージ 100,000 達成の大褒賞！',
-    rewardGems: 220,
+    rewardGems: 44,
   },
   {
     id: 'ach_damage_500000',
@@ -1919,7 +1919,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '累計ダメ50万記念魔石',
     unlockEffectDesc: '累計与ダメージ 500,000 達成の特別報酬！',
-    rewardGems: 500,
+    rewardGems: 100,
   },
   {
     id: 'ach_damage_1000000',
@@ -1931,7 +1931,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '累計ダメ100万伝説魔石',
     unlockEffectDesc: '累計与ダメージ 100万達成の記念褒賞！',
-    rewardGems: 1000,
+    rewardGems: 200,
   },
   {
     id: 'ach_clear_5',
@@ -1943,7 +1943,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'クリア5回記念魔石',
     unlockEffectDesc: '累計 5回の凱旋帰還を祝う魔石ボーナス！',
-    rewardGems: 120,
+    rewardGems: 24,
   },
   {
     id: 'ach_clear_10',
@@ -1955,7 +1955,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'クリア10回記念魔石',
     unlockEffectDesc: '累計 10回クリア達成の特別報酬！',
-    rewardGems: 220,
+    rewardGems: 44,
   },
   {
     id: 'ach_clear_25',
@@ -1967,7 +1967,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'クリア25回記念魔石',
     unlockEffectDesc: '累計 25回クリアの圧倒的実績報酬！',
-    rewardGems: 450,
+    rewardGems: 90,
   },
   {
     id: 'ach_clear_50',
@@ -1979,7 +1979,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'クリア50回伝説魔石',
     unlockEffectDesc: '累計 50回クリアに贈る最大級の栄誉報酬！',
-    rewardGems: 800,
+    rewardGems: 160,
   },
   {
     id: 'ach_skill_100',
@@ -1991,7 +1991,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'スキル100回記念魔石',
     unlockEffectDesc: '戦術を極め始めた証としての報酬！',
-    rewardGems: 80,
+    rewardGems: 16,
   },
   {
     id: 'ach_skill_300',
@@ -2003,7 +2003,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'スキル300回記念魔石',
     unlockEffectDesc: '累計 300回のスキル発動を祝う報酬！',
-    rewardGems: 180,
+    rewardGems: 36,
   },
   {
     id: 'ach_skill_1000',
@@ -2015,7 +2015,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: 'スキル1000回記念魔石',
     unlockEffectDesc: 'スキル 1,000回行使達成の大褒賞！',
-    rewardGems: 400,
+    rewardGems: 80,
   },
   {
     id: 'ach_runs_25',
@@ -2027,7 +2027,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '出撃25回記念魔石',
     unlockEffectDesc: '25回の冒険を積み重ねた探索者への褒賞！',
-    rewardGems: 70,
+    rewardGems: 14,
   },
   {
     id: 'ach_runs_50',
@@ -2039,7 +2039,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '出撃50回記念魔石',
     unlockEffectDesc: '50回の出撃達成に対する記念報酬！',
-    rewardGems: 130,
+    rewardGems: 26,
   },
   {
     id: 'ach_runs_100',
@@ -2051,7 +2051,7 @@ export const ACHIEVEMENTS = [
     unlockId: null,
     unlockName: '出撃100回記念魔石',
     unlockEffectDesc: '100回の出撃を重ねた不屈の冒険者の証！',
-    rewardGems: 250,
+    rewardGems: 50,
   },
 ];
 
@@ -2141,6 +2141,13 @@ export function getInitialUnlockedIds() {
  */
 export const RELEASE_NOTES = [
   {
+    version: '1.0.5',
+    title: '魔石バランスの調整',
+    items: [
+      '魔石のドロップ数・獲得バランスを調整しました。',
+    ],
+  },
+  {
     version: '1.0.3',
     title: '更新履歴モーダルの実装',
     items: [
@@ -2173,7 +2180,7 @@ export const RELEASE_NOTES = [
     title: '難易度・成長適応スケーリング＆実績拡充',
     items: [
       '育成やレリックの成長に合わせて敵ステータスが段階適応する「戦力適応スケーリング」を導入しました。',
-      '従来のINFERNO基準を標準の「NORMAL」として再設計し、初期・チュートリアルを担う剣士の体力引き上げと初期ポーション3個所持を実装しました。',
+      '標準難易度「NORMAL」を中心にゲームバランスを再設計し、初期・チュートリアルを担う剣士の体力引き上げと初期ポーション3個所持を実装しました。',
       '遅延スキルの連続付与減衰＆敵行動後の最大効果リセットを導入し、到達階層・撃破数・最大ダメージ等のキリ番実績を多数追加しました。',
     ],
   },

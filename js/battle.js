@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.4';
-import { computePlayerBaseStats } from './storage.js?v=1.0.4';
-import { extractSingleEmoji } from './emojis.js?v=1.0.4';
+} from './data.js?v=1.0.5';
+import { computePlayerBaseStats } from './storage.js?v=1.0.5';
+import { extractSingleEmoji } from './emojis.js?v=1.0.5';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -2675,14 +2675,34 @@ export function retreatRun(state) {
 function computeRawGemComponents(state) {
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
   const floors = Math.max(1, Number(state.floor) || 1);
-  const bosses = Number(state.bossesDefeated) || 0;
-  const kills = Number(state.runStats?.kills) || 0;
-  const floorGems = floors * 12;
-  const bossGems = bosses * 25;
-  const killGems = kills * 3;
-  const clearBonus = 35;
+  const bosses = Math.max(0, Number(state.bossesDefeated) || 0);
+  const kills = Math.max(0, Number(state.runStats?.kills) || 0);
+  const clearedFloors = Math.max(
+    Math.max(0, Number(state.maxClearedFloor) || 0),
+    Math.max(0, floors - 1)
+  );
+
+  // 1体も倒さず・1階層もクリアしていない状態での帰還は魔石獲得 0
+  if (kills === 0 && clearedFloors === 0 && bosses === 0) {
+    return {
+      diff,
+      floors,
+      clearedFloors: 0,
+      bosses: 0,
+      floorGems: 0,
+      bossGems: 0,
+      killGems: 0,
+      clearBonus: 0,
+      rawTotal: 0,
+    };
+  }
+
+  const floorGems = clearedFloors * 2;
+  const bossGems = bosses * 6;
+  const killGems = kills * 1;
+  const clearBonus = bosses > 0 ? 6 : 0;
   const rawTotal = (floorGems + bossGems + killGems + clearBonus) * (diff.gemMul || 1.0);
-  return { diff, floors, bosses, floorGems, bossGems, killGems, clearBonus, rawTotal };
+  return { diff, floors, clearedFloors, bosses, floorGems, bossGems, killGems, clearBonus, rawTotal };
 }
 
 /** 帰還区分 ('boss_clear': 100%, 'retreat': 75%, 'defeat': 50%) に応じた基礎獲得魔石を計算 */
@@ -2695,7 +2715,8 @@ export function previewCurrentBaseGems(state, returnMode = 'boss_clear') {
       : returnMode || 'boss_clear';
   const rate = mode === 'boss_clear' ? 1.0 : mode === 'retreat' ? 0.75 : 0.5;
   const { rawTotal } = computeRawGemComponents(state);
-  return Math.max(1, Math.round(rawTotal * rate));
+  if (rawTotal <= 0) return 0;
+  return Math.max(0, Math.round(rawTotal * rate));
 }
 
 function finalizeRun(state, outcome = 'defeat') {
