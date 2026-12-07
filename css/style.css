@@ -1422,16 +1422,16 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .upgrade-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 0.4rem;
 }
 
-.upgrade-buy-btn {
-  flex: 1 1 auto;
+.upgrade-buy-btn,
+.upgrade-bulk-btn {
+  width: 100%;
 }
 
 .upgrade-bulk-btn {
-  flex: 0 1 auto;
   white-space: nowrap;
   font-family: var(--font-mono);
 }
