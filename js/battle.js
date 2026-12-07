@@ -13,9 +13,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.15';
-import { computePlayerBaseStats } from './storage.js?v=1.0.15';
-import { extractSingleEmoji } from './emojis.js?v=1.0.15';
+} from './data.js?v=1.0.16';
+import { computePlayerBaseStats } from './storage.js?v=1.0.16';
+import { extractSingleEmoji } from './emojis.js?v=1.0.16';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -90,6 +90,7 @@ export function getEffectiveSkillForActor(actor, skillId) {
         ...base,
         selfBuff: {
           type: 'guard',
+          buffKey: 'guard',
           name: '防御(被ダメ-50% 残4T)',
           baseLabel: '防御(被ダメ-50%)',
           value: 0.5,
@@ -109,6 +110,50 @@ export function getEffectiveSkillForActor(actor, skillId) {
     }
   }
   return base;
+}
+
+/** バフ名末尾の「 残XT」表記を取り除き、由来判定用の基礎ラベルを返す */
+function stripBuffTurnLabel(name) {
+  return typeof name === 'string' ? name.replace(/\s*残\d+T$/, '').trim() : '';
+}
+
+/** 2つのバフが同一スキル／同一効果由来かを判定する（別種バフの重ねがけ許可と既存長ターン保護用） */
+function isSameBuffSource(existing, incoming) {
+  if (!existing || !incoming) return false;
+  if (existing.buffKey && incoming.buffKey) {
+    return existing.buffKey === incoming.buffKey;
+  }
+  if (existing.type !== incoming.type) return false;
+  const baseA = existing.baseLabel || stripBuffTurnLabel(existing.name);
+  const baseB = incoming.baseLabel || stripBuffTurnLabel(incoming.name);
+  if (baseA && baseB) return baseA === baseB;
+  return true;
+}
+
+/**
+ * ユニットへバフを付与・重ねがけする共通ヘルパー。
+ * 異なるスキルや効果由来のバフは同カテゴリ(type)でも上書きせず共存させ、同一由来のもののみ更新する。
+ */
+function applyUnitBuff(target, rawBuff, sourceKey = null, opts = {}) {
+  if (!target || !rawBuff) return { buff: null, applied: false };
+  target.buffs = target.buffs || [];
+  const baseLabel = rawBuff.baseLabel || stripBuffTurnLabel(rawBuff.name);
+  const buffKey =
+    rawBuff.buffKey || sourceKey || (baseLabel ? `${rawBuff.type}:${baseLabel}` : rawBuff.type);
+  const nextBuff = { ...rawBuff, buffKey };
+
+  const existingIdx = target.buffs.findIndex((b) => isSameBuffSource(b, nextBuff));
+  if (existingIdx >= 0) {
+    const existing = target.buffs[existingIdx];
+    if (!opts.forceReplace && (existing.turns || 1) > (nextBuff.turns || 1)) {
+      // 既に残ターンの長い同一バフ（ナイトの4T軽減など）を短い効果で短縮上書きしない
+      return { buff: existing, applied: false };
+    }
+    target.buffs[existingIdx] = nextBuff;
+    return { buff: nextBuff, applied: true };
+  }
+  target.buffs.push(nextBuff);
+  return { buff: nextBuff, applied: true };
 }
 
 /**
@@ -341,6 +386,9 @@ export function getEffectiveStats(unit) {
       tricksterChance: 0,
       turnRegenRatio: 0,
       passiveDmgReduction: 0,
+      guardMul: 1,
+      guardDmgReduction: 0,
+      totalDmgReduction: 0,
       damageBonusMul: 1,
       relicGemBonus: 0,
     };
@@ -449,6 +497,8 @@ export function getEffectiveStats(unit) {
 
   let accuracyAdd = 0;
   let dmgRedAdd = 0;
+  let guardMul = 1.0;
+  let hasGuardBuff = false;
   let hasAtkUpBuff = false;
   for (const b of unit.buffs || []) {
     if (b.type === 'atk_up') {
@@ -467,6 +517,15 @@ export function getEffectiveStats(unit) {
     if (b.type === 'acc_up') accuracyAdd += b.value || 0;
     if (b.accuracyBonus) accuracyAdd += b.accuracyBonus;
     if (b.dmgReduction) dmgRedAdd += b.dmgReduction;
+    if (b.type === 'guard') {
+      hasGuardBuff = true;
+      const red = Math.max(0, Math.min(0.9, Number(b.value ?? 0.5) || 0));
+      guardMul *= 1 - red;
+    }
+  }
+  if (hasGuardBuff) {
+    // 聖盾・絶対挑発の完全無敵と差別化するため、ガード系バフ重複による軽減上限は85%とする
+    guardMul = Math.max(0.15, guardMul);
   }
 
   // ジョブ固有パッシブ：剣士『剣気集中』（攻撃バフ中さらに+15%）
@@ -510,6 +569,16 @@ export function getEffectiveStats(unit) {
             (JOBS[unit.jobId]?.statMods?.accuracyAdd || 0)
         ));
 
+  const passiveDmgRed = Math.min(
+    0.75,
+    (isKnight ? 0.15 : 0) +
+      dmgRedAdd +
+      ironCnt * 0.07 +
+      guardianCnt * 0.08 +
+      bucklerCnt * 0.04 +
+      thornCnt * 0.06
+  );
+
   return {
     maxHp: resolvedMaxHp,
     atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
@@ -528,15 +597,10 @@ export function getEffectiveStats(unit) {
     featherChance: Math.min(0.85, baseFeatherChance + prismCnt * 0.18 + bellCnt * 0.12 + seraphCnt * 0.22),
     tricksterChance: isTrickster ? 0.22 : 0,
     turnRegenRatio: crownCnt * 0.10 + regenCnt * 0.06 + moonCnt * 0.05 + seraphCnt * 0.08,
-    passiveDmgReduction: Math.min(
-      0.75,
-      (isKnight ? 0.15 : 0) +
-        dmgRedAdd +
-        ironCnt * 0.07 +
-        guardianCnt * 0.08 +
-        bucklerCnt * 0.04 +
-        thornCnt * 0.06
-    ),
+    passiveDmgReduction: passiveDmgRed,
+    guardMul,
+    guardDmgReduction: 1 - guardMul,
+    totalDmgReduction: 1 - guardMul * (1 - passiveDmgRed),
     damageBonusMul:
       1 +
       lensCnt * 0.12 +
@@ -738,8 +802,11 @@ function spawnSummonForOwner(state, owner, summonKey) {
     existingSame.maxHp = effSummon.maxHp;
     existingSame.hp = existingSame.maxHp;
     existingSame.gauge = Math.min(150, existingSame.gauge + 70);
-    existingSame.buffs = (existingSame.buffs || []).filter((b) => b.type !== 'atk_up');
-    existingSame.buffs.push({ type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 });
+    applyUnitBuff(
+      existingSame,
+      { type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 },
+      'summon_resonate'
+    );
     appendBattleLog(
       state,
       `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+35%＆ゲージ+70加速！`,
@@ -1656,7 +1723,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
-  const justAppliedBuffTypes = new Set();
+  const justAppliedBuffs = new Set();
   let tarotBonusGauge = 0;
 
   // 1. 攻撃ダメージ・遅延処理
@@ -1799,16 +1866,20 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     // アーチャー固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率と命中率が蓄積上昇（最大3重複）
     if (actor.jobId === 'archer' && actor.alive) {
       actor.aimStacks = Math.min(3, (actor.aimStacks || 0) + 1);
-      actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'archer_focus');
-      actor.buffs.push({
-        type: 'archer_focus',
-        name: `鷹の目×${actor.aimStacks}(会心+${actor.aimStacks * 12}%・命中+${actor.aimStacks * 8}%)`,
-        value: actor.aimStacks * 0.12,
-        critBonus: actor.aimStacks * 0.12,
-        accuracyBonus: actor.aimStacks * 0.08,
-        turns: 3,
-      });
-      justAppliedBuffTypes.add('archer_focus');
+      const focusRes = applyUnitBuff(
+        actor,
+        {
+          type: 'archer_focus',
+          name: `鷹の目×${actor.aimStacks}(会心+${actor.aimStacks * 12}%・命中+${actor.aimStacks * 8}%)`,
+          value: actor.aimStacks * 0.12,
+          critBonus: actor.aimStacks * 0.12,
+          accuracyBonus: actor.aimStacks * 0.08,
+          turns: 3,
+        },
+        'archer_focus',
+        { forceReplace: true }
+      );
+      if (focusRes.applied && focusRes.buff) justAppliedBuffs.add(focusRes.buff);
     }
 
     // アルカナ『アルカナ・ルーレット』の大アルカナランダム効果
@@ -1816,9 +1887,12 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       const tarotRoll = Math.random();
       if (tarotRoll < 1 / 3) {
         // 【愚者】回避+25%(2T) ＆ 自身ゲージ+35
-        actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'evade_up');
-        actor.buffs.push({ type: 'evade_up', name: '愚者の舞(回避+25%)', value: 0.25, turns: 2 });
-        justAppliedBuffTypes.add('evade_up');
+        const foolRes = applyUnitBuff(
+          actor,
+          { type: 'evade_up', name: '愚者の舞(回避+25%)', value: 0.25, turns: 2 },
+          'arcana_fool'
+        );
+        if (foolRes.applied && foolRes.buff) justAppliedBuffs.add(foolRes.buff);
         tarotBonusGauge += 35;
         impacts.push({
           targetId: actor.id,
@@ -1835,9 +1909,12 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         // 【魔術師】味方全体に会心+20%(2T) ＆ 生きている敵全体へ追撃
         const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
         for (const p of alivePlayers) {
-          p.buffs = (p.buffs || []).filter((b) => b.type !== 'crit_up');
-          p.buffs.push({ type: 'crit_up', name: '魔術師の導き(会心+20%)', value: 0.20, turns: 2 });
-          if (p.id === actor.id) justAppliedBuffTypes.add('crit_up');
+          const magRes = applyUnitBuff(
+            p,
+            { type: 'crit_up', name: '魔術師の導き(会心+20%)', value: 0.20, turns: 2 },
+            'arcana_magician'
+          );
+          if (p.id === actor.id && magRes.applied && magRes.buff) justAppliedBuffs.add(magRes.buff);
           impacts.push({ targetId: p.id, targetName: p.name, buffName: '会心+20%' });
         }
         const remainEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
@@ -2069,13 +2146,13 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
             ? { ...rawBuff }
             : null;
         if (buffToApply) {
-          const existingSame = (target.buffs || []).find((b) => b.type === buffToApply.type);
-          // 既に残ターンの長い同種バフ（ナイトの4T軽減など）を1Tバフで短縮上書きしない
-          if (!existingSame || (existingSame.turns || 1) <= (buffToApply.turns || 1)) {
-            target.buffs = (target.buffs || []).filter((b) => b.type !== buffToApply.type);
-            target.buffs.push(buffToApply);
+          const buffSourceKey = skill.isCopiedSkill
+            ? `copied:${skill.name}:${buffToApply.type}`
+            : skill.id;
+          const buffRes = applyUnitBuff(target, buffToApply, buffSourceKey);
+          if (target.id === actor.id && buffRes.applied && buffRes.buff) {
+            justAppliedBuffs.add(buffRes.buff);
           }
-          if (target.id === actor.id) justAppliedBuffTypes.add(buffToApply.type);
         }
 
         impacts.push({
@@ -2089,10 +2166,12 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         });
       }
     } else if (skill.selfBuff && actor.alive) {
-      // 敵対象スキル（例：コピーした陽炎の斬撃など）に付随する自己バフを確実に術者本人へ付与
-      actor.buffs = (actor.buffs || []).filter((b) => b.type !== skill.selfBuff.type);
-      actor.buffs.push({ ...skill.selfBuff });
-      justAppliedBuffTypes.add(skill.selfBuff.type);
+      // 敵対象スキル（例：エイムショット／コピーした陽炎の斬撃など）に付随する自己バフを他の種別と重ねがけで付与
+      const selfBuffKey = skill.isCopiedSkill
+        ? `copied:${skill.name}:${skill.selfBuff.type}`
+        : skill.id;
+      const buffRes = applyUnitBuff(actor, skill.selfBuff, selfBuffKey);
+      if (buffRes.applied && buffRes.buff) justAppliedBuffs.add(buffRes.buff);
       impacts.push({
         targetId: actor.id,
         targetName: actor.name,
@@ -2176,8 +2255,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         su.gauge = Math.min(150, su.gauge + sHaste);
       }
       if (skill.summonBuff) {
-        su.buffs = (su.buffs || []).filter((b) => b.type !== skill.summonBuff.type);
-        su.buffs.push({ ...skill.summonBuff });
+        applyUnitBuff(su, skill.summonBuff, skill.id);
       }
       impacts.push({
         targetId: su.id,
@@ -2204,7 +2282,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         b.type === 'guard' ||
         b.type === 'invincible_taunt' ||
         b.type === 'mimic_copied' ||
-        justAppliedBuffTypes.has(b.type)
+        justAppliedBuffs.has(b)
       ) {
         return true;
       }
@@ -2559,8 +2637,11 @@ export function executeEnemyTurn(state) {
     );
   } else if (actor.enemyKey === 'mirage' && Math.random() < 0.45) {
     actionName = '陽炎の斬撃';
-    actor.buffs = (actor.buffs || []).filter((b) => b.type !== 'evade_up');
-    actor.buffs.push({ type: 'evade_up', name: '陽炎(回避+15%)', value: 0.15, turns: 2 });
+    applyUnitBuff(
+      actor,
+      { type: 'evade_up', name: '陽炎(回避+15%)', value: 0.15, turns: 2 },
+      'mirage_haze'
+    );
     const target = pickWeightedPlayerTarget(alivePlayers);
     const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.0, effEnemy.accuracy);
     if (dmg.invincible) sfx = 'guard';
@@ -2895,10 +2976,18 @@ export function executeSummonTurn(state) {
     }
   }
 
-  actor.buffs = (actor.buffs || []).filter((b) => !(b.type === 'atk_up' && b.turns <= 1));
-  for (const b of actor.buffs) {
-    if (!b.persistentFloor && b.turns > 1) b.turns -= 1;
-  }
+  actor.buffs = (actor.buffs || []).flatMap((b) => {
+    if (
+      b.persistentFloor ||
+      b.type === 'guard' ||
+      b.type === 'invincible_taunt' ||
+      b.type === 'mimic_copied'
+    ) {
+      return [b];
+    }
+    if ((b.turns || 1) <= 1) return [];
+    return [{ ...b, turns: b.turns - 1 }];
+  });
 
   actor.gauge = Math.min(140, Math.max(0, actor.gauge - 100));
 
@@ -2971,8 +3060,8 @@ function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0) {
   }
 
   const variance = 0.92 + Math.random() * 0.16;
-  const hasGuard = (player.buffs || []).some((b) => b.type === 'guard');
-  const guardMul = hasGuard ? 0.5 : 1.0;
+  const guardMul = effP.guardMul ?? 1.0;
+  const hasGuard = (effP.guardDmgReduction || 0) > 0;
   const passiveMul = 1 - (effP.passiveDmgReduction || 0);
   const damage = Math.max(1, Math.round(rawAtk * variance * guardMul * passiveMul));
   player.hp = Math.max(0, player.hp - damage);

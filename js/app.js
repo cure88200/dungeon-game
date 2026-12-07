@@ -15,12 +15,12 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.15';
+} from './data.js?v=1.0.16';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.15';
+} from './emojis.js?v=1.0.16';
 import {
   getSessionClientId,
   loadSaveData,
@@ -41,7 +41,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.15';
+} from './storage.js?v=1.0.16';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -63,9 +63,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.15';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.15';
-import { sound } from './audio.js?v=1.0.15';
+} from './battle.js?v=1.0.16';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.16';
+import { sound } from './audio.js?v=1.0.16';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4894,8 +4894,18 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
     const critPct = Math.round((eff.critRate || 0) * 100);
     const critDmgPct = Math.round((eff.critDmg || 1.5) * 100);
     parts.push(`会心率 ${critPct}% (威力 ${critDmgPct}%)`);
-    if (eff.passiveDmgReduction > 0) {
-      parts.push(`被ダメ軽減 ${Math.round(eff.passiveDmgReduction * 100)}%`);
+    const isInvincible = (unit.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
+    const passiveRedPct = Math.round((eff.passiveDmgReduction || 0) * 100);
+    const guardRedPct = Math.round((eff.guardDmgReduction || 0) * 100);
+    const totalRedPct = Math.round((eff.totalDmgReduction || 0) * 100);
+    if (isInvincible) {
+      parts.push('完全無敵 (被ダメ無効)');
+    } else if (guardRedPct > 0 && passiveRedPct > 0) {
+      parts.push(`被ダメ軽減 合計${totalRedPct}% (常時${passiveRedPct}%×ガード${guardRedPct}%)`);
+    } else if (guardRedPct > 0) {
+      parts.push(`ガード被ダメ軽減 ${guardRedPct}%`);
+    } else if (passiveRedPct > 0) {
+      parts.push(`被ダメ軽減 ${passiveRedPct}%`);
     }
     if (eff.lifesteal > 0) parts.push(`吸収 ${Math.round(eff.lifesteal * 100)}%`);
     if (eff.turnRegenRatio > 0) parts.push(`再生 ${Math.round(eff.turnRegenRatio * 100)}%/T`);
