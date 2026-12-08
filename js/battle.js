@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.22';
-import { computePlayerBaseStats } from './storage.js?v=1.0.22';
-import { extractSingleEmoji } from './emojis.js?v=1.0.22';
+} from './data.js?v=1.0.23';
+import { computePlayerBaseStats } from './storage.js?v=1.0.23';
+import { extractSingleEmoji } from './emojis.js?v=1.0.23';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -1709,15 +1709,19 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
       return { ok: false, reason: 'すでにこのターン「鷹の羽」の効果が発動中です。' };
     }
     const critBonus = itemDef.critUpBonus ?? 0.40;
+    const accBonus = itemDef.accUpBonus ?? 0.40;
     const turns = itemDef.critUpTurns ?? 1;
     const critPct = Math.round(critBonus * 100);
+    const accPct = Math.round(accBonus * 100);
     applyUnitBuff(
       actor,
       {
         type: 'crit_up',
         buffKey: 'item_hawk_feather',
-        name: `鷹の羽(会心+${critPct}%)`,
+        name: `鷹の羽(会心+${critPct}%・命中+${accPct}%)`,
         value: critBonus,
+        critBonus,
+        accuracyBonus: accBonus,
         turns,
       },
       'item_hawk_feather',
@@ -1729,12 +1733,12 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
       {
         targetId: actor.id,
         targetName: actor.name,
-        buffName: `会心+${critPct}% (${turns}T)`,
+        buffName: `会心+${critPct}%・命中+${accPct}% (${turns}T)`,
       },
     ];
     appendBattleLog(
       state,
-      `🪶 ${actor.name}は『${itemDef.name}』を使用（ターン消費なし）！ ${turns}Tの間会心率+${critPct}%！（残 ${actor.items[itemId]}個）`,
+      `🪶 ${actor.name}は『${itemDef.name}』を使用（ターン消費なし）！ ${turns}Tの間会心率+${critPct}%・命中率+${accPct}%！（残 ${actor.items[itemId]}個）`,
       'buff'
     );
   } else if (itemId === 'curse_charm') {

@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.22';
+} from './data.js?v=1.0.23';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.22';
+} from './emojis.js?v=1.0.23';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.22';
+} from './storage.js?v=1.0.23';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -75,9 +75,9 @@ import {
   buyPreBossMerchantItem,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.22';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.22';
-import { sound } from './audio.js?v=1.0.22';
+} from './battle.js?v=1.0.23';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.23';
+import { sound } from './audio.js?v=1.0.23';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
