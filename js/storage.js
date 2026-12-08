@@ -9,9 +9,10 @@ import {
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   SHOP_ITEMS,
+  CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.18';
-import { extractSingleEmoji } from './emojis.js?v=1.0.18';
+} from './data.js?v=1.0.19';
+import { extractSingleEmoji } from './emojis.js?v=1.0.19';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -69,6 +70,7 @@ export function createDefaultSave() {
     preferredDifficulty: 'normal',
     gems: 20, // 初回から少し育成を試せるよう初期魔石を20付与
     potionStock: 3, // 初回から回復ポーション3個を所持して出撃可能
+    itemStocks: sanitizeItemStocks(null, 3),
     jobUpgrades,
     stats: {
       totalKills: 0,
@@ -84,6 +86,22 @@ export function createDefaultSave() {
     completedAchievements: [],
     updatedAt: Date.now(),
   };
+}
+
+/** 各消費アイテムのストック数マップをサニタイズする（旧セーブ potionStock との互換保持） */
+export function sanitizeItemStocks(rawStocks, legacyPotionStock = null) {
+  const res = {};
+  for (const [id, def] of Object.entries(CONSUMABLE_ITEMS)) {
+    let val = rawStocks && typeof rawStocks === 'object' ? rawStocks[id] : undefined;
+    if (val === undefined && id === 'potion' && legacyPotionStock !== null && legacyPotionStock !== undefined) {
+      val = legacyPotionStock;
+    }
+    if (val === undefined) {
+      val = def.initialStock || 0;
+    }
+    res[id] = Math.max(0, Math.floor(Number(val) || 0));
+  }
+  return res;
 }
 
 /** セーブデータの正規化・欠損補完（v1/v2セーブの後方互換含む） */
@@ -142,6 +160,11 @@ export function normalizeSaveData(raw) {
       ? Boolean(raw.playerNameCustomized)
       : !/^冒険者\d{3}$/.test(resolvedName);
 
+  const normalizedItemStocks = sanitizeItemStocks(
+    raw.itemStocks,
+    raw.potionStock ?? def.potionStock
+  );
+
   return {
     version: 3,
     playerName: resolvedName,
@@ -150,7 +173,8 @@ export function normalizeSaveData(raw) {
     selectedJobId: validJobId,
     preferredDifficulty: validDifficulty,
     gems: Math.max(0, Math.floor(Number(raw.gems ?? def.gems) || 0)),
-    potionStock: Math.max(0, Math.floor(Number(raw.potionStock ?? def.potionStock) || 0)),
+    potionStock: normalizedItemStocks.potion,
+    itemStocks: normalizedItemStocks,
     jobUpgrades: normalizedJobUpgrades,
     stats: {
       totalKills: Math.max(0, Math.floor(Number(raw.stats?.totalKills) || 0)),
@@ -347,43 +371,98 @@ export function resetJobUpgrade(jobId, upgradeId) {
   return { ok: true, save: saved, prevLevel: curLv, totalSpent, refundGems };
 }
 
-/** 拠点ショップで回復ポーション3個セットを購入する（◆3 で 3つ増加） */
-export function purchasePotionPack() {
+/** 拠点ショップで消費アイテムパックを購入する */
+export function purchaseShopItem(shopItemId = 'potion_pack') {
   const save = loadSaveData();
-  const pack = SHOP_ITEMS.potion_pack;
-  const cost = pack?.costGems ?? 3;
-  const qty = pack?.packQuantity ?? 3;
+  const pack = SHOP_ITEMS[shopItemId];
+  if (!pack || !pack.itemId || !CONSUMABLE_ITEMS[pack.itemId]) {
+    return { ok: false, reason: '存在しないショップ商品です。', save };
+  }
+  const cost = pack.costGems ?? 3;
+  const qty = pack.packQuantity ?? 3;
   if (save.gems < cost) {
     return { ok: false, reason: `星屑の魔石が足りません（必要: ◆${cost}）`, save };
   }
   save.gems -= cost;
-  save.potionStock = (save.potionStock || 0) + qty;
+  save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
+  save.itemStocks[pack.itemId] = (save.itemStocks[pack.itemId] || 0) + qty;
+  save.potionStock = save.itemStocks.potion;
   const saved = saveDataToStorage(save);
-  return { ok: true, save: saved, added: qty, cost };
+  return { ok: true, save: saved, added: qty, cost, itemId: pack.itemId, shopItem: pack };
 }
 
-/** ダンジョン出撃時に拠点ストックから最大 maxCarry 個まで持ち込み分を引き落とす */
-export function consumeRunEntryPotions(maxCarry = 3) {
+/** 拠点ショップで回復ポーション3個セットを購入する（後方互換ラッパー） */
+export function purchasePotionPack() {
+  return purchaseShopItem('potion_pack');
+}
+
+/** ダンジョン出撃時に拠点ストックから各消費アイテムを最大持込数(各種3個)まで引き落とす */
+export function consumeRunEntryItems(carryOverrideMap = null) {
   const save = loadSaveData();
-  const cap = Math.max(0, Math.floor(Number(maxCarry) || 0));
-  const stock = Math.max(0, Math.floor(Number(save.potionStock) || 0));
-  const brought = Math.min(cap, stock);
-  if (brought > 0) {
-    save.potionStock = stock - brought;
+  save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
+  const brought = {};
+  let changed = false;
+
+  for (const [id, def] of Object.entries(CONSUMABLE_ITEMS)) {
+    let cap = Math.max(0, Math.floor(Number(def.maxCarryPerRun) || 3));
+    if (carryOverrideMap && typeof carryOverrideMap === 'object') {
+      cap = Math.min(cap, Math.max(0, Math.floor(Number(carryOverrideMap[id]) || 0)));
+    }
+    const stock = Math.max(0, Math.floor(Number(save.itemStocks[id]) || 0));
+    const take = Math.min(cap, stock);
+    brought[id] = take;
+    if (take > 0) {
+      save.itemStocks[id] = stock - take;
+      changed = true;
+    }
+  }
+
+  save.potionStock = save.itemStocks.potion;
+  if (changed) {
     saveDataToStorage(save);
   }
   return { brought, save: loadSaveData() };
 }
 
-/** ダンジョン帰還・終了時に未使用のポーションを拠点ストックへ返却する */
-export function returnUnusedPotionsToStock(remainingCount = 0) {
-  const safeRem = Math.max(0, Math.floor(Number(remainingCount) || 0));
+/** ダンジョン出撃時に拠点ストックから最大 maxCarry 個までポーションを引き落とす（後方互換） */
+export function consumeRunEntryPotions(maxCarry = 3) {
   const save = loadSaveData();
-  if (safeRem > 0) {
-    save.potionStock = (save.potionStock || 0) + safeRem;
+  save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
+  const cap = Math.max(0, Math.floor(Number(maxCarry) || 0));
+  const stock = Math.max(0, Math.floor(Number(save.itemStocks.potion) || 0));
+  const brought = Math.min(cap, stock);
+  if (brought > 0) {
+    save.itemStocks.potion = stock - brought;
+    save.potionStock = save.itemStocks.potion;
+    saveDataToStorage(save);
+  }
+  return { brought, save: loadSaveData() };
+}
+
+/** ダンジョン帰還・終了時に未使用の消費アイテム群を拠点ストックへ返却・保存する */
+export function returnUnusedItemsToStock(remainingItems = {}) {
+  const save = loadSaveData();
+  save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
+  let changed = false;
+  if (remainingItems && typeof remainingItems === 'object') {
+    for (const id of Object.keys(CONSUMABLE_ITEMS)) {
+      const safeRem = Math.max(0, Math.floor(Number(remainingItems[id]) || 0));
+      if (safeRem > 0) {
+        save.itemStocks[id] = (save.itemStocks[id] || 0) + safeRem;
+        changed = true;
+      }
+    }
+  }
+  save.potionStock = save.itemStocks.potion;
+  if (changed) {
     return saveDataToStorage(save);
   }
   return save;
+}
+
+/** ダンジョン帰還・終了時に未使用のポーションを拠点ストックへ返却する（後方互換） */
+export function returnUnusedPotionsToStock(remainingCount = 0) {
+  return returnUnusedItemsToStock({ potion: remainingCount });
 }
 
 /** そのジョブの恒久育成＋ジョブ補正を反映したプレイヤー初期戦闘ステータスを算出 */

@@ -19,7 +19,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.18" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.19" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -353,7 +353,7 @@
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">🛒 ショップ</span>
-              <strong id="acc-shop-summary-main" class="acc-summary-main">ポーション所持 0個 ・ 魔石 ◆0</strong>
+              <strong id="acc-shop-summary-main" class="acc-summary-main">所持 🧪0 / 🪶0 / 🎴0 / 🧸0 ・ 魔石 ◆0</strong>
             </span>
             <span class="acc-right-group">
               <span class="acc-summary-sub">購入する</span>
@@ -363,7 +363,7 @@
           </summary>
           <div class="lobby-acc-body">
             <div class="pane-intro">
-              <p><strong>◆ 星屑の魔石</strong> を使って回復ポーションを拠点ストックに補充できます（全ジョブで <strong>最大3つまで</strong> ダンジョンへ持ち込めます）。</p>
+              <p><strong>◆ 星屑の魔石</strong> を使って回復ポーション・鷹の羽・呪いの札を拠点ストックに購入できます（各種 <strong>最大3つまで</strong> ダンジョンへ持ち込めます／身代わり人形は戦闘報酬レアドロップ限定）。</p>
             </div>
             <div id="shop-items-grid" class="shop-items-grid">
               <!-- JSでショップ商品カード描画 -->
@@ -475,15 +475,7 @@
           <div id="turn-status-banner" class="turn-banner" role="status" aria-live="polite">
             <!-- JSで現在誰のターンか＆選択中ターゲットを表示 -->
           </div>
-          <div id="battle-item-bar" class="battle-item-bar">
-            <button id="btn-use-potion" class="btn btn-secondary btn-sm potion-use-btn" type="button">
-              🧪 ポーション (残 0/3)
-            </button>
-            <span id="potion-target-hint" class="potion-hint">
-              自分のターンにターン消費なしで使用可（対象基礎HPの20%回復）
-            </span>
-          </div>
-          <div id="skills-command-grid" class="skills-grid" role="group" aria-label="バトルスキルコマンド">
+          <div id="skills-command-grid" class="skills-grid" role="group" aria-label="バトルスキルコマンド・消費アイテム">
             <!-- JSでスキルコマンドボタン描画 -->
           </div>
           <div class="command-footer-actions">
@@ -746,7 +738,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.18</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.19</span>
     </button>
   </footer>
 
@@ -837,8 +829,8 @@
             <dd>各ジョブには<strong>最大会心率（55%〜90%）</strong>が設定されています。育成・レリック・バフ・スキル補正などで最大会心率を超えた場合、<strong>超過した確率の半分（50%）が自動で会心威力（+〇〇%）へ上乗せ</strong>されます。</dd>
             <dt>命中率・回避率・被ダメ軽減・バフ/デバフ</dt>
             <dd>攻撃の命中率は <strong>最終命中率 ＝ clamp(攻撃側の命中率 − 防御側の回避率, 15%, 100%)</strong> で判定されます。アーチャーは高い基礎命中率と高い回避率を併せ持ち、アサシンは高回避と高い会心ダメージ倍率（+65%）が強みです。</dd>
-            <dt>回復ポーション（初期3個所持・最大3個持ち込み）</dt>
-            <dd>初期状態から3個所持しており、拠点ショップで <strong>◆ 魔石3個 → ポーション3個</strong> を補充できます。戦闘中、<strong>自分のターンを消費せず</strong>に自分または支援対象の味方の基礎最大HPの20%を回復できます。</dd>
+            <dt>消費アイテム（スキル欄表示・各種最大3個持ち込み・ターン消費なし）</dt>
+            <dd>拠点ショップで購入できる <strong>🧪 回復ポーション</strong>・<strong>🪶 鷹の羽</strong>（1T会心+40%）・<strong>🎴 呪いの札</strong>（5T敵速度-25%＆被回復-60%）および戦闘レアドロップ限定の <strong>🧸 身代わり人形</strong>（ヘイト高・攻撃なし・回復不可・階層維持・複数召喚可）は、戦闘中のスキル欄に表示され <strong>自分のターンを消費せず</strong> に使用できます。</dd>
           </dl>
         </section>
 
@@ -1022,6 +1014,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.18"></script>
+  <script type="module" src="./js/app.js?v=1.0.19"></script>
 </body>
 </html>

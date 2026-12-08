@@ -14,13 +14,14 @@ import {
   ACHIEVEMENTS,
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
+  CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.18';
+} from './data.js?v=1.0.19';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.18';
+} from './emojis.js?v=1.0.19';
 import {
   getSessionClientId,
   loadSaveData,
@@ -35,13 +36,16 @@ import {
   getUpgradeRefundGems,
   purchaseUpgrade,
   resetJobUpgrade,
+  purchaseShopItem,
   purchasePotionPack,
+  consumeRunEntryItems,
   consumeRunEntryPotions,
+  returnUnusedItemsToStock,
   returnUnusedPotionsToStock,
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.18';
+} from './storage.js?v=1.0.19';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -55,6 +59,7 @@ import {
   removePlayerFromRun,
   predictTimeline,
   executePlayerAction,
+  useBattleConsumable,
   useBattlePotion,
   executePendingCastTurn,
   executeEnemyTurn,
@@ -63,9 +68,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.18';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.18';
-import { sound } from './audio.js?v=1.0.18';
+} from './battle.js?v=1.0.19';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.19';
+import { sound } from './audio.js?v=1.0.19';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -161,6 +166,7 @@ const appState = {
   selectedAllyId: clientId,
   selectedAllyPref: { id: clientId, isSummon: false, ownerId: clientId, summonKey: null },
   hoveredSkillId: null,
+  hoveredItemId: null,
   enemyTurnTimer: null,
   sequenceTimers: [],
   isSequencePlaying: false,
@@ -669,11 +675,6 @@ function bindUIEvents() {
     if (net.role !== 'host') return;
     sound.play('click');
     launchDungeonFromHost();
-  });
-
-  // バトル中ポーション使用ボタン（自分のターンにターン消費なし）
-  $('btn-use-potion')?.addEventListener('click', () => {
-    triggerUsePotion();
   });
 
   // ロビーカードのドラッグ＆キーボード任意並び替え ＆ 並び順リセット
@@ -1483,6 +1484,25 @@ function selectDifficulty(diffId) {
 }
 
 // ==================== プロフィール構築＆同期 ====================
+function sanitizePlannedItems(rawPlannedItems, legacyPlannedPotions = 0) {
+  const res = {};
+  for (const [id, def] of Object.entries(CONSUMABLE_ITEMS)) {
+    const cap = Math.max(0, Math.floor(Number(def.maxCarryPerRun) || 3));
+    let val =
+      rawPlannedItems && typeof rawPlannedItems === 'object' ? rawPlannedItems[id] : undefined;
+    if (val === undefined && id === 'potion') {
+      val = legacyPlannedPotions;
+    }
+    res[id] = Math.min(cap, Math.max(0, Math.floor(Number(val) || 0)));
+  }
+  return res;
+}
+
+function buildMyPlannedItems() {
+  const stocks = saveData.itemStocks || { potion: saveData.potionStock || 0 };
+  return sanitizePlannedItems(stocks, saveData.potionStock || 0);
+}
+
 function buildMyParticipantProfile(isHostFlag = false) {
   saveData = loadSaveData();
   const jobDef = JOBS[sessionJobId];
@@ -1490,6 +1510,7 @@ function buildMyParticipantProfile(isHostFlag = false) {
     jobDef && (jobDef.initialUnlocked || saveData.unlockedIds.includes(sessionJobId))
       ? sessionJobId
       : 'swordmaster';
+  const plannedItems = buildMyPlannedItems();
 
   return {
     clientId,
@@ -1498,7 +1519,8 @@ function buildMyParticipantProfile(isHostFlag = false) {
     jobId: validJobId,
     unlockedIds: [...saveData.unlockedIds],
     upgrades: getJobUpgrades(saveData, validJobId),
-    plannedPotions: Math.min(3, Math.max(0, Math.floor(Number(saveData.potionStock) || 0))),
+    plannedPotions: plannedItems.potion || 0,
+    plannedItems,
     prefSpeed: appState.prefSpeed,
     prefDisplayMode: appState.prefDisplayMode,
     isHost: isHostFlag,
@@ -1745,6 +1767,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
       );
 
       const isInDungeon = appState.screen === 'battle' && appState.gameState;
+      const guestPlannedItems = sanitizePlannedItems(payload.plannedItems, payload.plannedPotions);
       const guestEntry = {
         clientId: senderClientId,
         name: String(payload.name || 'ゲスト').trim().slice(0, 14) || 'ゲスト',
@@ -1752,7 +1775,8 @@ function handleHostReceiveMessage(senderClientId, msg) {
         jobId: JOBS[payload.jobId] ? payload.jobId : 'swordmaster',
         unlockedIds: sanitizeGuestUnlockedIds(payload.unlockedIds),
         upgrades: sanitizeGuestUpgrades(payload.upgrades),
-        plannedPotions: Math.min(3, Math.max(0, Math.floor(Number(payload.plannedPotions) || 0))),
+        plannedPotions: guestPlannedItems.potion || 0,
+        plannedItems: guestPlannedItems,
         prefSpeed: payload.prefSpeed === 'fast' ? 'fast' : 'normal',
         prefDisplayMode: payload.prefDisplayMode === 'simultaneous' ? 'simultaneous' : 'sequential',
         isHost: false,
@@ -1845,6 +1869,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
           updateBattlePrefButtonsUI();
           return;
         }
+        const nextPlannedItems = sanitizePlannedItems(payload.plannedItems, payload.plannedPotions);
         appState.roomParticipants[idx] = {
           ...appState.roomParticipants[idx],
           name: String(payload.name || 'ゲスト').trim().slice(0, 14) || 'ゲスト',
@@ -1852,7 +1877,8 @@ function handleHostReceiveMessage(senderClientId, msg) {
           jobId: JOBS[payload.jobId] ? payload.jobId : 'swordmaster',
           unlockedIds: sanitizeGuestUnlockedIds(payload.unlockedIds),
           upgrades: sanitizeGuestUpgrades(payload.upgrades),
-          plannedPotions: Math.min(3, Math.max(0, Math.floor(Number(payload.plannedPotions) || 0))),
+          plannedPotions: nextPlannedItems.potion || 0,
+          plannedItems: nextPlannedItems,
           prefSpeed: nextPrefSpeed,
           prefDisplayMode: nextPrefDisplay,
           ready:
@@ -1919,11 +1945,19 @@ function handleHostReceiveMessage(senderClientId, msg) {
       break;
     }
 
-    case 'USE_POTION': {
+    case 'USE_POTION':
+    case 'USE_CONSUMABLE': {
       if (!appState.gameState || !payload) return;
-      const res = useBattlePotion(
+      const itemId =
+        type === 'USE_POTION'
+          ? 'potion'
+          : typeof payload.itemId === 'string'
+          ? payload.itemId
+          : '';
+      const res = useBattleConsumable(
         appState.gameState,
         senderClientId,
+        itemId,
         typeof payload.targetId === 'string' ? payload.targetId : ''
       );
       if (res.ok) {
@@ -2082,8 +2116,10 @@ function handleGuestReceiveMessage(msg) {
       if (!appState.localRunPotionsConsumed && payload.phase !== 'result') {
         const myUnitInRun = payload.players?.find((p) => !p.isSummon && p.clientId === clientId);
         if (myUnitInRun) {
-          const bringCap = Math.min(3, Math.max(0, Math.floor(Number(myUnitInRun.potions) || 0)));
-          const { save } = consumeRunEntryPotions(bringCap);
+          const carryOverride = myUnitInRun.items || {
+            potion: Math.min(3, Math.max(0, Math.floor(Number(myUnitInRun.potions) || 0))),
+          };
+          const { save } = consumeRunEntryItems(carryOverride);
           saveData = save;
           appState.localRunPotionsConsumed = true;
         }
@@ -2235,18 +2271,21 @@ function resetPerRunTracking() {
     summonKey: null,
   };
   appState.hoveredSkillId = null;
+  appState.hoveredItemId = null;
   appState.renderedLogIds.clear();
 }
 
 function startSoloRun() {
   net.startSolo(clientId);
   resetPerRunTracking();
-  const { brought, save } = consumeRunEntryPotions(3);
+  const { brought, save } = consumeRunEntryItems();
   saveData = save;
   appState.localRunPotionsConsumed = true;
 
   const soloParticipant = buildMyParticipantProfile(true);
-  soloParticipant.potions = brought;
+  soloParticipant.plannedItems = brought;
+  soloParticipant.plannedPotions = brought.potion || 0;
+  soloParticipant.potions = brought.potion || 0;
   appState.roomParticipants = [soloParticipant];
   recomputeHostUnionPool();
 
@@ -2266,14 +2305,16 @@ function launchDungeonFromHost() {
   if (net.role !== 'host') return;
   resetPerRunTracking();
   appState.allReadyNotifiedKey = '';
-  const { brought, save } = consumeRunEntryPotions(3);
+  const { brought, save } = consumeRunEntryItems();
   saveData = save;
   appState.localRunPotionsConsumed = true;
 
   const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
   if (meIdx >= 0) {
     const hostProf = buildMyParticipantProfile(true);
-    hostProf.potions = brought;
+    hostProf.plannedItems = brought;
+    hostProf.plannedPotions = brought.potion || 0;
+    hostProf.potions = brought.potion || 0;
     appState.roomParticipants[meIdx] = hostProf;
   }
   const activeMembers = appState.roomParticipants.filter((p) => !p.disconnected);
@@ -2532,11 +2573,16 @@ function finalizeBattleResultIfNeeded(state) {
   const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
 
   if (appState.localRunPotionsConsumed && myUnit) {
-    const unusedPotions = Math.max(0, Math.floor(Number(myUnit.potions) || 0));
-    if (unusedPotions > 0) {
-      saveData = returnUnusedPotionsToStock(unusedPotions);
+    const remMap = myUnit.items || { potion: Math.max(0, Math.floor(Number(myUnit.potions) || 0)) };
+    const returnedLabels = [];
+    for (const [itemId, itemDef] of Object.entries(CONSUMABLE_ITEMS)) {
+      const cnt = Math.max(0, Math.floor(Number(remMap[itemId]) || 0));
+      if (cnt > 0) returnedLabels.push(`${itemDef.icon} ${itemDef.name}×${cnt}`);
+    }
+    if (returnedLabels.length > 0) {
+      saveData = returnUnusedItemsToStock(remMap);
       appendFeedItem(
-        `🧪 未使用ポーション ${unusedPotions}個を拠点ストックへ持ち帰りました。`,
+        `🎒 未使用消費アイテム（${returnedLabels.join(' / ')}）を拠点ストックへ持ち帰りました。`,
         'system'
       );
     }
@@ -2635,7 +2681,9 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
 
   // Step 0: 行動者のスポットライト＋行動宣言
   appState.isSequencePlaying = true;
-  const actionLabel = ev.isPotionUse
+  const actionLabel = ev.isConsumableUse
+    ? ev.skillName || '🎒 消費アイテム'
+    : ev.isPotionUse
     ? '🧪 ポーション'
     : ev.isCastStart
     ? `🕯 ${ev.skillName} (詠唱)`
@@ -2746,7 +2794,12 @@ function processIncomingGameState(state) {
     );
     if (myImpacts.length > 0) {
       appState.potionGlowAlert = true;
-    } else if (ev.actorId === clientId && ev.skillName && ev.skillName.includes('ポーション')) {
+    } else if (
+      ev.actorId === clientId &&
+      (ev.consumableId === 'potion' ||
+        ev.isPotionUse ||
+        (ev.skillName && ev.skillName.includes('ポーション')))
+    ) {
       appState.potionGlowAlert = false;
     }
 
@@ -2891,6 +2944,7 @@ function triggerSkillCommand(skillId) {
   }
 
   appState.hoveredSkillId = null;
+  appState.hoveredItemId = null;
 
   if (net.role === 'host' || net.role === 'solo') {
     const res = executePlayerAction(state, activePlayer.clientId, skillId, targetId);
@@ -2911,18 +2965,28 @@ function triggerSkillCommand(skillId) {
   }
 }
 
-function triggerUsePotion() {
+function triggerConsumableItem(itemId) {
   const state = appState.gameState;
   if (!state || state.phase !== 'battle') return;
+  const itemDef = CONSUMABLE_ITEMS[itemId];
+  if (!itemDef) return;
 
   const activePlayer = getControllableActivePlayer(state);
   if (!activePlayer) return;
 
-  const targetId = appState.selectedAllyId || activePlayer.id;
+  let targetId = activePlayer.id;
+  if (itemDef.targetType === 'enemy_single') {
+    const validTarget = ensureValidEnemyTarget(state);
+    targetId = validTarget?.id || null;
+  } else if (itemDef.targetType === 'ally_single') {
+    targetId = appState.selectedAllyId || activePlayer.id;
+  }
+
   appState.hoveredSkillId = null;
+  appState.hoveredItemId = null;
 
   if (net.role === 'host' || net.role === 'solo') {
-    const res = useBattlePotion(state, activePlayer.clientId, targetId);
+    const res = useBattleConsumable(state, activePlayer.clientId, itemId, targetId);
     if (res.ok) {
       onHostGameStateUpdated();
     } else if (res.reason) {
@@ -2930,12 +2994,17 @@ function triggerUsePotion() {
     }
   } else if (net.role === 'guest') {
     net.sendToHost({
-      type: 'USE_POTION',
+      type: 'USE_CONSUMABLE',
       payload: {
+        itemId,
         targetId,
       },
     });
   }
+}
+
+function triggerUsePotion() {
+  triggerConsumableItem('potion');
 }
 
 function triggerRewardChoice(optionIndex) {
@@ -3530,61 +3599,95 @@ function refreshAllLobbyUI() {
 
 /** ロビーの拠点ショップカードを描画する */
 function renderShopCard() {
-  const stock = Math.max(0, Math.floor(Number(saveData.potionStock) || 0));
+  const stocks = saveData.itemStocks || {
+    potion: Math.max(0, Math.floor(Number(saveData.potionStock) || 0)),
+  };
   const summaryMain = $('acc-shop-summary-main');
   if (summaryMain) {
-    summaryMain.textContent = `ポーション所持 ${stock}個 ・ 魔石 ◆${saveData.gems.toLocaleString()}`;
+    summaryMain.textContent = `所持 🧪${stocks.potion || 0} / 🪶${stocks.hawk_feather || 0} / 🎴${
+      stocks.curse_charm || 0
+    } / 🧸${stocks.substitute_doll || 0} ・ 魔石 ◆${saveData.gems.toLocaleString()}`;
   }
 
   const grid = $('shop-items-grid');
   if (!grid) return;
   grid.innerHTML = '';
 
-  const item = SHOP_ITEMS.potion_pack;
-  if (!item) return;
-  const canBuy = saveData.gems >= item.costGems;
+  for (const item of Object.values(SHOP_ITEMS)) {
+    const itemDef = CONSUMABLE_ITEMS[item.itemId] || {};
+    const curStock = Math.max(0, Math.floor(Number(stocks[item.itemId]) || 0));
+    const canBuy = saveData.gems >= item.costGems;
+    const btnId = `btn-buy-${item.id.replace(/_/g, '-')}`;
 
-  const card = document.createElement('div');
-  card.className = 'shop-card';
-  card.innerHTML = `
-    <div>
-      <div class="upgrade-top">
-        <span class="upgrade-icon" aria-hidden="true">${item.icon}</span>
-        <div>
-          <strong>${escapeHtml(item.name)}</strong>
-          <div class="shop-stock-pill">現在の拠点ストック: ${stock} 個（1探索の持込上限: ${item.maxCarryPerRun}個）</div>
+    const card = document.createElement('div');
+    card.className = 'shop-card';
+    card.innerHTML = `
+      <div>
+        <div class="upgrade-top">
+          <span class="upgrade-icon" aria-hidden="true">${escapeHtml(item.icon)}</span>
+          <div>
+            <strong>${escapeHtml(item.name)}</strong>
+            <div class="shop-stock-pill">現在の拠点ストック: ${curStock} 個（1探索の持込上限: ${
+      item.maxCarryPerRun || 3
+    }個）</div>
+          </div>
         </div>
+        <p class="upgrade-desc">${escapeHtml(item.description)}</p>
       </div>
-      <p class="upgrade-desc">${escapeHtml(item.description)}</p>
-    </div>
-    <button
-      id="btn-buy-potion-pack"
-      class="btn ${canBuy ? 'btn-primary' : 'btn-secondary'} btn-sm full-width"
-      type="button"
-      ${canBuy ? '' : 'disabled'}
-    >
-      ◆ ${item.costGems} 魔石で ${item.packQuantity}個 購入する
-    </button>
-  `;
+      <button
+        id="${escapeHtml(btnId)}"
+        class="btn ${canBuy ? 'btn-primary' : 'btn-secondary'} btn-sm full-width"
+        type="button"
+        ${canBuy ? '' : 'disabled'}
+      >
+        ◆ ${item.costGems} 魔石で ${item.packQuantity}個 購入する
+      </button>
+    `;
 
-  card.querySelector('#btn-buy-potion-pack').addEventListener('click', () => {
-    const res = purchasePotionPack();
-    if (res.ok) {
-      saveData = res.save;
-      sound.play('buff');
-      sound.haptic('tap');
-      syncLocalProfileChange();
-      refreshAllLobbyUI();
-      showToast(
-        '購入完了',
-        `${item.icon} 回復ポーションを ${res.added}個 購入しました（拠点ストック: ${saveData.potionStock}個）`
-      );
-    } else if (res.reason) {
-      showToast('購入不可', res.reason);
-    }
-  });
+    card.querySelector(`#${btnId}`).addEventListener('click', () => {
+      const res = purchaseShopItem(item.id);
+      if (res.ok) {
+        saveData = res.save;
+        sound.play('buff');
+        sound.haptic('tap');
+        syncLocalProfileChange();
+        refreshAllLobbyUI();
+        const nextStock = res.save.itemStocks?.[item.itemId] ?? 0;
+        showToast(
+          '購入完了',
+          `${item.icon} ${itemDef.name || item.name}を ${res.added}個 購入しました（拠点ストック: ${nextStock}個）`
+        );
+      } else if (res.reason) {
+        showToast('購入不可', res.reason);
+      }
+    });
 
-  grid.appendChild(card);
+    grid.appendChild(card);
+  }
+
+  // 身代わり人形（ショップ非販売・レアドロップ限定）のストック確認カード
+  const dollDef = CONSUMABLE_ITEMS.substitute_doll;
+  if (dollDef) {
+    const dollStock = Math.max(0, Math.floor(Number(stocks.substitute_doll) || 0));
+    const dollCard = document.createElement('div');
+    dollCard.className = 'shop-card is-drop-info';
+    dollCard.innerHTML = `
+      <div>
+        <div class="upgrade-top">
+          <span class="upgrade-icon" aria-hidden="true">${escapeHtml(dollDef.icon)}</span>
+          <div>
+            <strong>${escapeHtml(dollDef.name)} <span class="rarity-badge rarity-rare">DROP限定</span></strong>
+            <div class="shop-stock-pill">現在の拠点ストック: ${dollStock} 個（1探索の持込上限: ${
+      dollDef.maxCarryPerRun || 3
+    }個）</div>
+          </div>
+        </div>
+        <p class="upgrade-desc">${escapeHtml(dollDef.description)}</p>
+      </div>
+      <div class="shop-stock-pill">🎁 戦闘・ボス討伐報酬のレアドロップから獲得＆ストック可能</div>
+    `;
+    grid.appendChild(dollCard);
+  }
 }
 
 /** ロビーのジョブ（職業）選択グリッド＆詳細バーを描画 */
@@ -4204,17 +4307,25 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
     });
   }
 
-  const badgesHtml = badgeItems
-    .map(
-      (b) => `<button
+  const enemyBuffsHtml = (enemy.buffs || [])
+    .map((b) => {
+      const isDebuff = (b.spdMulDelta || 0) < 0 || (typeof b.healTakenMul === 'number' && b.healTakenMul < 1);
+      return `<span class="buff-chip${isDebuff ? ' debuff-chip' : ''}">${escapeHtml(b.name)}</span>`;
+    })
+    .join('');
+
+  const badgesHtml =
+    badgeItems
+      .map(
+        (b) => `<button
       type="button"
       class="${b.css}"
       title="${escapeHtml(b.title)}: ${escapeHtml(b.desc)}"
       data-badge-title="${escapeHtml(b.title)}"
       data-badge-desc="${escapeHtml(b.desc)}"
     >${escapeHtml(b.label)}</button>`
-    )
-    .join('');
+      )
+      .join('') + enemyBuffsHtml;
 
   if (!card.querySelector('.unit-header')) {
     card.innerHTML = `
@@ -4309,11 +4420,14 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   );
   const overhealPct =
     isDead || !isOverhealed ? 0 : Math.max(4, Math.min(100, Math.round((overhealAmt / maxOverhealBonus) * 100)));
-  const ctPct = isDead ? 0 : Math.max(0, Math.min(100, Math.round(p.gauge)));
+  const ctPct = isDead || p.noAction ? 0 : Math.max(0, Math.min(100, Math.round(p.gauge)));
   const isSummon = Boolean(p.isSummon);
+  const isDoll = Boolean(p.isDoll || p.summonKey === 'substitute_doll');
   const isMe = !isSummon && p.clientId === clientId;
   const isMySummon = isSummon && p.ownerClientId === clientId;
-  const jobLabel = isSummon
+  const jobLabel = isDoll
+    ? `身代わり人形 (主: ${p.ownerName || '冒険者'})`
+    : isSummon
     ? `召喚主: ${p.ownerName || 'サモナー'}`
     : p.jobName || JOBS[p.jobId]?.name || '冒険者';
 
@@ -4335,6 +4449,9 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     })
     .join('');
 
+  const dollTraitsHtml = isDoll
+    ? '<span class="buff-chip doll-trait-chip">🎯 ヘイト極大</span><span class="buff-chip doll-trait-chip">🚫 回復不可</span>'
+    : '';
   const overhealChipHtml = isOverhealed
     ? `<span class="buff-chip overheal-chip">💚 超過+${overhealAmt}</span>`
     : '';
@@ -4342,6 +4459,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     ? `<span class="cast-chip">🕯 詠唱中: ${escapeHtml(p.pendingCast.skillName)}</span>`
     : '';
   const buffsHtml =
+    dollTraitsHtml +
     overhealChipHtml +
     castChipHtml +
     (p.buffs || []).map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`).join('');
@@ -4412,11 +4530,24 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     ${isActive ? '<span class="role-tag">TURN</span>' : ''}
     ${isAllyTarget ? '<span class="target-reticle">支援対象</span>' : ''}
   `;
-  card.querySelector('.unit-spd-meta').textContent = `${jobLabel} / ATK ${Number(eff.atk) || 0} / SPD ${
-    Number(eff.spd) || 0
-  } / 命中 ${Math.round((eff.accuracy ?? 1) * 100)}% / 回避 ${Math.round((eff.evadeRate || 0) * 100)}%${
-    !isSummon ? ` / 🧪${Math.max(0, Number(p.potions) || 0)}` : ''
-  }`;
+  const itemTokens = [];
+  if (!isSummon) {
+    const potCnt = Math.max(0, Math.floor(Number(p.items?.potion ?? p.potions) || 0));
+    itemTokens.push(`🧪${potCnt}`);
+    for (const [itemId, itemDef] of Object.entries(CONSUMABLE_ITEMS)) {
+      if (itemId === 'potion') continue;
+      const cnt = Math.max(0, Math.floor(Number(p.items?.[itemId]) || 0));
+      if (cnt > 0) itemTokens.push(`${itemDef.icon}${cnt}`);
+    }
+  }
+  const itemMetaSuffix = itemTokens.length > 0 ? ` / ${itemTokens.join(' ')}` : '';
+  card.querySelector('.unit-spd-meta').textContent = isDoll
+    ? `${jobLabel} / 行動なし / 回避 ${Math.round((eff.evadeRate || 0) * 100)}% / ヘイト6倍`
+    : `${jobLabel} / ATK ${Number(eff.atk) || 0} / SPD ${
+        Number(eff.spd) || 0
+      } / 命中 ${Math.round((eff.accuracy ?? 1) * 100)}% / 回避 ${Math.round(
+        (eff.evadeRate || 0) * 100
+      )}%${itemMetaSuffix}`;
 
   card.querySelector('.hp-val-label').textContent = `${safeHp} / ${safeMaxHp}${
     isOverhealed ? ` (+${overhealAmt})` : ''
@@ -4431,7 +4562,11 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   }
 
   card.querySelector('.ct-val-label').textContent =
-    !isDead && p.gauge < 0 ? `硬直 ${Math.round(p.gauge)}%` : `${ctPct}%`;
+    isDoll || p.noAction
+      ? '行動なし'
+      : !isDead && p.gauge < 0
+      ? `硬直 ${Math.round(p.gauge)}%`
+      : `${ctPct}%`;
   card.querySelector('.ct-bar-track').setAttribute('aria-valuenow', String(ctPct));
   card.querySelector('.ct-fill').style.width = `${ctPct}%`;
   card.querySelector('.unit-badges-row').innerHTML = buffsHtml;
@@ -4909,8 +5044,23 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
     }
     if (eff.lifesteal > 0) parts.push(`吸収 ${Math.round(eff.lifesteal * 100)}%`);
     if (eff.turnRegenRatio > 0) parts.push(`再生 ${Math.round(eff.turnRegenRatio * 100)}%/T`);
+    if (unit.isDoll || unit.unhealable) {
+      parts.push('特性: ヘイト6倍 / 行動なし / 回復不可 / 階層跨ぎ維持');
+    }
     if (!unit.isSummon) {
-      parts.push(`ポーション ${Math.max(0, Number(unit.potions) || 0)}個`);
+      const invParts = [];
+      for (const [itemId, itemDef] of Object.entries(CONSUMABLE_ITEMS)) {
+        const cnt =
+          itemId === 'potion'
+            ? Math.max(0, Math.floor(Number(unit.items?.potion ?? unit.potions) || 0))
+            : Math.max(0, Math.floor(Number(unit.items?.[itemId]) || 0));
+        if (itemId === 'potion' || cnt > 0) {
+          invParts.push(`${itemDef.icon}${itemDef.name}×${cnt}`);
+        }
+      }
+      if (invParts.length > 0) {
+        parts.push(`アイテム: ${invParts.join(' / ')}`);
+      }
     }
   } else {
     const stacks = Number(unit.delayStacks) || 0;
@@ -4919,6 +5069,9 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
       parts.push('遅延無効 (耐性MAX)');
     } else if (stacks > 0 && nextRes.decayPct < 100) {
       parts.push(`遅延耐性 ${nextRes.decayPct}%`);
+    }
+    if ((eff.healTakenMul ?? 1) < 1) {
+      parts.push(`被回復量 ${Math.round(eff.healTakenMul * 100)}%`);
     }
     if (unit.isCharging) parts.push('⚠ 強撃チャージ中');
     const adapt = state?.adaptiveScaling;
@@ -4976,6 +5129,25 @@ function renderTimelineTrack(state) {
         {
           actorId: controllable.id,
           skillId: sk.id,
+          targetId,
+        },
+        FIXED_TIMELINE_SLOTS
+      );
+    }
+  } else if (controllable && appState.hoveredItemId) {
+    const itemDef = CONSUMABLE_ITEMS[appState.hoveredItemId];
+    if (itemDef) {
+      const targetId =
+        itemDef.targetType === 'enemy_single'
+          ? appState.selectedEnemyId
+          : itemDef.targetType === 'ally_single'
+          ? appState.selectedAllyId
+          : controllable.id;
+      timelineItems = predictTimeline(
+        state,
+        {
+          actorId: controllable.id,
+          itemId: itemDef.id,
           targetId,
         },
         FIXED_TIMELINE_SLOTS
@@ -5106,8 +5278,6 @@ function renderCommandPanel(state, options = {}) {
   } else if (state.phase !== 'battle') {
     banner.className = 'turn-banner';
     banner.textContent = '次のフェーズを準備中...';
-    const potionBtn = $('btn-use-potion');
-    if (potionBtn) potionBtn.disabled = true;
     return;
   } else if (myIsProxiedByHost) {
     banner.className = 'turn-banner';
@@ -5158,50 +5328,15 @@ function renderCommandPanel(state, options = {}) {
 
   if (!displayPlayer) return;
 
-  // ポーションボタン更新（自分のターンにターン消費なしで味方・自分に使用可能）
-  const potionBtn = $('btn-use-potion');
-  const potionHint = $('potion-target-hint');
-  if (potionBtn && potionHint) {
-    const remPotions = Math.max(0, Math.floor(Number(displayPlayer.potions) || 0));
-    const allyTarget =
-      state.players.find((p) => p.id === appState.selectedAllyId && p.alive) || displayPlayer;
-    const targetEff = getEffectiveStats(allyTarget);
-    const healPreview = Math.max(
-      1,
-      Math.round((allyTarget.baseMaxHp || allyTarget.maxHp || 100) * 0.2)
-    );
-    const isPriestUser = displayPlayer.jobId === 'saintpriest';
-    const targetHpCap = isPriestUser
-      ? Math.round(targetEff.maxHp * (GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5))
-      : targetEff.maxHp;
-    const isTargetFull = allyTarget.hp >= targetHpCap;
-    const canPotion = Boolean(controllable) && remPotions > 0 && allyTarget.alive && !isTargetFull;
-
-    const myEff = getEffectiveStats(displayPlayer);
-    const isMyDamaged = displayPlayer.alive && (Number(displayPlayer.hp) || 0) < (Number(myEff.maxHp) || 1);
-    if (!isMyDamaged || remPotions <= 0 || state.phase !== 'battle') {
-      appState.potionGlowAlert = false;
-    }
-    potionBtn.textContent = `🧪 ポーション (残 ${remPotions}/3)`;
-    potionBtn.disabled = !canPotion;
-    potionBtn.classList.toggle(
-      'is-glow-alert',
-      Boolean(appState.potionGlowAlert && remPotions > 0 && isMyDamaged && state.phase === 'battle')
-    );
-
-    if (remPotions <= 0) {
-      potionHint.textContent = 'ポーション残量なし（拠点ショップで魔石◆3→3個購入可能）';
-    } else if (!controllable) {
-      potionHint.textContent = '自分のターンになるとターン消費なしで使用できます';
-    } else if (isTargetFull) {
-      potionHint.textContent = isPriestUser
-        ? `${allyTarget.name} のオーバーヒールが上限(150%)に達しています`
-        : `${allyTarget.name} のHPは満タンです（負傷した味方を選択可）`;
-    } else if (isPriestUser && allyTarget.hp >= targetEff.maxHp) {
-      potionHint.textContent = `ターン消費なし → ${allyTarget.name} をオーバーヒール +${healPreview}（最大150%まで）`;
-    } else {
-      potionHint.textContent = `ターン消費なし → ${allyTarget.name} のHPを +${healPreview} 回復（基礎HPの20%）`;
-    }
+  const myEff = getEffectiveStats(displayPlayer);
+  const remPotions = Math.max(
+    0,
+    Math.floor(Number(displayPlayer.items?.potion ?? displayPlayer.potions) || 0)
+  );
+  const isMyDamaged =
+    displayPlayer.alive && (Number(displayPlayer.hp) || 0) < (Number(myEff.maxHp) || 1);
+  if (!isMyDamaged || remPotions <= 0 || state.phase !== 'battle') {
+    appState.potionGlowAlert = false;
   }
 
   for (const skId of displayPlayer.skills) {
@@ -5245,6 +5380,7 @@ function renderCommandPanel(state, options = {}) {
 
     const showPreview = () => {
       if (!usable) return;
+      appState.hoveredItemId = null;
       appState.hoveredSkillId = skId;
       renderTimelineTrack(state);
     };
@@ -5262,6 +5398,119 @@ function renderCommandPanel(state, options = {}) {
 
     btn.addEventListener('click', () => {
       triggerSkillCommand(skId);
+    });
+
+    grid.appendChild(btn);
+  }
+
+  // スキル欄の末尾に消費アイテム（残り回数表示・ターン消費なし）を表示する
+  const allyTarget =
+    state.players.find((p) => p.id === appState.selectedAllyId && p.alive) || displayPlayer;
+  const enemyTarget =
+    state.enemies.find((e) => e.id === appState.selectedEnemyId && e.alive) ||
+    state.enemies.find((e) => e.alive) ||
+    null;
+  const playerItemsMap = displayPlayer.items || {};
+
+  for (const itemDef of Object.values(CONSUMABLE_ITEMS)) {
+    const hasEntry =
+      itemDef.id === 'potion' || Object.prototype.hasOwnProperty.call(playerItemsMap, itemDef.id);
+    if (!hasEntry) continue;
+
+    const remCount =
+      itemDef.id === 'potion'
+        ? remPotions
+        : Math.max(0, Math.floor(Number(playerItemsMap[itemDef.id]) || 0));
+
+    let usable = Boolean(controllable) && remCount > 0;
+    let statusText = remCount > 0 ? (controllable ? '✓ 使用可' : '⏳ 待機中') : '📦 残り0回';
+    let descText = itemDef.description;
+
+    if (itemDef.id === 'potion') {
+      const targetEff = getEffectiveStats(allyTarget);
+      const healPreview = Math.max(
+        1,
+        Math.round((allyTarget.baseMaxHp || allyTarget.maxHp || 100) * (itemDef.healBaseHpRatio ?? 0.2))
+      );
+      const isPriestUser = displayPlayer.jobId === 'saintpriest';
+      const targetHpCap = isPriestUser
+        ? Math.round(targetEff.maxHp * (GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5))
+        : targetEff.maxHp;
+      if (allyTarget.unhealable) {
+        usable = false;
+        statusText = remCount > 0 ? '🚫 回復不可' : '📦 残り0回';
+        descText = `${allyTarget.name} は回復不可のためポーションを使用できません（他の味方を選択可）`;
+      } else if (allyTarget.hp >= targetHpCap) {
+        usable = false;
+        if (remCount > 0) statusText = '💚 対象HP満タン';
+        descText = isPriestUser
+          ? `${allyTarget.name} のオーバーヒール上限(150%)に達しています`
+          : `${allyTarget.name} のHPは満タンです（負傷した味方を選択可）`;
+      } else if (remCount <= 0) {
+        descText = '残数なし（拠点ショップで魔石◆3→3個補充可能）';
+      } else if (isPriestUser && allyTarget.hp >= targetEff.maxHp) {
+        descText = `ターン消費なし → ${allyTarget.name} をオーバーヒール +${healPreview}（最大150%まで）`;
+      } else {
+        descText = `ターン消費なし → ${allyTarget.name} のHPを +${healPreview} 回復（基礎HPの20%）`;
+      }
+    } else if (itemDef.id === 'hawk_feather') {
+      const alreadyActive = (displayPlayer.buffs || []).some(
+        (b) => b.buffKey === 'item_hawk_feather'
+      );
+      if (alreadyActive) {
+        usable = false;
+        if (remCount > 0) statusText = '🎯 効果発動中';
+      }
+    } else if (itemDef.id === 'curse_charm') {
+      if (!enemyTarget) {
+        usable = false;
+        if (remCount > 0) statusText = '対象なし';
+      } else if (remCount > 0) {
+        descText = `ターン消費なし → ${enemyTarget.name} の速度-25%＆被回復量-60%(5T)`;
+      }
+    }
+
+    const isPotionGlow =
+      itemDef.id === 'potion' &&
+      Boolean(appState.potionGlowAlert && remPotions > 0 && isMyDamaged && state.phase === 'battle');
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.consumableId = itemDef.id;
+    btn.className = `skill-btn is-consumable-item${isPotionGlow ? ' is-glow-alert' : ''}`;
+    btn.disabled = !usable;
+    btn.innerHTML = `
+      <div class="skill-top-row">
+        <span class="skill-title">${escapeHtml(itemDef.icon)} ${escapeHtml(itemDef.name)}</span>
+        <span class="skill-cat-tag">${escapeHtml(itemDef.category || '消費アイテム')}</span>
+      </div>
+      <div class="skill-meta-row">
+        <span class="skill-meta-pill ${usable ? 'is-ready' : 'is-cooldown'}">${escapeHtml(statusText)}</span>
+        <span class="skill-meta-pill is-stock">🎒 残り ${remCount}回</span>
+        <span class="skill-meta-pill is-instant">⚡ ターン消費なし</span>
+      </div>
+      <div class="skill-desc">${escapeHtml(descText)}</div>
+    `;
+
+    const showItemPreview = () => {
+      if (!usable || itemDef.id !== 'curse_charm') return;
+      appState.hoveredSkillId = null;
+      appState.hoveredItemId = itemDef.id;
+      renderTimelineTrack(state);
+    };
+    const clearItemPreview = () => {
+      if (appState.hoveredItemId === itemDef.id) {
+        appState.hoveredItemId = null;
+        renderTimelineTrack(state);
+      }
+    };
+
+    btn.addEventListener('mouseenter', showItemPreview);
+    btn.addEventListener('mouseleave', clearItemPreview);
+    btn.addEventListener('focus', showItemPreview);
+    btn.addEventListener('blur', clearItemPreview);
+    btn.addEventListener('click', () => {
+      triggerConsumableItem(itemDef.id);
     });
 
     grid.appendChild(btn);
@@ -5320,6 +5569,10 @@ function renderRewardOverlay(state) {
             ? '✓ 選択完了'
             : opt.kind === 'relic'
             ? `所持スタック: ${curStacks} → ${curStacks + 1}`
+            : opt.kind === 'consumable'
+            ? `消費アイテム獲得 (+${opt.quantity || 1}個 / 現在所持: ${curStacks} → ${
+                curStacks + (opt.quantity || 1)
+              })`
             : '+ 新スキルをコマンドに追加'
         }
       </div>

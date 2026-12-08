@@ -2467,6 +2467,49 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border-color: var(--border-default);
 }
 
+.skill-btn.is-consumable-item {
+  border-left: 3px solid #2da44e;
+}
+
+.skill-meta-pill.is-stock {
+  background: rgba(56, 139, 253, 0.18);
+  color: var(--fg-emphasis);
+  border-color: #388bfd;
+}
+
+[data-theme='light-hc'] .skill-meta-pill.is-stock {
+  background: #ddf4ff;
+  color: #0550ae;
+  border-color: #0969da;
+}
+
+.skill-meta-pill.is-instant {
+  background: var(--bg-overlay);
+  color: var(--fg-emphasis);
+  border-color: var(--border-emphasis);
+}
+
+.buff-chip.debuff-chip {
+  border-color: #f85149;
+  color: #ff7b72;
+  background: rgba(248, 81, 73, 0.12);
+}
+
+[data-theme='light-hc'] .buff-chip.debuff-chip {
+  border-color: #a0111f;
+  color: #a0111f;
+  background: #fff0ee;
+}
+
+.buff-chip.doll-trait-chip {
+  border-style: dashed;
+  border-color: var(--border-emphasis);
+}
+
+.shop-card.is-drop-info {
+  border-style: dashed;
+}
+
 .skill-meta-pill.is-cost {
   background: var(--bg-overlay);
   color: var(--fg-emphasis);
@@ -3582,7 +3625,8 @@ details[open] > .accordion-summary .accordion-chevron {
   }
 }
 
-.potion-use-btn.is-glow-alert {
+.potion-use-btn.is-glow-alert,
+.skill-btn.is-consumable-item.is-glow-alert {
   animation: potionGlowPulse 1.7s ease-in-out infinite;
   border-color: #16a34a;
   background: rgba(34, 197, 94, 0.14);

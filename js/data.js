@@ -3,9 +3,10 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.18',
+  APP_VERSION: '1.0.19',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
+  MAX_CARRY_PER_CONSUMABLE: 3,
   BASE_PLAYER_STATS: {
     maxHp: 100,
     atk: 20,
@@ -876,11 +877,74 @@ export const SKILLS = {
 };
 
 /**
- * 拠点ショップ販売アイテム定義
+ * バトル中スキル欄から使用できる消費アイテム定義（ターン消費なし・1探索持込上限3）
+ */
+export const CONSUMABLE_ITEMS = {
+  potion: {
+    id: 'potion',
+    name: '回復ポーション',
+    icon: '🧪',
+    category: '即時・回復',
+    targetType: 'ally_single',
+    maxCarryPerRun: 3,
+    healBaseHpRatio: 0.20,
+    shopItemId: 'potion_pack',
+    initialStock: 3,
+    description:
+      'ターン消費なしで指定した味方（自分含む）の基礎最大HPの20%を回復します（プリースト使用時は150%まで超過回復可）。',
+  },
+  hawk_feather: {
+    id: 'hawk_feather',
+    name: '鷹の羽',
+    icon: '🪶',
+    category: '即時・会心',
+    targetType: 'self',
+    maxCarryPerRun: 3,
+    critUpBonus: 0.40,
+    critUpTurns: 1,
+    shopItemId: 'hawk_feather_pack',
+    initialStock: 0,
+    description:
+      'ターン消費なしで1ターンの間、自身の会心率を +40% アップします（ジョブ上限超過分は自動で会心威力へ加算）。',
+  },
+  curse_charm: {
+    id: 'curse_charm',
+    name: '呪いの札',
+    icon: '🎴',
+    category: '即時・弱体',
+    targetType: 'enemy_single',
+    maxCarryPerRun: 3,
+    spdDownRatio: 0.25,
+    healTakenMul: 0.40,
+    curseTurns: 5,
+    shopItemId: 'curse_charm_pack',
+    initialStock: 0,
+    description:
+      'ターン消費なしで選択中の敵単体に5ターン続く呪詛を付与し、速度(SPD) -25% ＆ 被回復量 -60% 低下させます。',
+  },
+  substitute_doll: {
+    id: 'substitute_doll',
+    name: '身代わり人形',
+    icon: '🧸',
+    category: '即時・召喚',
+    targetType: 'self',
+    maxCarryPerRun: 3,
+    summonKey: 'substitute_doll',
+    rareDrop: true,
+    rarity: 'rare',
+    initialStock: 0,
+    description:
+      'ターン消費なしでヘイトを取りやすく攻撃しない身代わり人形を召喚します（複数召喚可・階層跨ぎ維持・回復不可・ドロップ限定）。',
+  },
+};
+
+/**
+ * 拠点ショップ販売アイテム定義（身代わり人形以外の消費アイテムを購入・ストック可能）
  */
 export const SHOP_ITEMS = {
   potion_pack: {
     id: 'potion_pack',
+    itemId: 'potion',
     name: '回復ポーション ×3個セット',
     icon: '🧪',
     packQuantity: 3,
@@ -888,7 +952,29 @@ export const SHOP_ITEMS = {
     maxCarryPerRun: 3,
     healBaseHpRatio: 0.20,
     description:
-      '魔石 ◆3 で回復ポーションを 3つ購入して拠点へストックします。全ジョブで 1回の探索に最大 3つまで持ち込め、自分のターンにターン消費なしで対象の基礎体力(入場時HP)の 20% を回復できます。',
+      '魔石 ◆3 で回復ポーションを 3つ購入して拠点へストックします。1探索につき最大 3つまで持ち込め、自分のターンにターン消費なしで対象の基礎体力の 20% を回復できます。',
+  },
+  hawk_feather_pack: {
+    id: 'hawk_feather_pack',
+    itemId: 'hawk_feather',
+    name: '鷹の羽 ×3個セット',
+    icon: '🪶',
+    packQuantity: 3,
+    costGems: 4,
+    maxCarryPerRun: 3,
+    description:
+      '魔石 ◆4 で鷹の羽を 3つ購入して拠点へストックします。1探索につき最大 3つまで持ち込め、自分のターンにターン消費なしで1Tの間自身の会心率を +40% 引き上げられます。',
+  },
+  curse_charm_pack: {
+    id: 'curse_charm_pack',
+    itemId: 'curse_charm',
+    name: '呪いの札 ×3個セット',
+    icon: '🎴',
+    packQuantity: 3,
+    costGems: 4,
+    maxCarryPerRun: 3,
+    description:
+      '魔石 ◆4 で呪いの札を 3つ購入して拠点へストックします。1探索につき最大 3つまで持ち込め、自分のターンにターン消費なしで敵単体の速度(-25%)と被回復量(-60%)を5T低下させます。',
   },
 };
 
@@ -1252,6 +1338,24 @@ export const SUMMONS = {
     evadeRate: 0.34,
     initialGauge: 85,
     description: '1T詠唱とHP代償で呼び出す伝説の蒼狼。驚異的な速度と回避を持ち敵の行動ゲージを -45 押し戻す。',
+  },
+  substitute_doll: {
+    id: 'substitute_doll',
+    name: '身代わり人形',
+    icon: '🧸',
+    hpScale: 1.15,
+    minHp: 85,
+    atkScale: 0,
+    spd: 0,
+    evadeRate: 0.0,
+    initialGauge: 0,
+    isDoll: true,
+    noAction: true,
+    unhealable: true,
+    persistAcrossFloors: true,
+    tauntWeight: 6.0,
+    description:
+      '敵の単体攻撃を引きつけやすい（狙われ率6倍）デコイ人形。攻撃せず行動順も回らないうえ回復不可だが、複数召喚でき壊れない限り次の階層へ引き継がれる。',
   },
 };
 
@@ -2214,6 +2318,15 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.19',
+    title: '消費アイテムをスキル欄へ統合 ＆ 新消費アイテム3種を追加',
+    items: [
+      '戦闘中の回復ポーションなど消費アイテムをスキル欄（コマンドグリッド）に統合し、各アイテムの残り回数（残 X回）を確認しながらターン消費なしで使用できるようになりました。',
+      '新消費アイテム「🪶 鷹の羽」（1ターン会心率+40%・ショップ追加）と「🎴 呪いの札」（5ターン敵単体の速度-25%＆被回復量-60%・ショップ追加）を追加しました。各種1探索につき最大3つまで持ち込めます。',
+      'レア消費アイテム「🧸 身代わり人形」を追加しました。戦闘報酬のレアドロップから獲得でき、複数召喚・ストック＆持込可能で、部屋を跨いでも維持されヘイトを集めやすい代わりに攻撃せず回復不可のデコイとして戦線を支えます。',
+    ],
+  },
   {
     version: '1.0.16',
     title: 'バフの重ねがけ（ガード複数・攻撃・会心・回避バフ共存）に対応',

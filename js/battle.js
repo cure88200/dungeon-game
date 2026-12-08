@@ -10,12 +10,13 @@ import {
   SKILLS,
   RELICS,
   SUMMONS,
+  CONSUMABLE_ITEMS,
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.18';
-import { computePlayerBaseStats } from './storage.js?v=1.0.18';
-import { extractSingleEmoji } from './emojis.js?v=1.0.18';
+} from './data.js?v=1.0.19';
+import { computePlayerBaseStats } from './storage.js?v=1.0.19';
+import { extractSingleEmoji } from './emojis.js?v=1.0.19';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -28,10 +29,13 @@ export function resolveHitChance(attackerAccuracy = 1.0, defenderEvadeRate = 0) 
   return Math.max(0.15, Math.min(1.0, raw));
 }
 
-/** 回復適用時の最大HP上限（プリーストのみ最大HPの150%までオーバーヒール可能） */
+/** 回復適用時の最大HP上限（プリーストのみ最大HPの150%までオーバーヒール可能／回復不可ユニットは現在HP上限） */
 export function getUnitHealCap(target, targetMaxHp, healer = null) {
-  const safeMax = Math.max(1, Number(targetMaxHp) || Number(target?.maxHp) || 1);
   const prevHp = Math.max(0, Number(target?.hp) || 0);
+  if (target?.unhealable) {
+    return prevHp;
+  }
+  const safeMax = Math.max(1, Number(targetMaxHp) || Number(target?.maxHp) || 1);
   const ratio = GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5;
   const targetCap = healer?.jobId === 'saintpriest' ? Math.round(safeMax * ratio) : safeMax;
   // 既にオーバーヒールされている超過分を非プリーストの回復で誤って削らないよう prevHp で保護
@@ -40,9 +44,12 @@ export function getUnitHealCap(target, targetMaxHp, healer = null) {
 
 /** 対象ユニットへ回復を適用し、実回復量・オーバーヒール有無・上限を返す */
 function applyHealToUnit(unit, unitMaxHp, rawHeal, healer = null) {
+  const prevHp = Math.max(0, Number(unit?.hp) || 0);
+  if (unit?.unhealable) {
+    return { heal: 0, overhealed: false, cap: prevHp };
+  }
   const safeMax = Math.max(1, Number(unitMaxHp) || Number(unit?.maxHp) || 1);
   const cap = getUnitHealCap(unit, safeMax, healer);
-  const prevHp = Math.max(0, Number(unit?.hp) || 0);
   const nextHp = Math.min(cap, prevHp + Math.max(0, Math.round(Number(rawHeal) || 0)));
   unit.hp = nextHp;
   return {
@@ -356,14 +363,21 @@ export function getEffectiveStats(unit) {
     let spdMul = 1;
     let evadeAdd = 0;
     let accAdd = 0;
+    let healTakenMul = 1;
     for (const b of unit.buffs || []) {
       if (b.type === 'atk_up') atkMul += b.value;
       if (b.type === 'spd_up') spdMul += b.value;
+      if (b.spdMulDelta) spdMul += b.spdMulDelta;
+      if (b.type === 'spd_down' && b.value) spdMul -= b.value;
       if (b.type === 'evade_up') evadeAdd += b.value || 0;
       if (b.evadeBonus) evadeAdd += b.evadeBonus;
       if (b.type === 'acc_up') accAdd += b.value || 0;
       if (b.accuracyBonus) accAdd += b.accuracyBonus;
+      if (typeof b.healTakenMul === 'number') {
+        healTakenMul *= Math.max(0.1, b.healTakenMul);
+      }
     }
+    spdMul = Math.max(0.35, spdMul);
     const defEnemy = ENEMIES[unit.enemyKey];
     const baseEnemyEvade = unit.baseEvadeRate ?? defEnemy?.evadeRate ?? 0;
     const baseEnemyAcc = unit.baseAccuracy ?? defEnemy?.baseAccuracy ?? 1.0;
@@ -389,6 +403,7 @@ export function getEffectiveStats(unit) {
       guardMul: 1,
       guardDmgReduction: 0,
       totalDmgReduction: 0,
+      healTakenMul: Math.max(0.1, healTakenMul),
       damageBonusMul: 1,
       relicGemBonus: 0,
     };
@@ -581,8 +596,8 @@ export function getEffectiveStats(unit) {
 
   return {
     maxHp: resolvedMaxHp,
-    atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
-    spd: Math.max(5, Math.round(unit.baseSpd * spdMul)),
+    atk: unit.noAction ? 0 : Math.max(1, Math.round(unit.baseAtk * atkMul)),
+    spd: unit.noAction ? 0 : Math.max(5, Math.round(unit.baseSpd * spdMul)),
     rawCritRate: rawTotalCrit,
     maxCritRate: maxCrit,
     critOverflow,
@@ -601,6 +616,7 @@ export function getEffectiveStats(unit) {
     guardMul,
     guardDmgReduction: 1 - guardMul,
     totalDmgReduction: 1 - guardMul * (1 - passiveDmgRed),
+    healTakenMul: unit.unhealable ? 0 : 1,
     damageBonusMul:
       1 +
       lensCnt * 0.12 +
@@ -612,6 +628,24 @@ export function getEffectiveStats(unit) {
   };
 }
 
+/** 参加者プロフィールから探索開始時の持ち込み消費アイテムマップを構築する */
+function buildPlayerInitialItems(p) {
+  const items = {};
+  const srcItems = p?.items || p?.plannedItems || null;
+  for (const [id, def] of Object.entries(CONSUMABLE_ITEMS)) {
+    const cap = def.maxCarryPerRun ?? 3;
+    let raw = srcItems && srcItems[id] !== undefined ? srcItems[id] : undefined;
+    if (raw === undefined && id === 'potion') {
+      raw = p?.potions ?? p?.plannedPotions ?? 0;
+    }
+    const safeVal = Math.min(cap, Math.max(0, Math.floor(Number(raw) || 0)));
+    if (id === 'potion' || safeVal > 0) {
+      items[id] = safeVal;
+    }
+  }
+  return items;
+}
+
 /** 参加者プロフィールからバトル用の人間プレイヤーユニットを構築する */
 function createHumanPlayerObject(p, idx = 0) {
   const jobId = JOBS[p.jobId] ? p.jobId : 'swordmaster';
@@ -620,6 +654,7 @@ function createHumanPlayerObject(p, idx = 0) {
   const resolvedIcon = p.avatar
     ? extractSingleEmoji(p.avatar, jobDef.icon)
     : GAME_CONFIG.AVATARS[p.avatarIdx ?? idx % GAME_CONFIG.AVATARS.length];
+  const initialItems = buildPlayerInitialItems(p);
 
   return {
     id: p.clientId,
@@ -648,7 +683,8 @@ function createHumanPlayerObject(p, idx = 0) {
     pendingCast: null,
     copiedSkill: null,
     aimStacks: 0,
-    potions: Math.min(3, Math.max(0, Math.floor(Number(p.potions ?? p.plannedPotions) || 0))),
+    potions: initialItems.potion || 0,
+    items: initialItems,
     skills: [...jobDef.starterSkills],
     cooldowns: {},
     buffs: [],
@@ -780,83 +816,101 @@ export function getHumanPlayers(state) {
   return (state.players || []).filter((p) => !p.isSummon);
 }
 
-/** サモナーの配下に召喚獣を生成・配置する（同種生存時は再共鳴強化、最大2体まで） */
+/** 召喚獣（または身代わり人形）を生成・配置する（通常召喚は同種再共鳴＆最大2体まで／人形は複数召喚可能） */
 function spawnSummonForOwner(state, owner, summonKey) {
   const def = SUMMONS[summonKey];
   if (!def || !owner) return null;
 
+  const isDoll = Boolean(def.isDoll);
   const effOwner = getEffectiveStats(owner);
-  const maxHp = Math.max(20, Math.round(effOwner.maxHp * def.hpScale));
-  const atk = Math.max(8, Math.round(effOwner.atk * def.atkScale));
-  const spd = Math.max(12, Math.round(def.spd + Math.max(0, effOwner.spd - 22) * 0.45));
+  const maxHp = Math.max(def.minHp || 20, Math.round(effOwner.maxHp * def.hpScale));
+  const atk = isDoll ? 0 : Math.max(8, Math.round(effOwner.atk * def.atkScale));
+  const spd = isDoll ? 0 : Math.max(12, Math.round(def.spd + Math.max(0, effOwner.spd - 22) * 0.45));
 
-  // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆大幅ゲージ加速
-  const existingSame = state.players.find(
-    (p) => p.isSummon && p.ownerId === owner.id && p.summonKey === summonKey && p.alive && p.hp > 0
-  );
-  if (existingSame) {
-    existingSame.baseMaxHp = maxHp;
-    existingSame.baseAtk = atk;
-    existingSame.baseSpd = spd;
-    const effSummon = getEffectiveStats(existingSame);
-    existingSame.maxHp = effSummon.maxHp;
-    existingSame.hp = existingSame.maxHp;
-    existingSame.gauge = Math.min(150, existingSame.gauge + 70);
-    applyUnitBuff(
-      existingSame,
-      { type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 },
-      'summon_resonate'
+  if (!isDoll) {
+    // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆大幅ゲージ加速
+    const existingSame = state.players.find(
+      (p) => p.isSummon && !p.isDoll && p.ownerId === owner.id && p.summonKey === summonKey && p.alive && p.hp > 0
     );
-    appendBattleLog(
-      state,
-      `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+35%＆ゲージ+70加速！`,
-      'buff'
+    if (existingSame) {
+      existingSame.baseMaxHp = maxHp;
+      existingSame.baseAtk = atk;
+      existingSame.baseSpd = spd;
+      const effSummon = getEffectiveStats(existingSame);
+      existingSame.maxHp = effSummon.maxHp;
+      existingSame.hp = existingSame.maxHp;
+      existingSame.gauge = Math.min(150, existingSame.gauge + 70);
+      applyUnitBuff(
+        existingSame,
+        { type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 },
+        'summon_resonate'
+      );
+      appendBattleLog(
+        state,
+        `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+35%＆ゲージ+70加速！`,
+        'buff'
+      );
+      return { unit: existingSame, refreshed: true };
+    }
+
+    // 戦闘不能の同オーナー召喚を片付ける（身代わり人形も残骸を整理）
+    state.players = state.players.filter(
+      (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
     );
-    return { unit: existingSame, refreshed: true };
+
+    // 同オーナーの通常召喚上限（2体）を超える場合は最も古い通常召喚を帰還させる（人形は除外）
+    const ownerAliveSummons = state.players.filter(
+      (p) => p.isSummon && !p.isDoll && p.ownerId === owner.id && p.alive && p.hp > 0
+    );
+    if (ownerAliveSummons.length >= 2) {
+      const oldest = ownerAliveSummons[0];
+      state.players = state.players.filter((p) => p.id !== oldest.id);
+      appendBattleLog(
+        state,
+        `${oldest.icon} ${oldest.name} は召喚上限(2体)により入れ替わりで帰還した。`,
+        'system'
+      );
+    }
+  } else {
+    // 戦闘不能になった人形残骸を整理
+    state.players = state.players.filter(
+      (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
+    );
   }
 
-  // 戦闘不能の同オーナー召喚を片付ける
-  state.players = state.players.filter(
-    (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
-  );
-
-  // 同オーナーの最大同時召喚数（2体）を超える場合は最も古い召喚を帰還させる
-  const ownerAliveSummons = state.players.filter(
-    (p) => p.isSummon && p.ownerId === owner.id && p.alive && p.hp > 0
-  );
-  if (ownerAliveSummons.length >= 2) {
-    const oldest = ownerAliveSummons[0];
-    state.players = state.players.filter((p) => p.id !== oldest.id);
-    appendBattleLog(
-      state,
-      `${oldest.icon} ${oldest.name} は召喚上限(2体)により入れ替わりで帰還した。`,
-      'system'
-    );
-  }
+  const existingDolls = isDoll
+    ? state.players.filter((p) => p.isSummon && p.isDoll && p.ownerId === owner.id && p.alive && p.hp > 0)
+    : [];
+  const unitName = isDoll && existingDolls.length > 0 ? `${def.name} #${existingDolls.length + 1}` : def.name;
 
   state.summonSeq = (state.summonSeq || 0) + 1;
   const summonUnit = {
     id: `SUM-${owner.id}-${summonKey}-${state.summonSeq}`,
     clientId: '',
     isSummon: true,
+    isDoll,
+    noAction: Boolean(def.noAction),
+    unhealable: Boolean(def.unhealable),
+    persistAcrossFloors: Boolean(def.persistAcrossFloors),
+    tauntWeight: def.tauntWeight || 0,
     summonKey: def.id,
     ownerId: owner.id,
     ownerClientId: owner.clientId,
     ownerName: owner.name,
-    name: def.name,
+    name: unitName,
     icon: def.icon,
-    jobId: 'summon',
-    jobName: '召喚獣',
+    jobId: isDoll ? 'doll' : 'summon',
+    jobName: isDoll ? '身代わり人形' : '召喚獣',
     side: 'player',
     hp: maxHp,
     maxHp,
     baseMaxHp: maxHp,
     baseAtk: atk,
     baseSpd: spd,
-    baseCritRate: 0.10,
+    baseCritRate: isDoll ? 0 : 0.10,
     baseCritDmg: 1.5,
     baseEvadeRate: def.evadeRate ?? 0.1,
-    gauge: Math.min(100, def.initialGauge ?? 50),
+    gauge: isDoll ? 0 : Math.min(100, def.initialGauge ?? 50),
     alive: true,
     freeTurnActive: false,
     skills: [],
@@ -879,7 +933,9 @@ function spawnSummonForOwner(state, owner, summonKey) {
 
   appendBattleLog(
     state,
-    `${def.icon} ${owner.name}が『${def.name}』を召喚した！（HP ${maxHp} / ATK ${atk} / SPD ${spd}）`,
+    isDoll
+      ? `${def.icon} ${owner.name}が『${unitName}』を召喚した！（HP ${maxHp} / ヘイト極大・行動なし・回復不可）`
+      : `${def.icon} ${owner.name}が『${unitName}』を召喚した！（HP ${maxHp} / ATK ${atk} / SPD ${spd}）`,
     'buff'
   );
   return { unit: summonUnit, refreshed: false };
@@ -893,6 +949,11 @@ export function setupFloorBattle(state, floor) {
   state.rewardChoices = {};
   state.rewardSelections = {};
   state.continueVotes = {};
+
+  // 部屋を跨いで維持される召喚ユニット（身代わり人形など）はHPを引き継いで残す
+  const persistedSummons = (state.players || []).filter(
+    (p) => p.isSummon && p.persistAcrossFloors && p.alive && p.hp > 0
+  );
   state.players = getHumanPlayers(state);
 
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
@@ -1032,11 +1093,40 @@ export function setupFloorBattle(state, floor) {
     }
   }
 
+  // 部屋を跨いで維持される召喚（身代わり人形）を各オーナー直後へ再配置する（回復なし）
+  const keptDolls = [];
+  const aliveHumanIds = new Set(
+    getHumanPlayers(state)
+      .filter((hp) => hp.alive && hp.hp > 0)
+      .map((hp) => hp.id)
+  );
+  for (const su of persistedSummons) {
+    if (su.ownerId && !aliveHumanIds.has(su.ownerId)) continue;
+    const ownerIdx = state.players.findIndex((p) => p.id === su.ownerId);
+    let insertAt = ownerIdx >= 0 ? ownerIdx + 1 : state.players.length;
+    while (
+      insertAt < state.players.length &&
+      state.players[insertAt].isSummon &&
+      state.players[insertAt].ownerId === su.ownerId
+    ) {
+      insertAt += 1;
+    }
+    state.players.splice(insertAt, 0, su);
+    keptDolls.push(su);
+  }
+
   const nextBossFloor = (loopIndex + 1) * interval;
   const floorTitle = isBossFloor
     ? `🔥 [${diff.label}] Floor ${floor} — 節目ボス出現！！（撃破でレアドロップ）`
     : `⚔️ [${diff.label}] Floor ${floor} — 戦闘開始！（次のボス: ${nextBossFloor}F）`;
   appendBattleLog(state, floorTitle, 'system');
+  if (floor > 1 && keptDolls.length > 0) {
+    appendBattleLog(
+      state,
+      `🧸 身代わり人形 ×${keptDolls.length}体は壊れずに Floor ${floor} へ引き継がれた！（回復不可）`,
+      'system'
+    );
+  }
   if (floor > 1 && floorHealSummaries.length > 0) {
     const healLine = floorHealSummaries
       .map((x) => `${x.name} +${x.heal}HP${x.revived ? '(蘇生)' : ''}`)
@@ -1078,6 +1168,11 @@ function getAliveUnits(state) {
   return [...state.players, ...state.enemies].filter((u) => u.alive && u.hp > 0);
 }
 
+/** 行動ターンを持つ生存ユニットか判定（身代わり人形など行動しないデコイを除外） */
+function canUnitTakeTurn(unit) {
+  return Boolean(unit && unit.alive && unit.hp > 0 && !unit.noAction);
+}
+
 /** IDからユニットを検索 */
 export function findUnitById(state, unitId) {
   return (
@@ -1101,7 +1196,7 @@ export function advanceToNextTurn(state) {
   }
 
   // 二回行動（freeTurnActive）中のユニットがいれば即座にそのユニットの連続手番にする
-  const freeActor = alivePlayers.find((p) => p.freeTurnActive);
+  const freeActor = alivePlayers.find((p) => p.freeTurnActive && !p.noAction);
   if (freeActor) {
     freeActor.freeTurnActive = false;
     state.activeUnitId = freeActor.id;
@@ -1111,31 +1206,36 @@ export function advanceToNextTurn(state) {
     return freeActor;
   }
 
-  const aliveUnits = [...alivePlayers, ...aliveEnemies];
+  const actingUnits = [...alivePlayers, ...aliveEnemies].filter(canUnitTakeTurn);
+  if (actingUnits.length === 0) {
+    state.activeUnitId = null;
+    state.timeline = [];
+    return null;
+  }
 
-  const readyNow = aliveUnits.filter((u) => u.gauge >= 100);
+  const readyNow = actingUnits.filter((u) => u.gauge >= 100);
   if (readyNow.length === 0) {
     let minDt = Infinity;
-    for (const u of aliveUnits) {
-      const spd = getEffectiveStats(u).spd;
+    for (const u of actingUnits) {
+      const spd = Math.max(1, getEffectiveStats(u).spd);
       const dt = (100 - u.gauge) / spd;
       if (dt < minDt) minDt = dt;
     }
     if (Number.isFinite(minDt) && minDt > 0) {
-      for (const u of aliveUnits) {
-        const spd = getEffectiveStats(u).spd;
+      for (const u of actingUnits) {
+        const spd = Math.max(1, getEffectiveStats(u).spd);
         u.gauge = Math.min(160, u.gauge + spd * minDt);
       }
     }
   }
 
-  aliveUnits.sort((a, b) => {
+  actingUnits.sort((a, b) => {
     if (Math.abs(b.gauge - a.gauge) > 0.001) return b.gauge - a.gauge;
     if (a.side !== b.side) return a.side === 'player' ? -1 : 1;
     return getEffectiveStats(b).spd - getEffectiveStats(a).spd;
   });
 
-  const nextActor = aliveUnits[0];
+  const nextActor = actingUnits[0];
   state.activeUnitId = nextActor.id;
   state.turnCount += 1;
   state.runStats.turns += 1;
@@ -1152,10 +1252,12 @@ function onUnitTurnStart(state, unit) {
     // 敵のターンが来たら連続遅延耐性をリセットし、次回から最大値で遅延できるようにする
     unit.delayStacks = 0;
     if (unit.buffs && unit.buffs.length > 0) {
-      unit.buffs = unit.buffs.filter((b) => {
-        if ((b.turns || 1) <= 1) return false;
-        b.turns -= 1;
-        return true;
+      unit.buffs = unit.buffs.flatMap((b) => {
+        const rem = Math.floor(Number(b.turns) || 1);
+        if (rem <= 1) return [];
+        const nextTurns = rem - 1;
+        const nextName = b.baseLabel ? `${b.baseLabel} 残${nextTurns}T` : b.name;
+        return [{ ...b, turns: nextTurns, name: nextName }];
       });
     }
   }
@@ -1201,10 +1303,10 @@ function onUnitTurnStart(state, unit) {
       }
     }
 
-    // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い味方を8%回復（最大HP150%までオーバーヒール）
+    // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い味方を8%回復（回復不可の人形は除外・最大HP150%まで超過回復）
     if (unit.jobId === 'saintpriest') {
       const eligibleAllies = state.players.filter((p) => {
-        if (!p.alive || p.hp <= 0) return false;
+        if (!p.alive || p.hp <= 0 || p.unhealable) return false;
         const pEff = getEffectiveStats(p);
         return p.hp < getUnitHealCap(p, pEff.maxHp, unit);
       });
@@ -1271,36 +1373,64 @@ function applyPreviewSkillToSimUnits(simUnits, actorSim, skill, targetId) {
  * 行動順タイムラインを先読みシミュレーションする（向こう9手番分）
  */
 export function predictTimeline(state, previewAction = null, count = 9) {
-  const simUnits = getAliveUnits(state).map((u) => {
-    const eff = getEffectiveStats(u);
-    return {
-      id: u.id,
-      name: u.name,
-      icon: u.icon,
-      side: u.side,
-      isSummon: !!u.isSummon,
-      ownerId: u.ownerId || null,
-      isBoss: !!u.isBoss,
-      isCharging: !!u.isCharging,
-      isCasting: Boolean(u.pendingCast),
-      pendingCastSkillId: u.pendingCast?.skillId || null,
-      pendingCastTargetId: u.pendingCast?.targetId || null,
-      gauge: u.gauge,
-      spd: eff.spd,
-      delayStacks: u.delayStacks || 0,
-      bonusDelayOnHit: eff.bonusDelayOnHit || 0,
-      extraSkillDelay: eff.extraSkillDelay || 0,
-      extraSkillHaste: eff.extraSkillHaste || 0,
-      freeTurnSim: false,
-    };
-  });
+  const simUnits = getAliveUnits(state)
+    .filter(canUnitTakeTurn)
+    .map((u) => {
+      const eff = getEffectiveStats(u);
+      return {
+        id: u.id,
+        name: u.name,
+        icon: u.icon,
+        side: u.side,
+        isSummon: !!u.isSummon,
+        ownerId: u.ownerId || null,
+        isBoss: !!u.isBoss,
+        isCharging: !!u.isCharging,
+        isCasting: Boolean(u.pendingCast),
+        pendingCastSkillId: u.pendingCast?.skillId || null,
+        pendingCastTargetId: u.pendingCast?.targetId || null,
+        gauge: u.gauge,
+        spd: Math.max(1, eff.spd),
+        delayStacks: u.delayStacks || 0,
+        bonusDelayOnHit: eff.bonusDelayOnHit || 0,
+        extraSkillDelay: eff.extraSkillDelay || 0,
+        extraSkillHaste: eff.extraSkillHaste || 0,
+        freeTurnSim: false,
+      };
+    });
 
   if (simUnits.length === 0) return [];
 
+  if (previewAction?.itemId === 'curse_charm') {
+    const itemDef = CONSUMABLE_ITEMS.curse_charm;
+    const enemySim =
+      simUnits.find((u) => u.side === 'enemy' && u.id === previewAction.targetId) ||
+      simUnits.find((u) => u.side === 'enemy');
+    const enemyOrig = enemySim ? (state.enemies || []).find((e) => e.id === enemySim.id) : null;
+    if (enemySim && enemyOrig && itemDef) {
+      const simCopy = { ...enemyOrig, buffs: [...(enemyOrig.buffs || [])] };
+      applyUnitBuff(
+        simCopy,
+        {
+          type: 'curse_charm',
+          buffKey: 'curse_charm',
+          name: '呪詛プレビュー',
+          spdMulDelta: -(itemDef.spdDownRatio ?? 0.25),
+          healTakenMul: itemDef.healTakenMul ?? 0.40,
+          turns: itemDef.curseTurns ?? 5,
+        },
+        'curse_charm',
+        { forceReplace: true }
+      );
+      enemySim.spd = Math.max(1, getEffectiveStats(simCopy).spd);
+    }
+  }
+
   const result = [];
   const activeSim = simUnits.find((u) => u.id === state.activeUnitId) || null;
+  const isItemPreview = Boolean(previewAction?.itemId);
 
-  if (!previewAction && activeSim) {
+  if ((!previewAction || isItemPreview) && activeSim) {
     const curIsCastRelease = activeSim.isCasting;
     result.push({
       unitId: activeSim.id,
@@ -1324,7 +1454,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     } else {
       activeSim.gauge = Math.max(0, activeSim.gauge - 100);
     }
-  } else if (previewAction && activeSim && previewAction.actorId === activeSim.id) {
+  } else if (previewAction && !isItemPreview && activeSim && previewAction.actorId === activeSim.id) {
     const actorOrigin = (state.players || []).find((u) => u.id === activeSim.id);
     const skill = getEffectiveSkillForActor(actorOrigin, previewAction.skillId);
     if (skill) {
@@ -1457,11 +1587,17 @@ function resolveSimTargets(simUnits, actor, skill, targetId) {
 }
 
 /**
- * 自分のターン中にターン・CTゲージ消費なしで回復ポーションを使用する（自分・味方・召喚獣対象可）
+ * 自分のターン中にターン・CTゲージ消費なしで消費アイテムを使用する
+ * （回復ポーション / 鷹の羽 / 呪いの札 / 身代わり人形）
  */
-export function useBattlePotion(state, clientId, targetId) {
+export function useBattleConsumable(state, clientId, itemId, targetId) {
   if (!state || state.phase !== 'battle') {
     return { ok: false, reason: '現在は戦闘フェーズではありません。' };
+  }
+
+  const itemDef = CONSUMABLE_ITEMS[itemId];
+  if (!itemDef) {
+    return { ok: false, reason: '存在しない消費アイテムです。' };
   }
 
   const actor = state.players.find((p) => !p.isSummon && p.clientId === clientId);
@@ -1474,50 +1610,53 @@ export function useBattlePotion(state, clientId, targetId) {
   if (actor.pendingCast) {
     return { ok: false, reason: '詠唱中は使用できません。' };
   }
-  if ((actor.potions || 0) <= 0) {
-    return { ok: false, reason: '持ち込んだポーションが残っていません。' };
+
+  actor.items = actor.items || {};
+  if (itemId === 'potion' && actor.items.potion === undefined) {
+    actor.items.potion = Math.max(0, Math.floor(Number(actor.potions) || 0));
+  }
+  const currentCount = Math.max(0, Math.floor(Number(actor.items[itemId]) || 0));
+  if (currentCount <= 0) {
+    return { ok: false, reason: `${itemDef.name}が残っていません。` };
   }
 
-  const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
-  const target = alivePlayers.find((p) => p.id === targetId) || actor;
-  const targetEff = getEffectiveStats(target);
-  target.maxHp = targetEff.maxHp;
+  let sfx = 'buff';
+  let impacts = [];
+  let extraRes = {};
+  let isPotionUse = false;
+  let isSummonCall = false;
 
-  const isPriestActor = actor.jobId === 'saintpriest';
-  const maxAllowed = isPriestActor ? getUnitHealCap(target, target.maxHp, actor) : target.maxHp;
-  if (target.hp >= maxAllowed) {
-    return {
-      ok: false,
-      reason: isPriestActor
-        ? `${target.name}のオーバーヒールが上限(150%)に達しています。`
-        : `${target.name}のHPはすでに満タンです。`,
-    };
-  }
+  if (itemId === 'potion') {
+    const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+    const target = alivePlayers.find((p) => p.id === targetId) || actor;
+    if (target.unhealable) {
+      return { ok: false, reason: `${target.name}は回復できません。` };
+    }
+    const targetEff = getEffectiveStats(target);
+    target.maxHp = targetEff.maxHp;
 
-  const entryBaseHp = target.baseMaxHp || target.maxHp;
-  const rawHealAmt = Math.max(1, Math.round(entryBaseHp * 0.2));
-  const healRes = applyHealToUnit(target, target.maxHp, rawHealAmt, actor);
-  const healAmt = healRes.heal;
-  actor.potions -= 1;
+    const isPriestActor = actor.jobId === 'saintpriest';
+    const maxAllowed = isPriestActor ? getUnitHealCap(target, target.maxHp, actor) : target.maxHp;
+    if (target.hp >= maxAllowed) {
+      return {
+        ok: false,
+        reason: isPriestActor
+          ? `${target.name}のオーバーヒールが上限(150%)に達しています。`
+          : `${target.name}のHPはすでに満タンです。`,
+      };
+    }
 
-  appendBattleLog(
-    state,
-    `🧪 ${actor.name}はポーションを使用（ターン消費なし）！ ${target.name}のHPが ${healAmt} 回復した！${
-      healRes.overhealed ? '（オーバーヒール！）' : ''
-    }（残 ${actor.potions}個）`,
-    'heal'
-  );
+    const entryBaseHp = target.baseMaxHp || target.maxHp;
+    const rawHealAmt = Math.max(1, Math.round(entryBaseHp * (itemDef.healBaseHpRatio ?? 0.2)));
+    const healRes = applyHealToUnit(target, target.maxHp, rawHealAmt, actor);
+    const healAmt = healRes.heal;
+    actor.items.potion = currentCount - 1;
+    actor.potions = actor.items.potion;
 
-  state.actionSeq += 1;
-  state.lastActionEvent = {
-    seq: state.actionSeq,
-    actorId: actor.id,
-    actorClientId: actor.clientId,
-    actorName: actor.name,
-    side: 'player',
-    isPotionUse: true,
-    sfx: 'heal',
-    impacts: [
+    isPotionUse = true;
+    sfx = 'heal';
+    extraRes = { healAmt };
+    impacts = [
       {
         targetId: target.id,
         targetName: target.name,
@@ -1525,7 +1664,126 @@ export function useBattlePotion(state, clientId, targetId) {
         overhealed: healRes.overhealed,
         overhealCap: healRes.cap,
       },
-    ],
+    ];
+    appendBattleLog(
+      state,
+      `🧪 ${actor.name}はポーションを使用（ターン消費なし）！ ${target.name}のHPが ${healAmt} 回復した！${
+        healRes.overhealed ? '（オーバーヒール！）' : ''
+      }（残 ${actor.potions}個）`,
+      'heal'
+    );
+  } else if (itemId === 'hawk_feather') {
+    const alreadyActive = (actor.buffs || []).some((b) => b.buffKey === 'item_hawk_feather');
+    if (alreadyActive) {
+      return { ok: false, reason: 'すでにこのターン「鷹の羽」の効果が発動中です。' };
+    }
+    const critBonus = itemDef.critUpBonus ?? 0.40;
+    const turns = itemDef.critUpTurns ?? 1;
+    const critPct = Math.round(critBonus * 100);
+    applyUnitBuff(
+      actor,
+      {
+        type: 'crit_up',
+        buffKey: 'item_hawk_feather',
+        name: `鷹の羽(会心+${critPct}%)`,
+        value: critBonus,
+        turns,
+      },
+      'item_hawk_feather',
+      { forceReplace: true }
+    );
+    actor.items[itemId] = currentCount - 1;
+    sfx = 'buff';
+    impacts = [
+      {
+        targetId: actor.id,
+        targetName: actor.name,
+        buffName: `会心+${critPct}% (${turns}T)`,
+      },
+    ];
+    appendBattleLog(
+      state,
+      `🪶 ${actor.name}は『${itemDef.name}』を使用（ターン消費なし）！ ${turns}Tの間会心率+${critPct}%！（残 ${actor.items[itemId]}個）`,
+      'buff'
+    );
+  } else if (itemId === 'curse_charm') {
+    const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
+    const target = aliveEnemies.find((e) => e.id === targetId) || aliveEnemies[0];
+    if (!target) {
+      return { ok: false, reason: '対象の敵がいません。' };
+    }
+    const spdDown = itemDef.spdDownRatio ?? 0.25;
+    const healMul = itemDef.healTakenMul ?? 0.40;
+    const turns = itemDef.curseTurns ?? 5;
+    const spdPct = Math.round(spdDown * 100);
+    const healRedPct = Math.round((1 - healMul) * 100);
+    const baseLabel = `呪詛(SPD-${spdPct}%・被回復-${healRedPct}%)`;
+    applyUnitBuff(
+      target,
+      {
+        type: 'curse_charm',
+        buffKey: 'curse_charm',
+        name: `${baseLabel} 残${turns}T`,
+        baseLabel,
+        spdMulDelta: -spdDown,
+        healTakenMul: healMul,
+        turns,
+      },
+      'curse_charm',
+      { forceReplace: true }
+    );
+    actor.items[itemId] = currentCount - 1;
+    sfx = 'delay';
+    impacts = [
+      {
+        targetId: target.id,
+        targetName: target.name,
+        buffName: `呪詛(${turns}T)`,
+      },
+    ];
+    appendBattleLog(
+      state,
+      `🎴 ${actor.name}は『${itemDef.name}』を使用（ターン消費なし）！ ${target.name}に${turns}Tの呪詛（速度-${spdPct}%・被回復量-${healRedPct}%）を付与！（残 ${actor.items[itemId]}個）`,
+      'buff'
+    );
+  } else if (itemId === 'substitute_doll') {
+    const spawned = spawnSummonForOwner(state, actor, itemDef.summonKey || 'substitute_doll');
+    if (!spawned?.unit) {
+      return { ok: false, reason: '身代わり人形の召喚に失敗しました。' };
+    }
+    actor.items[itemId] = currentCount - 1;
+    isSummonCall = true;
+    sfx = 'summon';
+    extraRes = { summonedId: spawned.unit.id };
+    impacts = [
+      {
+        targetId: spawned.unit.id,
+        targetName: spawned.unit.name,
+        buffName: '🎯 身代わり召喚!',
+      },
+    ];
+    appendBattleLog(
+      state,
+      `🧸 ${actor.name}の『${itemDef.name}』使用（ターン消費なし・残 ${actor.items[itemId]}個）！`,
+      'buff'
+    );
+  }
+
+  const remainingCount = Math.max(0, Math.floor(Number(actor.items[itemId]) || 0));
+  state.actionSeq += 1;
+  state.lastActionEvent = {
+    seq: state.actionSeq,
+    actorId: actor.id,
+    actorClientId: actor.clientId,
+    actorName: actor.name,
+    side: 'player',
+    isConsumableUse: true,
+    isPotionUse,
+    isSummonCall,
+    consumableId: itemId,
+    skillName: `${itemDef.icon} ${itemDef.name}`,
+    sfx,
+    impacts,
     statsDelta: {
       actorClientId: actor.clientId,
       damage: 0,
@@ -1535,7 +1793,21 @@ export function useBattlePotion(state, clientId, targetId) {
   };
 
   state.timeline = predictTimeline(state);
-  return { ok: true, healAmt, remainingPotions: actor.potions, event: state.lastActionEvent };
+  return {
+    ok: true,
+    itemId,
+    remainingCount,
+    remainingPotions: actor.potions || 0,
+    event: state.lastActionEvent,
+    ...extraRes,
+  };
+}
+
+/**
+ * 自分のターン中にターン・CTゲージ消費なしで回復ポーションを使用する（後方互換ラッパー）
+ */
+export function useBattlePotion(state, clientId, targetId) {
+  return useBattleConsumable(state, clientId, 'potion', targetId);
 }
 
 /**
@@ -2625,7 +2897,10 @@ export function executeEnemyTurn(state) {
     const healUses = actor.healUseCount || 0;
     // 膠着・詰み防止のため、回復率を抑えつつ4回目以降は緩やかに回復量が低下する
     const fatigueMul = Math.max(0.4, 1 - Math.max(0, healUses - 2) * 0.15);
-    const healAmt = Math.max(5, Math.round(ally.maxHp * 0.15 * fatigueMul));
+    const effAlly = getEffectiveStats(ally);
+    const healTakenMul = effAlly.healTakenMul ?? 1.0;
+    const baseHeal = Math.max(5, ally.maxHp * 0.15 * fatigueMul);
+    const healAmt = Math.max(1, Math.round(baseHeal * healTakenMul));
     actor.healUseCount = healUses + 1;
     ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
     impacts.push({
@@ -2634,11 +2909,12 @@ export function executeEnemyTurn(state) {
       heal: healAmt,
       buffName: `HP+${healAmt}`,
     });
+    const debuffSuffix = healTakenMul < 1 ? '（呪詛により回復低下）' : '';
     appendBattleLog(
       state,
       `🌱 ${actor.name}の『${actionName}』！ ${ally.name} のHPが ${healAmt} 回復した！${
         fatigueMul < 1 ? '（疲労により回復量低下）' : ''
-      }`,
+      }${debuffSuffix}`,
       'enemy'
     );
   } else if (actor.enemyKey === 'mirage' && Math.random() < 0.45) {
@@ -2957,28 +3233,30 @@ export function executeSummonTurn(state) {
     }
   }
 
-  // カーバンクルは攻撃後に最も傷ついた味方を15%癒やす
+  // カーバンクルは攻撃後に最も傷ついた味方を15%癒やす（回復不可の人形は除外）
   if (carbuncleHealAlly) {
     const hurtAllies = state.players.filter(
-      (p) => p.alive && p.hp > 0 && p.hp < getEffectiveStats(p).maxHp
+      (p) => p.alive && p.hp > 0 && !p.unhealable && p.hp < getEffectiveStats(p).maxHp
     );
     if (hurtAllies.length > 0) {
       hurtAllies.sort((a, b) => a.hp / getEffectiveStats(a).maxHp - b.hp / getEffectiveStats(b).maxHp);
       const ally = hurtAllies[0];
       const effAlly = getEffectiveStats(ally);
       ally.maxHp = effAlly.maxHp;
-      const healAmt = Math.max(1, Math.round(effAlly.maxHp * 0.15));
-      ally.hp = Math.min(effAlly.maxHp, ally.hp + healAmt);
-      impacts.push({
-        targetId: ally.id,
-        targetName: ally.name,
-        heal: healAmt,
-      });
-      appendBattleLog(
-        state,
-        `🦊 ${actor.name}の癒やしの光！ ${ally.name}のHPが ${healAmt} 回復した！`,
-        'heal'
-      );
+      const healRes = applyHealToUnit(ally, effAlly.maxHp, Math.max(1, Math.round(effAlly.maxHp * 0.15)), actor);
+      const healAmt = healRes.heal;
+      if (healAmt > 0) {
+        impacts.push({
+          targetId: ally.id,
+          targetName: ally.name,
+          heal: healAmt,
+        });
+        appendBattleLog(
+          state,
+          `🦊 ${actor.name}の癒やしの光！ ${ally.name}のHPが ${healAmt} 回復した！`,
+          'heal'
+        );
+      }
     }
   }
 
@@ -3035,13 +3313,18 @@ function hasInvincibleBuff(player) {
   return (player?.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
 }
 
-/** 挑発バフ（確定ターゲット引きつけ）＆ナイトの挑発特性（狙われ率2倍）を考慮したターゲット選出 */
+/** 挑発バフ（確定ターゲット引きつけ）・身代わり人形（高ヘイト重み）・ナイトの挑発特性（2倍）を考慮したターゲット選出 */
 function pickWeightedPlayerTarget(alivePlayers) {
   const tauntingPlayers = alivePlayers.filter((p) => hasTauntBuff(p));
   const pool = tauntingPlayers.length > 0 ? tauntingPlayers : alivePlayers;
   let totalWeight = 0;
   const weights = pool.map((p) => {
-    const w = p.jobId === 'aegisknight' ? 2.0 : 1.0;
+    const w =
+      p.tauntWeight > 0
+        ? Number(p.tauntWeight)
+        : p.jobId === 'aegisknight'
+        ? 2.0
+        : 1.0;
     totalWeight += w;
     return w;
   });
@@ -3187,6 +3470,26 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
     }
   }
 
+  const dollDef = CONSUMABLE_ITEMS.substitute_doll;
+  const dollDropChance = isBossDrop ? 0.45 : 0.22;
+  const includeRareDoll = Boolean(dollDef && Math.random() < dollDropChance);
+  const dollOption = dollDef
+    ? {
+        kind: 'consumable',
+        id: dollDef.id,
+        itemId: dollDef.id,
+        quantity: 1,
+        name: `消費アイテム：${dollDef.name} ×1`,
+        icon: dollDef.icon,
+        rarity: dollDef.rarity || 'rare',
+        description: dollDef.description,
+        currentStacks: Math.max(0, Math.floor(Number(p.items?.[dollDef.id]) || 0)),
+        owners: [],
+        isSpecialUnlock: false,
+        isBossDrop,
+      }
+    : null;
+
   if (isBossDrop) {
     // ボス報酬時は Rare / Legendary / Uncommon を優先的に抽選
     const rarePool = pool
@@ -3195,9 +3498,19 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
     const otherPool = pool
       .filter((x) => x.rarity !== 'legendary' && x.rarity !== 'rare' && x.kind !== 'skill')
       .sort(() => Math.random() - 0.5);
-    return [...rarePool, ...otherPool].slice(0, 3);
+    const basePicks = [...rarePool, ...otherPool].slice(0, includeRareDoll && dollOption ? 2 : 3);
+    if (includeRareDoll && dollOption) {
+      basePicks.push(dollOption);
+      basePicks.sort(() => Math.random() - 0.5);
+    }
+    return basePicks;
   }
-  return [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+  const normalPicks = [...pool].sort(() => Math.random() - 0.5).slice(0, includeRareDoll && dollOption ? 2 : 3);
+  if (includeRareDoll && dollOption) {
+    normalPicks.push(dollOption);
+    normalPicks.sort(() => Math.random() - 0.5);
+  }
+  return normalPicks;
 }
 
 /**
@@ -3239,6 +3552,14 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   } else if (chosen.kind === 'skill') {
     if (!player.skills.includes(chosen.id)) {
       player.skills.push(chosen.id);
+    }
+  } else if (chosen.kind === 'consumable') {
+    const itemId = chosen.itemId || chosen.id;
+    const qty = Math.max(1, Math.floor(Number(chosen.quantity) || 1));
+    player.items = player.items || { potion: Math.max(0, Math.floor(Number(player.potions) || 0)) };
+    player.items[itemId] = Math.max(0, Math.floor(Number(player.items[itemId]) || 0)) + qty;
+    if (itemId === 'potion') {
+      player.potions = player.items.potion;
     }
   }
 
