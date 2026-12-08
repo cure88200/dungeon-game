@@ -11,12 +11,14 @@ import {
   RELICS,
   SUMMONS,
   CONSUMABLE_ITEMS,
+  MERCHANT_OFFER_CONFIG,
+  PRE_BOSS_CHEST_TEMPLATES,
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.21';
-import { computePlayerBaseStats } from './storage.js?v=1.0.21';
-import { extractSingleEmoji } from './emojis.js?v=1.0.21';
+} from './data.js?v=1.0.22';
+import { computePlayerBaseStats } from './storage.js?v=1.0.22';
+import { extractSingleEmoji } from './emojis.js?v=1.0.22';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -707,7 +709,7 @@ export function createRunState(
   const players = participants.map((p, idx) => createHumanPlayerObject(p, idx));
 
   const state = {
-    phase: 'battle', // 'battle' | 'reward' | 'continue_choice' | 'result'
+    phase: 'battle', // 'battle' | 'reward' | 'pre_boss_event' | 'continue_choice' | 'result'
     difficultyId: diff.id,
     difficultyLabel: diff.label,
     floor: 1,
@@ -716,6 +718,9 @@ export function createRunState(
     loopCount: 0,
     lastBossReward: false,
     continueVotes: {},
+    preBossEvent: null,
+    playerRunGemsSpent: {},
+    playerRunGemsBonus: {},
     turnCount: 0,
     activeUnitId: null,
     players,
@@ -790,6 +795,11 @@ export function addLateJoinerToRun(state, participant) {
       newPlayer,
       Boolean(state.lastBossReward)
     );
+  } else if (state.phase === 'pre_boss_event' && state.preBossEvent?.kind === 'merchant') {
+    for (const offer of state.preBossEvent.offers || []) {
+      offer.stockByPlayer = offer.stockByPlayer || {};
+      offer.stockByPlayer[newPlayer.clientId] = Math.max(1, Number(offer.initialStock) || 1);
+    }
   } else if (state.phase === 'battle') {
     state.timeline = predictTimeline(state);
   }
@@ -3576,9 +3586,9 @@ function pickWeightedWithoutReplacement(items, count, weightFn) {
   return picked;
 }
 
-/** 指定プレイヤー1人分の報酬3択リストを構築する（通常報酬・途中参加合流時共用） */
-function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
-  const unionSet = new Set(state.unionUnlockedIds);
+/** 解放済みプールからレリック・未習得スキルの候補リストを構築する（通常報酬・宝箱共用） */
+function buildRewardCandidatePool(state, player, isBossDrop = false) {
+  const unionSet = new Set(state.unionUnlockedIds || []);
   const pool = [];
 
   for (const relic of Object.values(RELICS)) {
@@ -3590,7 +3600,7 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
         icon: relic.icon,
         rarity: relic.rarity,
         description: relic.description,
-        currentStacks: p.relics?.[relic.id] || 0,
+        currentStacks: player.relics?.[relic.id] || 0,
         owners: state.unlockOwnersMap?.[relic.id] || [],
         isSpecialUnlock: !relic.initialUnlocked,
         isBossDrop,
@@ -3600,7 +3610,7 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
 
   for (const skill of Object.values(SKILLS)) {
     if (!skill.rewardPool) continue;
-    if (p.skills.includes(skill.id)) continue;
+    if ((player.skills || []).includes(skill.id)) continue;
     if (skill.initialUnlocked || unionSet.has(skill.id)) {
       pool.push({
         kind: 'skill',
@@ -3616,6 +3626,50 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
       });
     }
   }
+
+  return pool;
+}
+
+/** 消費アイテムを指定個数プレイヤーに付与する（探索内ドロップ／購入は上限超スタック可・持帰不可） */
+function grantConsumableToPlayer(player, itemId, quantity = 1) {
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  player.items = player.items || { potion: Math.max(0, Math.floor(Number(player.potions) || 0)) };
+  player.droppedItems = player.droppedItems || {};
+  player.items[itemId] = Math.max(0, Math.floor(Number(player.items[itemId]) || 0)) + qty;
+  player.droppedItems[itemId] =
+    Math.max(0, Math.floor(Number(player.droppedItems[itemId]) || 0)) + qty;
+  if (itemId === 'potion') {
+    player.potions = player.items.potion;
+  }
+}
+
+/** 選択・宝箱等から得た報酬オブジェクト（レリック/スキル/消費アイテム）をプレイヤーへ適用する */
+function applyRewardObjectToPlayer(player, chosen) {
+  if (!player || !chosen) return;
+  if (chosen.kind === 'relic') {
+    player.relics[chosen.id] = (player.relics[chosen.id] || 0) + 1;
+    const eff = getEffectiveStats(player);
+    const oldMax = player.maxHp;
+    player.maxHp = eff.maxHp;
+    if (chosen.id === 'relic_vital_heart') {
+      const gain = Math.max(player.maxHp - oldMax, Math.round(player.maxHp * 0.3));
+      applyHealToUnit(player, player.maxHp, gain, player);
+    } else if (player.maxHp > oldMax) {
+      applyHealToUnit(player, player.maxHp, player.maxHp - oldMax, player);
+    }
+  } else if (chosen.kind === 'skill') {
+    if (!player.skills.includes(chosen.id)) {
+      player.skills.push(chosen.id);
+    }
+  } else if (chosen.kind === 'consumable') {
+    const itemId = chosen.itemId || chosen.id;
+    grantConsumableToPlayer(player, itemId, chosen.quantity || 1);
+  }
+}
+
+/** 指定プレイヤー1人分の報酬3択リストを構築する（通常報酬・途中参加合流時共用） */
+function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
+  const pool = buildRewardCandidatePool(state, p, isBossDrop);
 
   // 全4種の消費アイテムを報酬候補へ抽選（通常約35%・ボス約50%で1枠提示／探索中のみスタック可・持ち帰り不可）
   const dropPoolOrder = isBossDrop
@@ -3710,33 +3764,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   const player = humanPlayers.find((p) => p.clientId === clientId);
   if (!player) return { ok: false };
 
-  if (chosen.kind === 'relic') {
-    player.relics[chosen.id] = (player.relics[chosen.id] || 0) + 1;
-    const eff = getEffectiveStats(player);
-    const oldMax = player.maxHp;
-    player.maxHp = eff.maxHp;
-    if (chosen.id === 'relic_vital_heart') {
-      const gain = Math.max(player.maxHp - oldMax, Math.round(player.maxHp * 0.3));
-      applyHealToUnit(player, player.maxHp, gain, player);
-    } else if (player.maxHp > oldMax) {
-      applyHealToUnit(player, player.maxHp, player.maxHp - oldMax, player);
-    }
-  } else if (chosen.kind === 'skill') {
-    if (!player.skills.includes(chosen.id)) {
-      player.skills.push(chosen.id);
-    }
-  } else if (chosen.kind === 'consumable') {
-    const itemId = chosen.itemId || chosen.id;
-    const qty = Math.max(1, Math.floor(Number(chosen.quantity) || 1));
-    player.items = player.items || { potion: Math.max(0, Math.floor(Number(player.potions) || 0)) };
-    player.droppedItems = player.droppedItems || {};
-    player.items[itemId] = Math.max(0, Math.floor(Number(player.items[itemId]) || 0)) + qty;
-    player.droppedItems[itemId] =
-      Math.max(0, Math.floor(Number(player.droppedItems[itemId]) || 0)) + qty;
-    if (itemId === 'potion') {
-      player.potions = player.items.potion;
-    }
-  }
+  applyRewardObjectToPlayer(player, chosen);
 
   state.rewardSelections[clientId] = chosen;
   appendBattleLog(state, `🎁 ${player.name}は『${chosen.icon} ${chosen.name}』を獲得した！`, 'buff');
@@ -3752,12 +3780,469 @@ export function selectPlayerReward(state, clientId, optionIndex) {
         `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
         'system'
       );
+    } else if (shouldTriggerPreBossEvent(state)) {
+      // ボス部屋の直前（例：4F→5Fボス前）では商人または宝箱部屋が出現
+      enterPreBossEvent(state);
     } else {
       setupFloorBattle(state, state.floor + 1);
     }
   }
 
   return { ok: true, allSelected };
+}
+
+/**
+ * プレイヤーの個人獲得魔石ボーナス倍率（恒久ステータス＋所持レリック）を返す
+ */
+export function computeUnitGemBonusRatio(unit) {
+  if (!unit) return 0;
+  const eff = getEffectiveStats(unit);
+  return (unit.gemBonusRatio || 0) + (eff.relicGemBonus || 0);
+}
+
+/**
+ * この探索中に現在使用可能な「取得済み探索魔石」を計算する
+ */
+export function getAvailableRunGems(state, clientId) {
+  if (!state || !clientId) return 0;
+  const player = getHumanPlayers(state).find((p) => p.clientId === clientId);
+  if (!player) return 0;
+  const bonusMul = 1 + computeUnitGemBonusRatio(player);
+  const earned = Math.round(previewCurrentBaseGems(state, 'boss_clear') * bonusMul);
+  const bonus = Math.max(0, Math.floor(Number(state.playerRunGemsBonus?.[clientId]) || 0));
+  const spent = Math.max(0, Math.floor(Number(state.playerRunGemsSpent?.[clientId]) || 0));
+  return Math.max(0, earned + bonus - spent);
+}
+
+/**
+ * 帰還・清算時にプレイヤーが実際に獲得する最終魔石数を計算する（探索中の消費額を控除）
+ */
+export function computePlayerFinalGems(state, unit, returnMode = null) {
+  if (!state || !unit) return 0;
+  const mode = returnMode || state.resultSummary?.outcome || 'boss_clear';
+  const baseGems =
+    state.phase === 'result' && state.resultSummary && returnMode == null
+      ? Number(state.resultSummary.baseGems) || 0
+      : previewCurrentBaseGems(state, mode);
+  const bonusMul = 1 + computeUnitGemBonusRatio(unit);
+  const rawEarned = Math.round(baseGems * bonusMul);
+  const extraFound = Math.max(
+    0,
+    Math.floor(Number(state.playerRunGemsBonus?.[unit.clientId]) || 0)
+  );
+  const rate = mode === 'boss_clear' ? 1.0 : mode === 'retreat' ? 0.75 : 0.5;
+  const scaledExtra = Math.round(extraFound * rate);
+  const spent = Math.max(0, Math.floor(Number(state.playerRunGemsSpent?.[unit.clientId]) || 0));
+  return Math.max(0, rawEarned + scaledExtra - spent);
+}
+
+/** 次の階層がボス部屋直前イベントの対象になるか判定する（次がボス部屋かつ直前が通常戦） */
+export function shouldTriggerPreBossEvent(state) {
+  if (!state || state.lastBossReward) return false;
+  const interval = Math.max(1, Number(state.bossInterval) || GAME_CONFIG.BOSS_INTERVAL || 5);
+  return (Math.max(1, Number(state.floor) || 1) + 1) % interval === 0;
+}
+
+/** 商人オファー2種（在庫1〜3個）を構築する */
+function buildMerchantOffers(humanPlayers) {
+  const candidates = [];
+  for (const [itemId, cfg] of Object.entries(MERCHANT_OFFER_CONFIG || {})) {
+    const def = CONSUMABLE_ITEMS[itemId];
+    if (!def) continue;
+    candidates.push({
+      itemId,
+      name: def.name,
+      icon: def.icon,
+      rarity: def.rarity || 'common',
+      description: def.description,
+      price: Math.max(1, Math.floor(Number(cfg.price) || 3)),
+      minStock: Math.max(1, Math.floor(Number(cfg.minStock) || 1)),
+      maxStock: Math.min(3, Math.max(1, Math.floor(Number(cfg.maxStock) || 3))),
+      weight: Math.max(1, Number(cfg.weight) || 5),
+    });
+  }
+
+  const picked = pickWeightedWithoutReplacement(candidates, 2, (c) => c.weight);
+  return picked.map((item) => {
+    const span = Math.max(0, item.maxStock - item.minStock);
+    const initialStock = item.minStock + Math.floor(Math.random() * (span + 1));
+    const stockByPlayer = {};
+    for (const p of humanPlayers) {
+      stockByPlayer[p.clientId] = initialStock;
+    }
+    return {
+      itemId: item.itemId,
+      name: item.name,
+      icon: item.icon,
+      rarity: item.rarity,
+      description: item.description,
+      price: item.price,
+      initialStock,
+      stockByPlayer,
+    };
+  });
+}
+
+/** 宝箱部屋のラインナップ（魔石消費レア箱／無料レアor空箱／無料完全ランダム箱＋変種）を構築する */
+function buildChestRoomChests() {
+  const paidTemplate =
+    Math.random() < 0.25
+      ? PRE_BOSS_CHEST_TEMPLATES.forbidden_rare
+      : PRE_BOSS_CHEST_TEMPLATES.sealed_rare;
+  const gambleTemplate = PRE_BOSS_CHEST_TEMPLATES.gamble_empty;
+  const randomTemplate =
+    Math.random() < 0.35
+      ? PRE_BOSS_CHEST_TEMPLATES.mystery_fortune
+      : PRE_BOSS_CHEST_TEMPLATES.random_chaos;
+
+  return [paidTemplate, gambleTemplate, randomTemplate]
+    .filter(Boolean)
+    .map((tpl) => ({ ...tpl }))
+    .sort(() => Math.random() - 0.5);
+}
+
+/** 消費アイテムをドロップ報酬形式に整形する */
+function buildConsumableDropEntry(itemId, quantity = 1) {
+  const def = CONSUMABLE_ITEMS[itemId] || CONSUMABLE_ITEMS.potion;
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  return {
+    kind: 'consumable',
+    id: def.id,
+    itemId: def.id,
+    quantity: qty,
+    name: `${def.name} ×${qty}`,
+    icon: def.icon,
+    rarity: def.rarity || 'common',
+    description: `${def.description}（※探索中のみスタック可・持ち帰り不可）`,
+  };
+}
+
+/** レア宝箱・ギャンブル箱成功時の RARE 以上ドロップを抽選する */
+function rollRareChestDrop(state, player, legendaryBoost = false) {
+  const pool = buildRewardCandidatePool(state, player, true).filter(
+    (it) => it.rarity === 'rare' || it.rarity === 'legendary'
+  );
+  if (CONSUMABLE_ITEMS.substitute_doll) {
+    pool.push({
+      ...buildConsumableDropEntry('substitute_doll', legendaryBoost ? 2 : 1),
+      rarity: 'rare',
+    });
+  }
+  const source = pool.length > 0 ? pool : buildRewardCandidatePool(state, player, true);
+  const picked = pickWeightedWithoutReplacement(source, 1, (it) => {
+    if (it.rarity === 'legendary') return legendaryBoost ? 36 : 16;
+    if (it.kind === 'consumable') return 22;
+    return 50;
+  });
+  return picked[0] || buildConsumableDropEntry('potion', 2);
+}
+
+/** 無料・完全ランダム宝箱用の全種類ドロップ（レリック・スキル・消費アイテム・探索魔石）を抽選する */
+function rollChaosRandomChestDrop(state, player) {
+  const pool = buildRewardCandidatePool(state, player, false);
+  const relicPool = pool.filter((x) => x.kind === 'relic');
+  const skillPool = pool.filter((x) => x.kind === 'skill');
+  const consumableDefs = Object.values(CONSUMABLE_ITEMS);
+
+  const buckets = [
+    { type: 'relic', weight: relicPool.length > 0 ? 42 : 0 },
+    { type: 'skill', weight: skillPool.length > 0 ? 18 : 0 },
+    { type: 'consumable', weight: consumableDefs.length > 0 ? 25 : 0 },
+    { type: 'gems', weight: 15 },
+  ].filter((b) => b.weight > 0);
+
+  const totalW = buckets.reduce((s, b) => s + b.weight, 0);
+  let r = Math.random() * totalW;
+  let pickedType = buckets[buckets.length - 1]?.type || 'gems';
+  for (const b of buckets) {
+    r -= b.weight;
+    if (r <= 0) {
+      pickedType = b.type;
+      break;
+    }
+  }
+
+  if (pickedType === 'relic' && relicPool.length > 0) {
+    const relicWeights = { common: 28, uncommon: 28, rare: 24, legendary: 12 };
+    return pickWeightedWithoutReplacement(
+      relicPool,
+      1,
+      (x) => relicWeights[x.rarity] || 20
+    )[0];
+  }
+  if (pickedType === 'skill' && skillPool.length > 0) {
+    return skillPool[Math.floor(Math.random() * skillPool.length)];
+  }
+  if (pickedType === 'consumable' && consumableDefs.length > 0) {
+    const def = consumableDefs[Math.floor(Math.random() * consumableDefs.length)];
+    const qty = def.id === 'substitute_doll' ? 1 : Math.random() < 0.45 ? 2 : 1;
+    return buildConsumableDropEntry(def.id, qty);
+  }
+  const amount = 3 + Math.floor(Math.random() * 4);
+  return {
+    kind: 'gems',
+    id: 'run_bonus_gems',
+    amount,
+    name: `探索魔石ボーナス +◆${amount}`,
+    icon: '💎',
+    rarity: amount >= 5 ? 'uncommon' : 'common',
+    description: `探索内で獲得できる魔石が +◆${amount} 増える！`,
+  };
+}
+
+/** 宝箱ドロップ1件をプレイヤーへ即適用する */
+function applyChestDropToPlayer(state, player, drop) {
+  if (!drop || !player) return;
+  if (drop.kind === 'gems') {
+    const amt = Math.max(1, Math.floor(Number(drop.amount) || 1));
+    state.playerRunGemsBonus = state.playerRunGemsBonus || {};
+    state.playerRunGemsBonus[player.clientId] =
+      Math.max(0, Math.floor(Number(state.playerRunGemsBonus[player.clientId]) || 0)) + amt;
+    return;
+  }
+  applyRewardObjectToPlayer(player, drop);
+}
+
+/**
+ * ボス部屋直前イベントフェーズ（旅の商人 または 様々な宝箱部屋）へ遷移する
+ */
+export function enterPreBossEvent(state, forcedKind = null) {
+  if (!state) return;
+  const humanPlayers = getHumanPlayers(state);
+  const kind =
+    forcedKind === 'merchant' || forcedKind === 'chest'
+      ? forcedKind
+      : Math.random() < 0.5
+      ? 'merchant'
+      : 'chest';
+  const nextFloor = Math.max(1, Number(state.floor) || 1) + 1;
+
+  state.phase = 'pre_boss_event';
+  state.activeUnitId = null;
+  state.timeline = [];
+
+  if (kind === 'merchant') {
+    const offers = buildMerchantOffers(humanPlayers);
+    state.preBossEvent = {
+      kind: 'merchant',
+      nextFloor,
+      title: '旅の商人の露店',
+      description:
+        'ボス部屋を目前に、行商人が露店を開いていた！この探索で取得した魔石を使って消費アイテムを購入できます（※購入品は探索中のみ使用可能・持ち帰り不可）。',
+      offers,
+      completedPlayers: {},
+      purchasesByPlayer: {},
+    };
+    appendBattleLog(
+      state,
+      `🛒 Floor ${nextFloor} のボス部屋前で『旅の商人』に出会った！（取得した探索魔石で消費アイテムを購入可能）`,
+      'system'
+    );
+  } else {
+    const roomTitles = [
+      '三つの宝箱が眠る部屋',
+      '封印と運命の宝物庫',
+      '古の秘宝が並ぶ小部屋',
+    ];
+    const roomTitle = roomTitles[Math.floor(Math.random() * roomTitles.length)];
+    state.preBossEvent = {
+      kind: 'chest',
+      nextFloor,
+      title: roomTitle,
+      description:
+        'ボス部屋の直前で複数の宝箱を見つけた！魔石を使って開けるレア宝箱や、無料で試せる運命の宝箱・完全ランダム宝箱から1つだけ開けられます。',
+      chests: buildChestRoomChests(),
+      openedByPlayer: {},
+      resultsByPlayer: {},
+      completedPlayers: {},
+    };
+    appendBattleLog(
+      state,
+      `🧰 Floor ${nextFloor} のボス部屋前で『${roomTitle}』を発見した！`,
+      'system'
+    );
+  }
+}
+
+/**
+ * ボス部屋前「旅の商人」から探索内取得魔石で消費アイテムを購入する
+ */
+export function buyPreBossMerchantItem(state, clientId, offerIndex) {
+  if (!state || state.phase !== 'pre_boss_event' || state.preBossEvent?.kind !== 'merchant') {
+    return { ok: false, reason: '現在は商人フェーズではありません。' };
+  }
+  const ev = state.preBossEvent;
+  if (ev.completedPlayers?.[clientId]) {
+    return { ok: false, reason: 'すでに準備完了しています。' };
+  }
+  const offer = ev.offers?.[offerIndex];
+  if (!offer) {
+    return { ok: false, reason: '対象の商品が見つかりません。' };
+  }
+  const player = getHumanPlayers(state).find((p) => p.clientId === clientId);
+  if (!player) {
+    return { ok: false, reason: 'プレイヤーが見つかりません。' };
+  }
+  const stock = Math.max(0, Math.floor(Number(offer.stockByPlayer?.[clientId]) || 0));
+  if (stock <= 0) {
+    return { ok: false, reason: 'この商品は売り切れです。' };
+  }
+  const available = getAvailableRunGems(state, clientId);
+  if (available < offer.price) {
+    return {
+      ok: false,
+      reason: `探索魔石が不足しています（必要 ◆${offer.price} / 所持 ◆${available}）`,
+    };
+  }
+
+  state.playerRunGemsSpent = state.playerRunGemsSpent || {};
+  state.playerRunGemsSpent[clientId] =
+    Math.max(0, Math.floor(Number(state.playerRunGemsSpent[clientId]) || 0)) + offer.price;
+  offer.stockByPlayer[clientId] = stock - 1;
+  grantConsumableToPlayer(player, offer.itemId, 1);
+
+  ev.purchasesByPlayer = ev.purchasesByPlayer || {};
+  ev.purchasesByPlayer[clientId] = ev.purchasesByPlayer[clientId] || [];
+  ev.purchasesByPlayer[clientId].push({
+    itemId: offer.itemId,
+    name: offer.name,
+    icon: offer.icon,
+    price: offer.price,
+  });
+
+  appendBattleLog(
+    state,
+    `🛒 ${player.name}は商人から『${offer.icon} ${offer.name}』を購入した！（探索魔石 -◆${offer.price} / 残 ◆${getAvailableRunGems(
+      state,
+      clientId
+    )}）`,
+    'buff'
+  );
+  return { ok: true, offer, remainingStock: offer.stockByPlayer[clientId] };
+}
+
+/**
+ * ボス部屋前「宝箱部屋」で宝箱を1つ選んで開ける
+ */
+export function openPreBossChest(state, clientId, chestIndex) {
+  if (!state || state.phase !== 'pre_boss_event' || state.preBossEvent?.kind !== 'chest') {
+    return { ok: false, reason: '現在は宝箱部屋ではありません。' };
+  }
+  const ev = state.preBossEvent;
+  if (ev.completedPlayers?.[clientId]) {
+    return { ok: false, reason: 'すでに準備完了しています。' };
+  }
+  if (ev.resultsByPlayer?.[clientId]) {
+    return { ok: false, reason: 'すでに宝箱を開封済みです。' };
+  }
+  const chest = ev.chests?.[chestIndex];
+  if (!chest) {
+    return { ok: false, reason: '対象の宝箱が見つかりません。' };
+  }
+  const player = getHumanPlayers(state).find((p) => p.clientId === clientId);
+  if (!player) {
+    return { ok: false, reason: 'プレイヤーが見つかりません。' };
+  }
+
+  const cost = Math.max(0, Math.floor(Number(chest.cost) || 0));
+  if (cost > 0) {
+    const available = getAvailableRunGems(state, clientId);
+    if (available < cost) {
+      return {
+        ok: false,
+        reason: `探索魔石が不足しています（必要 ◆${cost} / 所持 ◆${available}）`,
+      };
+    }
+    state.playerRunGemsSpent = state.playerRunGemsSpent || {};
+    state.playerRunGemsSpent[clientId] =
+      Math.max(0, Math.floor(Number(state.playerRunGemsSpent[clientId]) || 0)) + cost;
+  }
+
+  let isEmpty = false;
+  const drops = [];
+
+  if (chest.category === 'paid_rare') {
+    drops.push(rollRareChestDrop(state, player, Boolean(chest.legendaryBoost)));
+    if (chest.legendaryBoost) {
+      const bonusIds = ['potion', 'hawk_feather', 'curse_charm'];
+      const bId = bonusIds[Math.floor(Math.random() * bonusIds.length)];
+      drops.push(buildConsumableDropEntry(bId, 1));
+    }
+  } else if (chest.category === 'free_gamble') {
+    if (Math.random() < (chest.emptyChance ?? 0.45)) {
+      isEmpty = true;
+    } else {
+      drops.push(rollRareChestDrop(state, player, false));
+    }
+  } else {
+    drops.push(rollChaosRandomChestDrop(state, player));
+    if (chest.bonusConsumableChance && Math.random() < chest.bonusConsumableChance) {
+      const bonusIds = ['potion', 'hawk_feather', 'curse_charm'];
+      const bId = bonusIds[Math.floor(Math.random() * bonusIds.length)];
+      drops.push(buildConsumableDropEntry(bId, 1));
+    }
+  }
+
+  for (const drop of drops) {
+    applyChestDropToPlayer(state, player, drop);
+  }
+
+  const resultObj = {
+    chestIndex,
+    chestId: chest.id,
+    chestName: chest.name,
+    chestIcon: chest.icon,
+    costPaid: cost,
+    isEmpty,
+    drops,
+  };
+  ev.openedByPlayer = ev.openedByPlayer || {};
+  ev.resultsByPlayer = ev.resultsByPlayer || {};
+  ev.openedByPlayer[clientId] = chestIndex;
+  ev.resultsByPlayer[clientId] = resultObj;
+
+  if (isEmpty) {
+    appendBattleLog(
+      state,
+      `📦 ${player.name}は『${chest.icon} ${chest.name}』を開けた…しかし空っぽだった！`,
+      'system'
+    );
+  } else {
+    const names = drops.map((d) => `${d.icon} ${d.name}`).join(' ＆ ');
+    const costTxt = cost > 0 ? `（探索魔石 -◆${cost}）` : '';
+    appendBattleLog(
+      state,
+      `✨ ${player.name}は『${chest.icon} ${chest.name}』から『${names}』を手に入れた！${costTxt}`,
+      'buff'
+    );
+  }
+
+  return { ok: true, result: resultObj };
+}
+
+/**
+ * ボス部屋前イベントの操作を完了し、全員完了時にボス階層へ進む
+ */
+export function finishPreBossEvent(state, clientId) {
+  if (!state || state.phase !== 'pre_boss_event' || !state.preBossEvent) {
+    return { ok: false };
+  }
+  const humanPlayers = getHumanPlayers(state);
+  if (!humanPlayers.some((p) => p.clientId === clientId)) {
+    return { ok: false };
+  }
+  state.preBossEvent.completedPlayers = state.preBossEvent.completedPlayers || {};
+  state.preBossEvent.completedPlayers[clientId] = true;
+
+  const allDone = humanPlayers.every((p) =>
+    Boolean(state.preBossEvent.completedPlayers[p.clientId])
+  );
+  if (allDone) {
+    const nextFloor = Math.max(1, Number(state.floor) || 1) + 1;
+    state.preBossEvent = null;
+    setupFloorBattle(state, nextFloor);
+  }
+  return { ok: true, allDone };
 }
 
 /**
@@ -3887,6 +4372,8 @@ function finalizeRun(state, outcome = 'defeat') {
     bossGems,
     killGems,
     clearBonus,
+    playerSpentGems: { ...(state.playerRunGemsSpent || {}) },
+    playerBonusGems: { ...(state.playerRunGemsBonus || {}) },
   };
 
   if (isVictory) {
@@ -3938,6 +4425,23 @@ export function removePlayerFromRun(state, targetClientId) {
   if (state.rewardChoices) delete state.rewardChoices[targetClientId];
   if (state.rewardSelections) delete state.rewardSelections[targetClientId];
   if (state.continueVotes) delete state.continueVotes[targetClientId];
+  if (state.preBossEvent) {
+    if (state.preBossEvent.completedPlayers) {
+      delete state.preBossEvent.completedPlayers[targetClientId];
+    }
+    if (state.preBossEvent.openedByPlayer) {
+      delete state.preBossEvent.openedByPlayer[targetClientId];
+    }
+    if (state.preBossEvent.resultsByPlayer) {
+      delete state.preBossEvent.resultsByPlayer[targetClientId];
+    }
+    if (state.preBossEvent.purchasesByPlayer) {
+      delete state.preBossEvent.purchasesByPlayer[targetClientId];
+    }
+    for (const offer of state.preBossEvent.offers || []) {
+      if (offer.stockByPlayer) delete offer.stockByPlayer[targetClientId];
+    }
+  }
 
   appendBattleLog(state, `🚪 ${targetName} さんはパーティから離脱（退出）しました。`, 'system');
 
@@ -3970,9 +4474,20 @@ export function removePlayerFromRun(state, targetClientId) {
           `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
           'system'
         );
+      } else if (shouldTriggerPreBossEvent(state)) {
+        enterPreBossEvent(state);
       } else {
         setupFloorBattle(state, state.floor + 1);
       }
+    }
+  } else if (state.phase === 'pre_boss_event' && state.preBossEvent) {
+    const allDone = remainHumans.every((p) =>
+      Boolean(state.preBossEvent.completedPlayers?.[p.clientId])
+    );
+    if (allDone) {
+      const nextFloor = Math.max(1, Number(state.floor) || 1) + 1;
+      state.preBossEvent = null;
+      setupFloorBattle(state, nextFloor);
     }
   } else if (state.phase === 'continue_choice') {
     const votes = remainHumans.map((p) => state.continueVotes?.[p.clientId]).filter(Boolean);

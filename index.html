@@ -19,7 +19,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.21" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.22" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -513,6 +513,40 @@
           </div>
         </div>
 
+        <!-- ボス部屋前イベントパネル（旅の商人 または 宝箱部屋・チャット欄開放のインライン配置） -->
+        <div
+          id="overlay-pre-boss-event"
+          class="battle-overlay battle-overlay-reward hidden"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="pre-boss-title"
+        >
+          <div class="overlay-box reward-box">
+            <div class="reward-header pre-boss-header">
+              <div class="pre-boss-header-top">
+                <span id="pre-boss-kicker" class="reward-kicker">PRE-BOSS EVENT</span>
+                <span id="pre-boss-gems-pill" class="stat-pill pre-boss-gems-pill">探索魔石 ◆0</span>
+              </div>
+              <h2 id="pre-boss-title">ボス部屋直前の出会い</h2>
+              <p id="pre-boss-sub">探索中に獲得した魔石を活用してボス戦に備えよう</p>
+            </div>
+            <div id="pre-boss-cards-grid" class="reward-cards-grid">
+              <!-- JSで商人の商品2種 または 宝箱群を描画 -->
+            </div>
+            <div id="pre-boss-result-banner" class="pre-boss-result-banner hidden" aria-live="polite">
+              <!-- JSで宝箱開封結果や購入状況を表示 -->
+            </div>
+            <div class="pre-boss-action-bar">
+              <button type="button" id="btn-pre-boss-proceed" class="btn-primary btn-pre-boss-proceed">
+                ⚔️ ボス部屋へ進む（準備完了）
+              </button>
+            </div>
+            <div id="pre-boss-party-status" class="reward-party-status" aria-live="polite">
+              <!-- JSで各メンバーの準備状況を表示 -->
+            </div>
+          </div>
+        </div>
+
         <!-- ボス討伐後の進退選択オーバーレイ（クリア帰還 or さらに潜る） -->
         <div
           id="overlay-continue"
@@ -738,7 +772,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.21</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.22</span>
     </button>
   </footer>
 
@@ -843,6 +877,8 @@
             <dd><strong>NORMAL（倍率 1.0倍基準）</strong> を軸に、育成やレリックで強くなると敵も一定割合で適応強化されるため、雑魚戦での無双感と強敵・ボス戦での戦略的な立ち回りの両方が楽しめます。</dd>
             <dt>フロア進行と帰還レート（100% / 75% / 50%）</dt>
             <dd>通常戦闘や中ボス（5F）・ラスボス（10F）を倒すと報酬でレリック・新スキル・魔石を獲得します。拠点へ持ち帰れる魔石は <strong>ボス撃破帰還 100% ／ 自主帰還 75% ／ 全滅帰還 50%</strong> です。</dd>
+            <dt>ボス部屋前イベント（旅の商人 ＆ 宝箱部屋）</dt>
+            <dd>ボス階層（5F, 10F...）の直前には、探索中に取得した魔石で最大3個在庫の消費アイテムを購入できる「<strong>旅の商人</strong>」か、魔石消費レア宝箱・無料ギャンブル宝箱・無料完全ランダム宝箱などが並ぶ「<strong>宝箱部屋</strong>」が出現します。</dd>
             <dt>レリックとレア度（4等級）</dt>
             <dd>ドロップ・所持レリックは <strong>COMMON / UNCOMMON / RARE / LEGENDARY</strong> の4等級に色分けされます。戦闘中に所持アイテムアイコンをタップすると効果と現在の影響数値を確認できます。</dd>
             <dt>マルチプレイ・Ready制・途中参加・速度/表示の多数決</dt>
@@ -1014,6 +1050,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.21"></script>
+  <script type="module" src="./js/app.js?v=1.0.22"></script>
 </body>
 </html>

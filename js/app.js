@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.21';
+} from './data.js?v=1.0.22';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.21';
+} from './emojis.js?v=1.0.22';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.21';
+} from './storage.js?v=1.0.22';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -69,9 +69,15 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.21';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.21';
-import { sound } from './audio.js?v=1.0.21';
+  getAvailableRunGems,
+  computePlayerFinalGems,
+  computeUnitGemBonusRatio,
+  buyPreBossMerchantItem,
+  openPreBossChest,
+  finishPreBossEvent,
+} from './battle.js?v=1.0.22';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.22';
+import { sound } from './audio.js?v=1.0.22';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -183,6 +189,7 @@ const appState = {
   lastTurnFlashKey: '',
   lastDividerRunId: '',
   lastRewardOpenedKey: '',
+  lastPreBossOpenedKey: '',
   potionGlowAlert: false,
   localGuestReady: false,
   readyReminded: false,
@@ -797,6 +804,13 @@ function bindUIEvents() {
     triggerContinueDecision('continue');
   });
 
+  // ボス部屋前イベント：ボス部屋へ進むボタン
+  $('btn-pre-boss-proceed').addEventListener('click', () => {
+    sound.play('click');
+    sound.haptic('tap');
+    triggerPreBossProceed();
+  });
+
   // リザルトからロビーへ帰還
   $('btn-return-lobby').addEventListener('click', () => {
     sound.play('click');
@@ -1132,8 +1146,7 @@ function openRetreatConfirmModal() {
   const state = appState.gameState;
   if (!modal || !state) return;
   const myUnit = (state.players || []).find((p) => !p.isSummon && p.clientId === clientId);
-  const bonusMul = 1 + computeUnitGemBonusRatio(myUnit);
-  const estGems = Math.round(previewCurrentBaseGems(state, 'retreat') * bonusMul);
+  const estGems = computePlayerFinalGems(state, myUnit, 'retreat');
   const descEl = $('retreat-confirm-desc');
   if (descEl) {
     if (estGems <= 0) {
@@ -1299,6 +1312,23 @@ function resolvePendingPhasesForProxyMember(targetClientId) {
   if (!state) return;
   if (state.phase === 'reward' && !state.rewardSelections?.[targetClientId]) {
     selectPlayerReward(state, targetClientId, 0);
+  } else if (
+    state.phase === 'pre_boss_event' &&
+    state.preBossEvent &&
+    !state.preBossEvent.completedPlayers?.[targetClientId]
+  ) {
+    if (
+      state.preBossEvent.kind === 'chest' &&
+      !state.preBossEvent.resultsByPlayer?.[targetClientId]
+    ) {
+      const chests = state.preBossEvent.chests || [];
+      let freeIdx = chests.findIndex((c) => Number(c.cost) === 0 && c.category === 'free_random');
+      if (freeIdx < 0) freeIdx = chests.findIndex((c) => Number(c.cost) === 0);
+      if (freeIdx >= 0) {
+        openPreBossChest(state, targetClientId, freeIdx);
+      }
+    }
+    finishPreBossEvent(state, targetClientId);
   } else if (state.phase === 'continue_choice' && !state.continueVotes?.[targetClientId]) {
     const hostVote = state.continueVotes?.[clientId] || 'continue';
     chooseContinueOrClear(state, targetClientId, hostVote, false);
@@ -1997,6 +2027,47 @@ function handleHostReceiveMessage(senderClientId, msg) {
       break;
     }
 
+    case 'PRE_BOSS_MERCHANT_BUY': {
+      if (!appState.gameState || !payload) return;
+      const res = buyPreBossMerchantItem(
+        appState.gameState,
+        senderClientId,
+        Number(payload.offerIndex)
+      );
+      if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
+    case 'PRE_BOSS_CHEST_OPEN': {
+      if (!appState.gameState || !payload) return;
+      const res = openPreBossChest(
+        appState.gameState,
+        senderClientId,
+        Number(payload.chestIndex)
+      );
+      if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
+    case 'PRE_BOSS_PROCEED': {
+      if (!appState.gameState) return;
+      const res = finishPreBossEvent(appState.gameState, senderClientId);
+      if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
     case 'CHAT_MESSAGE': {
       const senderEntry = appState.roomParticipants.find((p) => p.clientId === senderClientId);
       const chatObj = {
@@ -2259,6 +2330,7 @@ function resetPerRunTracking() {
   appState.lastTurnFlashKey = '';
   appState.potionGlowAlert = false;
   appState.lastRewardOpenedKey = '';
+  appState.lastPreBossOpenedKey = '';
   appState.resultProcessedForRun = false;
   appState.localRunPotionsConsumed = false;
   document.body.classList.remove('reward-chat-open');
@@ -2456,12 +2528,6 @@ function resolvePersistentAllySelection(state) {
     null;
 }
 
-function computeUnitGemBonusRatio(unit) {
-  if (!unit) return 0;
-  const eff = getEffectiveStats(unit);
-  return (unit.gemBonusRatio || 0) + (eff.relicGemBonus || 0);
-}
-
 function clearSequencePlayback() {
   for (const tid of appState.sequenceTimers || []) {
     clearTimeout(tid);
@@ -2570,8 +2636,7 @@ function finalizeBattleResultIfNeeded(state) {
   }
   appState.resultProcessedForRun = true;
   const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
-  const bonusMul = 1 + computeUnitGemBonusRatio(myUnit);
-  const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
+  const earnedGems = computePlayerFinalGems(state, myUnit);
 
   if (appState.localRunPotionsConsumed && myUnit) {
     const returnableMap = getReturnableItemCounts(myUnit);
@@ -3047,6 +3112,71 @@ function triggerContinueDecision(decision) {
       payload: {
         decision,
       },
+    });
+  }
+}
+
+function triggerPreBossMerchantBuy(offerIndex) {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'pre_boss_event' || state.preBossEvent?.kind !== 'merchant') return;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = buyPreBossMerchantItem(state, clientId, offerIndex);
+    if (res.ok) {
+      sound.play('buff');
+      sound.haptic('tap');
+      onHostGameStateUpdated();
+    } else if (res.reason) {
+      sound.play('click');
+      showToast('購入不可', res.reason);
+    }
+  } else if (net.role === 'guest') {
+    sound.play('click');
+    sound.haptic('tap');
+    net.sendToHost({
+      type: 'PRE_BOSS_MERCHANT_BUY',
+      payload: { offerIndex },
+    });
+  }
+}
+
+function triggerPreBossChestOpen(chestIndex) {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'pre_boss_event' || state.preBossEvent?.kind !== 'chest') return;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = openPreBossChest(state, clientId, chestIndex);
+    if (res.ok) {
+      sound.play(res.result?.isEmpty ? 'click' : 'buff');
+      sound.haptic(res.result?.isEmpty ? 'tap' : 'unlock');
+      onHostGameStateUpdated();
+    } else if (res.reason) {
+      sound.play('click');
+      showToast('開封不可', res.reason);
+    }
+  } else if (net.role === 'guest') {
+    sound.play('click');
+    sound.haptic('tap');
+    net.sendToHost({
+      type: 'PRE_BOSS_CHEST_OPEN',
+      payload: { chestIndex },
+    });
+  }
+}
+
+function triggerPreBossProceed() {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'pre_boss_event' || !state.preBossEvent) return;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = finishPreBossEvent(state, clientId);
+    if (res.ok) {
+      onHostGameStateUpdated();
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'PRE_BOSS_PROCEED',
+      payload: {},
     });
   }
 }
@@ -4826,10 +4956,12 @@ function renderBattleUI(stateOverride = null, options = {}) {
   // 5. スキルコマンドパネル描画
   renderCommandPanel(state, { suppressOverlays });
 
-  // 6. 報酬選択パネル（インライン配置・チャット開放） ＆ 帰還/続行選択モーダル ＆ リザルトモーダル表示制御
+  // 6. 報酬選択パネル ＆ ボス部屋前イベントパネル（インライン・チャット開放） ＆ 帰還/続行・リザルトモーダル制御
   const isRewardActive = !suppressOverlays && state.phase === 'reward';
+  const isPreBossActive = !suppressOverlays && state.phase === 'pre_boss_event' && Boolean(state.preBossEvent);
   $('overlay-reward').classList.toggle('hidden', !isRewardActive);
-  document.body.classList.toggle('reward-chat-open', isRewardActive);
+  $('overlay-pre-boss-event').classList.toggle('hidden', !isPreBossActive);
+  document.body.classList.toggle('reward-chat-open', isRewardActive || isPreBossActive);
   if (isRewardActive) {
     const rwKey = `${state.runId || 'run'}:${state.floor}`;
     if (appState.lastRewardOpenedKey !== rwKey) {
@@ -4838,6 +4970,15 @@ function renderBattleUI(stateOverride = null, options = {}) {
       if (commAcc) commAcc.open = true;
     }
     renderRewardOverlay(state);
+  }
+  if (isPreBossActive) {
+    const preKey = `${state.runId || 'run'}:${state.floor}:${state.preBossEvent?.kind || 'event'}`;
+    if (appState.lastPreBossOpenedKey !== preKey) {
+      appState.lastPreBossOpenedKey = preKey;
+      const commAcc = $('acc-comm');
+      if (commAcc) commAcc.open = true;
+    }
+    renderPreBossEventOverlay(state);
   }
 
   $('overlay-continue').classList.toggle(
@@ -4851,9 +4992,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
   $('overlay-result').classList.toggle('hidden', suppressOverlays || state.phase !== 'result');
   if (!suppressOverlays && state.phase === 'result' && appState.resultProcessedForRun) {
     const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
-    const earned = Math.round(
-      (state.resultSummary?.baseGems || 0) * (1 + computeUnitGemBonusRatio(myUnit))
-    );
+    const earned = computePlayerFinalGems(state, myUnit);
     renderResultOverlay(state, earned);
   }
 }
@@ -5516,6 +5655,31 @@ function renderCommandPanel(state, options = {}) {
   }
 }
 
+/** 未完了ゲスト用の代理進行・退出ボタン（報酬画面＆ボス部屋前イベント共用） */
+function appendOverlayMemberHostActions(wrap, member) {
+  if (net.role !== 'host' || !member || member.clientId === clientId) return;
+  const proxyBtn = document.createElement('button');
+  proxyBtn.type = 'button';
+  proxyBtn.className = 'btn-host-mini';
+  proxyBtn.textContent = '🤖 代理進行';
+  proxyBtn.title = `${member.name}さんを代理モードにして自動進行します`;
+  proxyBtn.addEventListener('click', () => {
+    sound.play('click');
+    setMemberProxyControl(member.clientId, true);
+  });
+  wrap.appendChild(proxyBtn);
+
+  const kickBtn = document.createElement('button');
+  kickBtn.type = 'button';
+  kickBtn.className = 'btn-host-mini btn-kick-mini';
+  kickBtn.textContent = '🚪 退出';
+  kickBtn.addEventListener('click', () => {
+    sound.play('click');
+    openKickConfirmModal(member.clientId, member.name);
+  });
+  wrap.appendChild(kickBtn);
+}
+
 /** 報酬選択オーバーレイ描画 */
 function renderRewardOverlay(state) {
   const isBossDrop = Boolean(state.lastBossReward);
@@ -5597,26 +5761,231 @@ function renderRewardOverlay(state) {
     wrap.appendChild(pill);
 
     if (net.role === 'host' && !picked && p.clientId !== clientId) {
-      const proxyBtn = document.createElement('button');
-      proxyBtn.type = 'button';
-      proxyBtn.className = 'btn-host-mini';
-      proxyBtn.textContent = '🤖 代理進行';
-      proxyBtn.title = `${p.name}さんを代理モードにして自動で報酬を受け取り先へ進みます`;
-      proxyBtn.addEventListener('click', () => {
-        sound.play('click');
-        setMemberProxyControl(p.clientId, true);
-      });
-      wrap.appendChild(proxyBtn);
+      appendOverlayMemberHostActions(wrap, p);
+    }
+    statusRow.appendChild(wrap);
+  }
+}
 
-      const kickBtn = document.createElement('button');
-      kickBtn.type = 'button';
-      kickBtn.className = 'btn-host-mini btn-kick-mini';
-      kickBtn.textContent = '🚪 退出';
-      kickBtn.addEventListener('click', () => {
-        sound.play('click');
-        openKickConfirmModal(p.clientId, p.name);
+/** ボス部屋前イベント（旅の商人 または 宝箱部屋）オーバーレイ描画 */
+function renderPreBossEventOverlay(state) {
+  const ev = state.preBossEvent;
+  if (!ev) return;
+
+  const humanPlayers = state.players.filter((u) => !u.isSummon);
+  const myUnit = humanPlayers.find((p) => p.clientId === clientId);
+  const isMerchant = ev.kind === 'merchant';
+  const availGems = getAvailableRunGems(state, clientId);
+  const spentGems = Math.max(0, Math.floor(Number(state.playerRunGemsSpent?.[clientId]) || 0));
+  const isDone = Boolean(ev.completedPlayers?.[clientId]);
+  const nextFloor = Math.max(1, Number(ev.nextFloor) || Number(state.floor) + 1);
+
+  $('pre-boss-kicker').textContent = isMerchant
+    ? 'PRE-BOSS MERCHANT'
+    : 'PRE-BOSS TREASURE ROOM';
+  $('pre-boss-title').textContent = `Floor ${nextFloor} ボス部屋前：${ev.title}`;
+  $('pre-boss-sub').textContent = ev.description || '';
+  $('pre-boss-gems-pill').textContent =
+    spentGems > 0
+      ? `探索利用可能魔石 ◆${availGems}（消費 -◆${spentGems}）`
+      : `探索利用可能魔石 ◆${availGems}`;
+
+  const grid = $('pre-boss-cards-grid');
+  grid.innerHTML = '';
+  const banner = $('pre-boss-result-banner');
+  banner.classList.add('hidden');
+  banner.classList.remove('is-empty');
+  banner.innerHTML = '';
+
+  if (isMerchant) {
+    (ev.offers || []).forEach((offer, idx) => {
+      const stock = Math.max(0, Math.floor(Number(offer.stockByPlayer?.[clientId]) || 0));
+      const owned = Math.max(
+        0,
+        Math.floor(
+          Number(
+            myUnit?.items?.[offer.itemId] ??
+              (offer.itemId === 'potion' ? myUnit?.potions : 0)
+          ) || 0
+        )
+      );
+      const canAfford = availGems >= offer.price;
+      const rarity = offer.rarity || 'common';
+      const rarityLabel = RARITY_LABELS[rarity] || 'COMMON';
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = [
+        'reward-card',
+        'pre-boss-card',
+        `rarity-${rarity}`,
+      ].join(' ');
+      card.disabled = isDone || stock <= 0;
+
+      card.innerHTML = `
+        <div>
+          <div class="reward-card-head">
+            <span class="reward-icon-big" aria-hidden="true">${escapeHtml(offer.icon)}</span>
+            <div class="acc-right-group">
+              <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
+              <span class="pre-boss-price-tag ${canAfford ? '' : 'is-short'}">◆${offer.price}</span>
+            </div>
+          </div>
+          <h3 class="reward-card-title">${escapeHtml(offer.name)}</h3>
+          <p class="reward-card-desc">${escapeHtml(offer.description)}（※探索中のみスタック可・持帰不可）</p>
+        </div>
+        <div class="reward-card-foot">
+          <span class="pre-boss-stock-pill">${
+            stock > 0 ? `在庫 ${stock}/${offer.initialStock}個` : '売り切れ'
+          }</span>
+          <span>所持: ${owned}個${!canAfford && stock > 0 ? ' ・ 魔石不足' : ''}</span>
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        triggerPreBossMerchantBuy(idx);
       });
-      wrap.appendChild(kickBtn);
+      grid.appendChild(card);
+    });
+
+    const purchases = ev.purchasesByPlayer?.[clientId] || [];
+    if (purchases.length > 0) {
+      banner.classList.remove('hidden');
+      const totalCost = purchases.reduce((s, x) => s + (Number(x.price) || 0), 0);
+      const summaryMap = new Map();
+      for (const p of purchases) {
+        const key = p.itemId;
+        const prev = summaryMap.get(key) || { icon: p.icon, name: p.name, count: 0 };
+        prev.count += 1;
+        summaryMap.set(key, prev);
+      }
+      const boughtText = Array.from(summaryMap.values())
+        .map((x) => `${escapeHtml(x.icon)} ${escapeHtml(x.name)}×${x.count}`)
+        .join(' / ');
+      banner.innerHTML = `
+        <h4>🛒 購入済みアイテム（消費探索魔石 -◆${totalCost}）</h4>
+        <p>${boughtText}</p>
+      `;
+    }
+
+    const proceedBtn = $('btn-pre-boss-proceed');
+    proceedBtn.disabled = isDone;
+    proceedBtn.classList.toggle('is-done', isDone);
+    proceedBtn.textContent = isDone
+      ? '✓ 準備完了・仲間の完了を待機中...'
+      : `⚔️ Floor ${nextFloor} ボス部屋へ進む（買い物完了）`;
+  } else {
+    const myResult = ev.resultsByPlayer?.[clientId] || null;
+    (ev.chests || []).forEach((chest, idx) => {
+      const cost = Math.max(0, Math.floor(Number(chest.cost) || 0));
+      const canAfford = availGems >= cost;
+      const isOpenedMine = myResult && Number(myResult.chestIndex) === idx;
+      const rarity = chest.rarity || 'common';
+      const rarityLabel = RARITY_LABELS[rarity] || 'COMMON';
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = [
+        'reward-card',
+        'pre-boss-card',
+        `rarity-${rarity}`,
+        isOpenedMine ? 'chosen' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      card.disabled = isDone || Boolean(myResult);
+
+      const priceBadgeClass = cost === 0 ? 'is-free' : canAfford ? '' : 'is-short';
+      const priceLabel = cost === 0 ? '無料 ◆0' : `◆${cost} 消費`;
+
+      card.innerHTML = `
+        <div>
+          <div class="reward-card-head">
+            <span class="reward-icon-big" aria-hidden="true">${escapeHtml(chest.icon)}</span>
+            <div class="acc-right-group">
+              <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
+              <span class="pre-boss-price-tag ${priceBadgeClass}">${priceLabel}</span>
+            </div>
+          </div>
+          <h3 class="reward-card-title">${escapeHtml(chest.name)}</h3>
+          <p class="reward-card-desc">${escapeHtml(chest.description)}</p>
+        </div>
+        <div class="reward-card-foot">
+          ${
+            isOpenedMine
+              ? '✓ 開封済み'
+              : myResult
+              ? '選択不可（他を開封済み）'
+              : cost > 0 && !canAfford
+              ? `探索魔石が不足しています（必要 ◆${cost}）`
+              : 'クリックしてこの宝箱を開ける'
+          }
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        triggerPreBossChestOpen(idx);
+      });
+      grid.appendChild(card);
+    });
+
+    if (myResult) {
+      banner.classList.remove('hidden');
+      if (myResult.isEmpty) {
+        banner.classList.add('is-empty');
+        banner.innerHTML = `
+          <h4>📦 『${escapeHtml(myResult.chestIcon)} ${escapeHtml(myResult.chestName)}』を開けた…しかし空っぽだった！</h4>
+          <p>中身は見当たらなかった。気を取り直してボス戦へ進みましょう！</p>
+        `;
+      } else {
+        const dropLines = (myResult.drops || [])
+          .map(
+            (d) =>
+              `<strong>${escapeHtml(d.icon)} ${escapeHtml(d.name)}</strong>（${escapeHtml(
+                d.description || ''
+              )}）`
+          )
+          .join('<br />');
+        const costTxt = myResult.costPaid > 0 ? `（探索魔石 -◆${myResult.costPaid}）` : '';
+        banner.innerHTML = `
+          <h4>✨ 『${escapeHtml(myResult.chestIcon)} ${escapeHtml(myResult.chestName)}』を開封した！${costTxt}</h4>
+          <p>${dropLines}</p>
+        `;
+      }
+    }
+
+    const proceedBtn = $('btn-pre-boss-proceed');
+    proceedBtn.disabled = isDone;
+    proceedBtn.classList.toggle('is-done', isDone);
+    proceedBtn.textContent = isDone
+      ? '✓ 準備完了・仲間の完了を待機中...'
+      : myResult
+      ? `⚔️ Floor ${nextFloor} ボス部屋へ進む（準備完了）`
+      : `⚔️ 開けずに Floor ${nextFloor} ボス部屋へ進む`;
+  }
+
+  const statusRow = $('pre-boss-party-status');
+  statusRow.innerHTML = '';
+  for (const p of humanPlayers) {
+    const pDone = Boolean(ev.completedPlayers?.[p.clientId]);
+    const pChestRes = ev.resultsByPlayer?.[p.clientId];
+    const pBoughtCount = (ev.purchasesByPlayer?.[p.clientId] || []).length;
+    const wrap = document.createElement('span');
+    wrap.className = 'overlay-pill-wrap';
+    const pill = document.createElement('span');
+    pill.className = 'stat-pill';
+
+    let statusTxt = '準備中...';
+    if (pDone) {
+      statusTxt = '✓ 準備完了';
+    } else if (isMerchant && pBoughtCount > 0) {
+      statusTxt = `🛒 購入中 (${pBoughtCount}点)`;
+    } else if (!isMerchant && pChestRes) {
+      statusTxt = pChestRes.isEmpty ? '📦 空箱確認中' : '✨ 開封済み';
+    }
+    pill.innerHTML = `${escapeHtml(p.name)}: <strong>${statusTxt}</strong>`;
+    wrap.appendChild(pill);
+
+    if (net.role === 'host' && !pDone && p.clientId !== clientId) {
+      appendOverlayMemberHostActions(wrap, p);
     }
     statusRow.appendChild(wrap);
   }
@@ -5627,8 +5996,7 @@ function renderContinueOverlay(state) {
   const interval = state.bossInterval || 5;
   const nextBossFloor = state.floor + interval;
   const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
-  const bonusMul = 1 + computeUnitGemBonusRatio(myUnit);
-  const estClearGems = Math.round(previewCurrentBaseGems(state, 'boss_clear') * bonusMul);
+  const estClearGems = computePlayerFinalGems(state, myUnit, 'boss_clear');
 
   $('continue-title').textContent = `Floor ${state.floor} ボス討伐完了！どうしますか？`;
   $('continue-deep-desc').textContent = `Floor ${state.floor + 1}〜（次のボスは ${nextBossFloor}F）へ進みます。敵は階層ごとにさらに強くなりますが、より多くの魔石とビルド強化を狙えます（途中自主帰還なら75%、全滅しても50%を持ち帰れます）。`;
@@ -5710,7 +6078,13 @@ function renderResultOverlay(state, earnedGems) {
       <strong>${Number(sum.totalKills) || 0} 体</strong>
     </div>
     <div class="result-stat-box">
-      <span>獲得魔石 (${ratePct}%・×${(sum.gemMul || 1).toFixed(1)})</span>
+      <span>獲得魔石 (${ratePct}%・×${(sum.gemMul || 1).toFixed(1)}${
+        Number(state.playerRunGemsSpent?.[clientId] ?? sum.playerSpentGems?.[clientId] ?? 0) > 0
+          ? ` / 探索消費 -◆${Number(
+              state.playerRunGemsSpent?.[clientId] ?? sum.playerSpentGems?.[clientId] ?? 0
+            )}`
+          : ''
+      })</span>
       <strong>+◆${earnedGems}</strong>
     </div>
   `;

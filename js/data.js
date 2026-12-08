@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.21',
+  APP_VERSION: '1.0.22',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -2330,9 +2330,106 @@ export function getInitialUnlockedIds() {
 }
 
 /**
+ * ボス部屋直前の「旅の商人」出品設定（探索内で取得した魔石を使用して購入）
+ */
+export const MERCHANT_OFFER_CONFIG = {
+  potion: {
+    price: 3,
+    minStock: 2,
+    maxStock: 3,
+    weight: 10,
+  },
+  hawk_feather: {
+    price: 4,
+    minStock: 1,
+    maxStock: 3,
+    weight: 9,
+  },
+  curse_charm: {
+    price: 4,
+    minStock: 1,
+    maxStock: 3,
+    weight: 9,
+  },
+  substitute_doll: {
+    price: 8,
+    minStock: 1,
+    maxStock: 2,
+    weight: 2,
+  },
+};
+
+/**
+ * ボス部屋直前の「宝箱部屋」に登場する宝箱テンプレート群
+ */
+export const PRE_BOSS_CHEST_TEMPLATES = {
+  sealed_rare: {
+    id: 'sealed_rare',
+    category: 'paid_rare',
+    name: '封印のレア宝箱',
+    icon: '💎',
+    cost: 6,
+    rarity: 'rare',
+    emptyChance: 0,
+    description: '探索で得た魔石を消費して封印を解く。RARE以上のレリック・スキル・希少アイテムが確定で手に入る！',
+  },
+  forbidden_rare: {
+    id: 'forbidden_rare',
+    category: 'paid_rare',
+    name: '禁忌の黄金宝箱',
+    icon: '👑',
+    cost: 9,
+    rarity: 'legendary',
+    emptyChance: 0,
+    legendaryBoost: true,
+    description: '多めの探索魔石と引き換えに開ける秘宝。RARE以上（LEGENDARY率UP）＋消耗品おまけが確定で手に入る！',
+  },
+  gamble_empty: {
+    id: 'gamble_empty',
+    category: 'free_gamble',
+    name: '運命の宝箱',
+    icon: '🎲',
+    cost: 0,
+    rarity: 'uncommon',
+    emptyChance: 0.45,
+    description: '魔石消費なしで開封可能！成功（55%）ならRARE以上のレアドロップ獲得、外れると（45%）空っぽ…。',
+  },
+  random_chaos: {
+    id: 'random_chaos',
+    category: 'free_random',
+    name: '謎のランダム宝箱',
+    icon: '🎁',
+    cost: 0,
+    rarity: 'common',
+    emptyChance: 0,
+    description: '魔石消費なし・空っぽなし！レリック・スキル・消費アイテム・少額魔石の中から完全ランダムで1つ手に入る！',
+  },
+  mystery_fortune: {
+    id: 'mystery_fortune',
+    category: 'free_random',
+    name: '気まぐれ宝箱',
+    icon: '🧰',
+    cost: 0,
+    rarity: 'uncommon',
+    emptyChance: 0,
+    bonusConsumableChance: 0.35,
+    description: '魔石消費なし・空っぽなし！完全ランダムドロップに加え、たまに消費アイテムのおまけが付く不思議な宝箱。',
+  },
+};
+
+/**
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.22',
+    title: 'ボス部屋前イベント（旅の商人 ＆ 宝箱部屋）を追加',
+    items: [
+      'ボス階層（5F, 10F...）の直前に、ランダムで「旅の商人」または「宝箱部屋」が出現するようになりました。',
+      '旅の商人では、探索中に取得した魔石を使って最大3個までの在庫から消費アイテム（2種類）を購入できます（探索中のみ使用・スタック可、持ち帰り不可）。',
+      '宝箱部屋では、魔石を消費して開けるレア宝箱、消費なしでレアドロップか空っぽの宝箱、消費なしで完全ランダムにドロップする宝箱などから1つを選んで開けられます。',
+    ],
+  },
   {
     version: '1.0.21',
     title: 'メテオバースト詠唱2T化 ＆ LEGENDARYドロップ率調整',
