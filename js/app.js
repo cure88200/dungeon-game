@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.25';
+} from './data.js?v=1.0.26';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.25';
+} from './emojis.js?v=1.0.26';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.25';
+} from './storage.js?v=1.0.26';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.25';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.25';
-import { sound } from './audio.js?v=1.0.25';
+} from './battle.js?v=1.0.26';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.26';
+import { sound } from './audio.js?v=1.0.26';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -198,6 +198,7 @@ const appState = {
   localRunPotionsConsumed: false,
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
   renderedLogIds: new Set(),
+  unitPanelExpandOverrides: new Map(), // ユニットカード手動開閉状態 (unitId -> boolean)
   activeEmojiCatId: EMOJI_CATEGORIES[0].id,
   inviteJoinCancelled: false,
   inviteStartAuthorized: false,
@@ -2212,6 +2213,7 @@ function resetPerRunTracking() {
   appState.localRunPotionsConsumed = false;
   document.body.classList.remove('reward-chat-open');
   appState.runNewUnlocks = [];
+  appState.unitPanelExpandOverrides.clear();
   appState.selectedEnemyId = null;
   appState.selectedAllyId = clientId;
   appState.selectedAllyPref = {
@@ -4153,6 +4155,74 @@ function renderAchievementsAndCodexTab() {
 }
 
 // ==================== 画面レンダリング（ダンジョン戦闘・報酬・リザルト） ====================
+/** 指定ユニットパネルがコンパクト（折りたたみ）状態か判定する（召喚獣・他プレイヤーはデフォルトでコンパクト） */
+function isUnitPanelCompact(unit, isEnemy) {
+  if (!unit) return false;
+  if (appState.unitPanelExpandOverrides.has(unit.id)) {
+    return !appState.unitPanelExpandOverrides.get(unit.id);
+  }
+  if (isEnemy) return false;
+  return Boolean(unit.isSummon) || unit.clientId !== clientId;
+}
+
+/** ユニットパネルの開閉状態をトグルして即時再描画する */
+function toggleUnitPanelCompact(unit, isEnemy) {
+  if (!unit) return;
+  const currentlyCompact = isUnitPanelCompact(unit, isEnemy);
+  appState.unitPanelExpandOverrides.set(unit.id, currentlyCompact);
+  sound.play('click');
+  sound.haptic('tap');
+  renderBattleUI();
+}
+
+/** ユニットカード右上アクションボタン群（折りたたみ／詳細表示）のHTMLを生成する */
+function buildUnitHeaderActionsHtml(unitName) {
+  return `
+    <div class="unit-header-actions">
+      <button
+        type="button"
+        class="unit-collapse-btn"
+        title="パネルを畳む（最小限表示）"
+        aria-label="${escapeHtml(unitName)}のパネルを畳む / 展開"
+        aria-expanded="true"
+      >▴</button>
+      <button
+        type="button"
+        class="unit-detail-btn"
+        title="詳細ステータスを表示"
+        aria-label="${escapeHtml(unitName)}の詳細ステータスを表示"
+      >📊</button>
+    </div>
+  `;
+}
+
+/** ユニットカード右上アクションボタン群にクリックイベントを登録する */
+function bindUnitHeaderActions(card, getLiveUnit, isEnemy) {
+  card.querySelector('.unit-collapse-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const liveUnit = getLiveUnit();
+    if (liveUnit) toggleUnitPanelCompact(liveUnit, isEnemy);
+  });
+  card.querySelector('.unit-detail-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const curState = appState.sequenceDisplayState || appState.gameState;
+    const liveUnit = getLiveUnit();
+    if (liveUnit) inspectUnitDetails(liveUnit, curState);
+  });
+}
+
+/** ユニットカードのコンパクト状態クラスと折りたたみボタン表示を同期する */
+function applyUnitCompactPresentation(card, unit, isEnemy) {
+  const compact = isUnitPanelCompact(unit, isEnemy);
+  card.classList.toggle('is-compact', compact);
+  const collapseBtn = card.querySelector('.unit-collapse-btn');
+  if (collapseBtn) {
+    collapseBtn.textContent = compact ? '▾' : '▴';
+    collapseBtn.setAttribute('aria-expanded', String(!compact));
+    collapseBtn.title = compact ? 'パネルを展開（全情報表示）' : 'パネルを畳む（最小限表示）';
+  }
+}
+
 function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null) {
   const safeMaxHp = Math.max(1, Math.floor(Number(enemy.maxHp) || 1));
   const rawHp = Math.max(0, Math.floor(Number(enemy.hp) || 0));
@@ -4250,44 +4320,44 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
           <div class="unit-name"></div>
           <div class="unit-spd-meta"></div>
         </div>
-        <button
-          type="button"
-          class="unit-detail-btn"
-          title="詳細ステータスを表示"
-          aria-label="${escapeHtml(enemy.name)}の詳細ステータスを表示"
-        >📊</button>
+        ${buildUnitHeaderActionsHtml(enemy.name)}
       </div>
-      <div class="bar-group">
-        <div class="bar-label-row">
-          <span>HP</span>
-          <span class="hp-val-label"></span>
+      <div class="unit-bars-wrap">
+        <div class="bar-group">
+          <div class="bar-label-row">
+            <span>HP</span>
+            <span class="hp-val-label"></span>
+          </div>
+          <div class="bar-track hp-bar-track" role="progressbar" aria-label="${escapeHtml(enemy.name)}のHP" aria-valuemin="0">
+            <div class="hp-fill"></div>
+          </div>
         </div>
-        <div class="bar-track hp-bar-track" role="progressbar" aria-label="${escapeHtml(enemy.name)}のHP" aria-valuemin="0">
-          <div class="hp-fill"></div>
-        </div>
-      </div>
-      <div class="bar-group">
-        <div class="bar-label-row">
-          <span>CTゲージ</span>
-          <span class="ct-val-label"></span>
-        </div>
-        <div class="bar-track ct-track ct-bar-track" role="progressbar" aria-label="${escapeHtml(enemy.name)}の行動ゲージ" aria-valuemin="0" aria-valuemax="100">
-          <div class="ct-fill"></div>
+        <div class="bar-group">
+          <div class="bar-label-row">
+            <span>CT</span>
+            <span class="ct-val-label"></span>
+          </div>
+          <div class="bar-track ct-track ct-bar-track" role="progressbar" aria-label="${escapeHtml(enemy.name)}の行動ゲージ" aria-valuemin="0" aria-valuemax="100">
+            <div class="ct-fill"></div>
+          </div>
         </div>
       </div>
       <div class="unit-badges-row enemy-badges-strip"></div>
     `;
-    card.querySelector('.unit-detail-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const curState = appState.sequenceDisplayState || appState.gameState;
-      const liveUnit = curState?.enemies?.find((u) => u.id === card.dataset.unitId) || enemy;
-      inspectUnitDetails(liveUnit, curState);
-    });
+    bindUnitHeaderActions(
+      card,
+      () => {
+        const curState = appState.sequenceDisplayState || appState.gameState;
+        return curState?.enemies?.find((u) => u.id === card.dataset.unitId) || enemy;
+      },
+      true
+    );
   }
 
   card.querySelector('.unit-name').innerHTML = `
     <span>${escapeHtml(enemy.name)}</span>
     ${enemy.isBoss ? '<span class="role-tag">BOSS</span>' : ''}
+    ${enemy.isCharging ? '<span class="mini-warn-tag">⚡溜め</span>' : ''}
     ${isSelected && !isDead ? '<span class="target-reticle">TARGET</span>' : ''}
   `;
   const accPct = Math.round((eff.accuracy ?? 1) * 100);
@@ -4319,6 +4389,8 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       appendFeedItem(`ℹ️ [${enemy.name}] ${bTitle}: ${bDesc}`, 'system');
     });
   });
+
+  applyUnitCompactPresentation(card, enemy, true);
 }
 
 function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
@@ -4391,42 +4463,41 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
           <div class="unit-name"></div>
           <div class="unit-spd-meta"></div>
         </div>
-        <button
-          type="button"
-          class="unit-detail-btn"
-          title="詳細ステータスを表示"
-          aria-label="${escapeHtml(p.name)}の詳細ステータスを表示"
-        >📊</button>
+        ${buildUnitHeaderActionsHtml(p.name)}
       </div>
-      <div class="bar-group">
-        <div class="bar-label-row">
-          <span>HP</span>
-          <span class="hp-val-label"></span>
+      <div class="unit-bars-wrap">
+        <div class="bar-group">
+          <div class="bar-label-row">
+            <span>HP</span>
+            <span class="hp-val-label"></span>
+          </div>
+          <div class="bar-track hp-bar-track" role="progressbar" aria-label="${escapeHtml(p.name)}のHP" aria-valuemin="0">
+            <div class="hp-fill"></div>
+            <div class="hp-overheal-fill"></div>
+          </div>
         </div>
-        <div class="bar-track hp-bar-track" role="progressbar" aria-label="${escapeHtml(p.name)}のHP" aria-valuemin="0">
-          <div class="hp-fill"></div>
-          <div class="hp-overheal-fill"></div>
-        </div>
-      </div>
-      <div class="bar-group">
-        <div class="bar-label-row">
-          <span>CTゲージ</span>
-          <span class="ct-val-label"></span>
-        </div>
-        <div class="bar-track ct-track ct-bar-track" role="progressbar" aria-label="${escapeHtml(p.name)}の行動ゲージ" aria-valuemin="0" aria-valuemax="100">
-          <div class="ct-fill"></div>
+        <div class="bar-group">
+          <div class="bar-label-row">
+            <span>CT</span>
+            <span class="ct-val-label"></span>
+          </div>
+          <div class="bar-track ct-track ct-bar-track" role="progressbar" aria-label="${escapeHtml(p.name)}の行動ゲージ" aria-valuemin="0" aria-valuemax="100">
+            <div class="ct-fill"></div>
+          </div>
         </div>
       </div>
       <div class="unit-badges-row"></div>
       <div class="unit-relics-strip hidden"></div>
       <div class="ally-host-actions hidden"></div>
     `;
-    card.querySelector('.unit-detail-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const curState = appState.sequenceDisplayState || appState.gameState;
-      const liveUnit = curState?.players?.find((u) => u.id === card.dataset.unitId) || p;
-      inspectUnitDetails(liveUnit, curState);
-    });
+    bindUnitHeaderActions(
+      card,
+      () => {
+        const curState = appState.sequenceDisplayState || appState.gameState;
+        return curState?.players?.find((u) => u.id === card.dataset.unitId) || p;
+      },
+      false
+    );
   }
 
   const curState = appState.sequenceDisplayState || appState.gameState;
@@ -4445,6 +4516,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     <span>${escapeHtml(p.name)}</span>
     ${isMe ? '<span class="you-tag">YOU</span>' : ''}
     ${isSummon ? `<span class="summon-tag">${isMySummon ? 'MY SUMMON' : 'SUMMON'}</span>` : ''}
+    ${p.pendingCast ? '<span class="mini-warn-tag">🕯詠唱</span>' : ''}
     ${isProxyControlled ? `<span class="proxy-tag">${isDisconnected ? '切断・代理中' : '🤖 代理操作中'}</span>` : ''}
     ${isActive ? '<span class="role-tag">TURN</span>' : ''}
     ${isAllyTarget ? '<span class="target-reticle">支援対象</span>' : ''}
@@ -4559,6 +4631,8 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
       }
     }
   }
+
+  applyUnitCompactPresentation(card, p, false);
 }
 
 function renderBattleUI(stateOverride = null, options = {}) {
@@ -4625,6 +4699,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
       };
       card.addEventListener('click', selectThisEnemy);
       card.addEventListener('keydown', (e) => {
+        if (e.target !== card) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           selectThisEnemy();

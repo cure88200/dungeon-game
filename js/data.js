@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.25',
+  APP_VERSION: '1.0.26',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -1087,7 +1087,7 @@ export const RELICS = {
     icon: '🔭',
     rarity: 'uncommon',
     initialUnlocked: true,
-    description: '全攻撃・スキルの与ダメージ +12% ＆ 戦闘開始ゲージ +10',
+    description: '全攻撃・スキルの与ダメージ +12% ＆ 戦闘開始ゲージ +10（スタック可）',
   },
   relic_assassin_glove: {
     id: 'relic_assassin_glove',
@@ -1128,7 +1128,7 @@ export const RELICS = {
     rarity: 'uncommon',
     initialUnlocked: false,
     unlockHint: '実績『ダンジョンへ累計 2回 出撃する』で解放',
-    description: '全ステータス(HP/ATK/SPD) +5% ＆ 帰還時の獲得魔石ボーナス +15%！',
+    description: '全ステータス(HP/ATK/SPD) +5% ＆ 帰還時の獲得魔石ボーナス +15%（スタック可）',
   },
   relic_counter_thorn: {
     id: 'relic_counter_thorn',
@@ -1189,7 +1189,7 @@ export const RELICS = {
     rarity: 'rare',
     initialUnlocked: false,
     unlockHint: '実績『敵を累計 5体 撃破する』で解放',
-    description: '全攻撃に「敵ゲージ -12 遅延」を付与し、遅延スキルの効果をさらに +15 強化！',
+    description: '全攻撃に「敵ゲージ -12 遅延」を付与し、遅延スキルの効果をさらに +15 強化（スタック可）',
   },
   relic_twin_feather: {
     id: 'relic_twin_feather',
@@ -1252,7 +1252,7 @@ export const RELICS = {
     rarity: 'rare',
     initialUnlocked: false,
     unlockHint: '実績『特殊スキルを累計 25回 使用する』で解放',
-    description: '最大HP +10% ＆ 素早さ +10% ＆ 行動後12%の確率で行動ゲージが 50 残る！',
+    description: '最大HP +10% ＆ 素早さ +10% ＆ 行動後12%の確率で行動ゲージが 50 残る（スタック可）',
   },
 
   // --- Legendary (7種) ---
@@ -1262,7 +1262,7 @@ export const RELICS = {
     icon: '🩸',
     rarity: 'legendary',
     initialUnlocked: true,
-    description: '最大HP +30% ＆ 攻撃力 +25% ＆ 与ダメージの 10% 分HP吸血回復！',
+    description: '最大HP +30% ＆ 攻撃力 +25% ＆ 与ダメージの 10% 分HP吸血回復（スタック可）',
   },
   relic_tempest_core: {
     id: 'relic_tempest_core',
@@ -1270,7 +1270,7 @@ export const RELICS = {
     icon: '🌪️',
     rarity: 'legendary',
     initialUnlocked: true,
-    description: '素早さ +25% ＆ 回避率 +15% ＆ 攻撃命中時に敵ゲージ -10 遅延！',
+    description: '素早さ +25% ＆ 回避率 +15% ＆ 攻撃命中時に敵ゲージ -10 遅延（スタック可）',
   },
   relic_infinity_prism: {
     id: 'relic_infinity_prism',
@@ -1278,7 +1278,7 @@ export const RELICS = {
     icon: '🌟',
     rarity: 'legendary',
     initialUnlocked: true,
-    description: '全ステータス(HP/ATK/SPD) +12% ＆ 会心率 +7% ＆ 行動後18%でゲージ50維持！',
+    description: '全ステータス(HP/ATK/SPD) +12% ＆ 会心率 +7% ＆ 行動後18%でゲージ50維持（スタック可）',
   },
   relic_abyss_crown: {
     id: 'relic_abyss_crown',
@@ -1287,7 +1287,7 @@ export const RELICS = {
     rarity: 'legendary',
     initialUnlocked: false,
     unlockHint: '実績『ボスを討伐してダンジョンを 1回 クリアする』で解放',
-    description: '全ステータス(HP/ATK/SPD) +20% ＆ 自分の手番ごとに最大HPの 10% 自動回復！',
+    description: '全ステータス(HP/ATK/SPD) +20% ＆ 自分の手番ごとに最大HPの 10% 自動回復（スタック可）',
   },
   relic_chronos_eye: {
     id: 'relic_chronos_eye',
@@ -1296,7 +1296,7 @@ export const RELICS = {
     rarity: 'legendary',
     initialUnlocked: false,
     unlockHint: '実績『敵を累計 80体 撃破する』で解放',
-    description: '素早さ +22% ＆ 全攻撃に「敵ゲージ -14 遅延」付与 ＆ 遅延スキル効果 +12！',
+    description: '素早さ +22% ＆ 全攻撃に「敵ゲージ -14 遅延」付与 ＆ 遅延スキル効果 +12（スタック可）',
   },
   relic_seraph_wing: {
     id: 'relic_seraph_wing',
@@ -1305,7 +1305,7 @@ export const RELICS = {
     rarity: 'legendary',
     initialUnlocked: false,
     unlockHint: '実績『Floor 10 に到達する』で解放',
-    description: '回避率 +16% ＆ 毎ターンHP 8% 自動回復 ＆ 22%の確率で行動後ゲージ 50 残存！',
+    description: '回避率 +16% ＆ 毎ターンHP 8% 自動回復 ＆ 22%の確率で行動後ゲージ 50 残存（スタック可）',
   },
   relic_overload_core: {
     id: 'relic_overload_core',
@@ -1314,7 +1314,7 @@ export const RELICS = {
     rarity: 'legendary',
     initialUnlocked: false,
     unlockHint: '実績『累計与ダメージ 12,000 を達成する』で解放',
-    description: '全与ダメージ +28% ＆ クリティカル率 +8% ＆ 会心ダメージ +45%！',
+    description: '全与ダメージ +28% ＆ クリティカル率 +8% ＆ 会心ダメージ +45%（スタック可）',
   },
 };
 
@@ -2422,6 +2422,15 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.26',
+    title: 'ユニットカード折りたたみ機能・全体表示サイズ調整・レリック仕様明記',
+    items: [
+      '戦闘中の敵・味方各パネルの詳細ボタン横に折りたたみボタン（▾/▴）を追加し、名前・HP・行動ゲージだけのコンパクト表示へ切り替えられるようになりました（召喚獣や自分以外の味方はデフォルトでコンパクト表示）。',
+      'ゲーム全体の各UI項目のサイズや余白を少しコンパクトに調整し、敵味方が多い場面でも一覧しやすくしました。',
+      '全レリックの説明文に重複スタック仕様を明記し、単一効果の上限へ達したレリックは重複ドロップしないよう調整しました。',
+    ],
+  },
   {
     version: '1.0.23',
     title: '消費アイテム「鷹の羽」に命中率アップを追加',

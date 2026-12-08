@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.25';
-import { computePlayerBaseStats } from './storage.js?v=1.0.25';
-import { extractSingleEmoji } from './emojis.js?v=1.0.25';
+} from './data.js?v=1.0.26';
+import { computePlayerBaseStats } from './storage.js?v=1.0.26';
+import { extractSingleEmoji } from './emojis.js?v=1.0.26';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -3594,12 +3594,39 @@ function pickWeightedWithoutReplacement(items, count, weightFn) {
   return picked;
 }
 
+/** 指定レリックの単一効果が上限へ到達（またはmaxStacks制限）しており重複ドロップ無意味か判定する */
+export function isRelicAtEffectCap(player, relicId) {
+  if (!player || !relicId) return false;
+  const relics = player.relics || {};
+  const stacks = Math.max(0, Math.floor(Number(relics[relicId]) || 0));
+  const def = RELICS[relicId];
+  if (def?.maxStacks && stacks >= def.maxStacks) return true;
+
+  if (relicId === 'relic_opening_dash') {
+    const startGaugeBase =
+      15 +
+      (relics.relic_opening_dash || 0) * 35 +
+      (relics.relic_skill_lens || 0) * 10 +
+      (relics.relic_echo_stone || 0) * 20 +
+      (relics.relic_dodge_sandal || 0) * 18;
+    return startGaugeBase >= 100;
+  }
+  if (relicId === 'relic_iron_plate') {
+    return getEffectiveStats(player).passiveDmgReduction >= 0.75;
+  }
+  if (relicId === 'relic_twin_feather') {
+    return getEffectiveStats(player).featherChance >= 0.85;
+  }
+  return false;
+}
+
 /** 解放済みプールからレリック・未習得スキルの候補リストを構築する（通常報酬・宝箱共用） */
 function buildRewardCandidatePool(state, player, isBossDrop = false) {
   const unionSet = new Set(state.unionUnlockedIds || []);
   const pool = [];
 
   for (const relic of Object.values(RELICS)) {
+    if (isRelicAtEffectCap(player, relic.id)) continue;
     if (relic.initialUnlocked || unionSet.has(relic.id)) {
       pool.push({
         kind: 'relic',
