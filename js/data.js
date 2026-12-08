@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.19',
+  APP_VERSION: '1.0.20',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -877,7 +877,7 @@ export const SKILLS = {
 };
 
 /**
- * バトル中スキル欄から使用できる消費アイテム定義（ターン消費なし・1探索持込上限3）
+ * バトル中スキル欄から使用できる消費アイテム定義（ターン消費なし・持込上限3／ドロップ分は探索中のみスタック可）
  */
 export const CONSUMABLE_ITEMS = {
   potion: {
@@ -890,6 +890,10 @@ export const CONSUMABLE_ITEMS = {
     healBaseHpRatio: 0.20,
     shopItemId: 'potion_pack',
     initialStock: 3,
+    dropQuantity: 2,
+    rarity: 'common',
+    dropWeight: 26,
+    bossDropWeight: 10,
     description:
       'ターン消費なしで指定した味方（自分含む）の基礎最大HPの20%を回復します（プリースト使用時は150%まで超過回復可）。',
   },
@@ -904,6 +908,10 @@ export const CONSUMABLE_ITEMS = {
     critUpTurns: 1,
     shopItemId: 'hawk_feather_pack',
     initialStock: 0,
+    dropQuantity: 2,
+    rarity: 'uncommon',
+    dropWeight: 27,
+    bossDropWeight: 22,
     description:
       'ターン消費なしで1ターンの間、自身の会心率を +40% アップします（ジョブ上限超過分は自動で会心威力へ加算）。',
   },
@@ -919,6 +927,10 @@ export const CONSUMABLE_ITEMS = {
     curseTurns: 5,
     shopItemId: 'curse_charm_pack',
     initialStock: 0,
+    dropQuantity: 2,
+    rarity: 'uncommon',
+    dropWeight: 27,
+    bossDropWeight: 23,
     description:
       'ターン消費なしで選択中の敵単体に5ターン続く呪詛を付与し、速度(SPD) -25% ＆ 被回復量 -60% 低下させます。',
   },
@@ -932,6 +944,9 @@ export const CONSUMABLE_ITEMS = {
     summonKey: 'substitute_doll',
     rareDrop: true,
     rarity: 'rare',
+    dropQuantity: 1,
+    dropWeight: 20,
+    bossDropWeight: 45,
     initialStock: 0,
     description:
       'ターン消費なしでヘイトを取りやすく攻撃しない身代わり人形を召喚します（複数召喚可・階層跨ぎ維持・回復不可・ドロップ限定）。',
@@ -2319,12 +2334,11 @@ export function getInitialUnlockedIds() {
  */
 export const RELEASE_NOTES = [
   {
-    version: '1.0.19',
-    title: '消費アイテムをスキル欄へ統合 ＆ 新消費アイテム3種を追加',
+    version: '1.0.20',
+    title: '消費アイテムをスキル欄へ統合 ＆ 消費アイテム追加',
     items: [
-      '戦闘中の回復ポーションなど消費アイテムをスキル欄（コマンドグリッド）に統合し、各アイテムの残り回数（残 X回）を確認しながらターン消費なしで使用できるようになりました。',
-      '新消費アイテム「🪶 鷹の羽」（1ターン会心率+40%・ショップ追加）と「🎴 呪いの札」（5ターン敵単体の速度-25%＆被回復量-60%・ショップ追加）を追加しました。各種1探索につき最大3つまで持ち込めます。',
-      'レア消費アイテム「🧸 身代わり人形」を追加しました。戦闘報酬のレアドロップから獲得でき、複数召喚・ストック＆持込可能で、部屋を跨いでも維持されヘイトを集めやすい代わりに攻撃せず回復不可のデコイとして戦線を支えます。',
+      '消費アイテムをスキル欄に表示し、残り回数を確認しながら使用できるようになりました。',
+      '新消費アイテム（鷹の羽・呪いの札・身代わり人形）を追加しました（ショップ販売や戦闘ドロップから獲得可能）。',
     ],
   },
   {

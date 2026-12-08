@@ -14,9 +14,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.19';
-import { computePlayerBaseStats } from './storage.js?v=1.0.19';
-import { extractSingleEmoji } from './emojis.js?v=1.0.19';
+} from './data.js?v=1.0.20';
+import { computePlayerBaseStats } from './storage.js?v=1.0.20';
+import { extractSingleEmoji } from './emojis.js?v=1.0.20';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -685,6 +685,8 @@ function createHumanPlayerObject(p, idx = 0) {
     aimStacks: 0,
     potions: initialItems.potion || 0,
     items: initialItems,
+    broughtItems: { ...initialItems },
+    droppedItems: {},
     skills: [...jobDef.starterSkills],
     cooldowns: {},
     buffs: [],
@@ -1769,6 +1771,13 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
     );
   }
 
+  // ドロップ入手した一時在庫を優先消費し、持ち込み分の持ち帰り権利を保護する
+  actor.droppedItems = actor.droppedItems || {};
+  const curDropped = Math.max(0, Math.floor(Number(actor.droppedItems[itemId]) || 0));
+  if (curDropped > 0) {
+    actor.droppedItems[itemId] = curDropped - 1;
+  }
+
   const remainingCount = Math.max(0, Math.floor(Number(actor.items[itemId]) || 0));
   state.actionSeq += 1;
   state.lastActionEvent = {
@@ -1808,6 +1817,37 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
  */
 export function useBattlePotion(state, clientId, targetId) {
   return useBattleConsumable(state, clientId, 'potion', targetId);
+}
+
+/**
+ * ラン終了時に拠点ストックへ持ち帰れる消費アイテム数を算出する
+ * （ショップ等で持ち込んだ在庫の未使用分のみを持ち帰り可能とし、ドロップ入手分は持ち帰り不可）
+ */
+export function getReturnableItemCounts(player) {
+  const result = {};
+  if (!player) return result;
+  const items = player.items || {
+    potion: Math.max(0, Math.floor(Number(player.potions) || 0)),
+  };
+  const dropped = player.droppedItems || {};
+  const brought = player.broughtItems;
+
+  for (const id of Object.keys(CONSUMABLE_ITEMS)) {
+    const totalRem =
+      id === 'potion'
+        ? Math.max(0, Math.floor(Number(items.potion ?? player.potions) || 0))
+        : Math.max(0, Math.floor(Number(items[id]) || 0));
+    const dropRem = Math.max(0, Math.floor(Number(dropped[id]) || 0));
+    let returnable = Math.max(0, totalRem - dropRem);
+    if (brought && typeof brought === 'object') {
+      const broughtCap = Math.max(0, Math.floor(Number(brought[id]) || 0));
+      returnable = Math.min(returnable, broughtCap);
+    }
+    if (returnable > 0) {
+      result[id] = returnable;
+    }
+  }
+  return result;
 }
 
 /**
@@ -3470,20 +3510,55 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
     }
   }
 
-  const dollDef = CONSUMABLE_ITEMS.substitute_doll;
-  const dollDropChance = isBossDrop ? 0.45 : 0.22;
-  const includeRareDoll = Boolean(dollDef && Math.random() < dollDropChance);
-  const dollOption = dollDef
+  // 全4種の消費アイテムを報酬候補へ抽選（通常約35%・ボス約50%で1枠提示／探索中のみスタック可・持ち帰り不可）
+  const dropPoolOrder = isBossDrop
+    ? [
+        CONSUMABLE_ITEMS.substitute_doll,
+        CONSUMABLE_ITEMS.curse_charm,
+        CONSUMABLE_ITEMS.hawk_feather,
+        CONSUMABLE_ITEMS.potion,
+      ].filter(Boolean)
+    : Object.values(CONSUMABLE_ITEMS);
+  const consumableDropChance = isBossDrop ? 0.50 : 0.35;
+  const includeConsumableDrop = dropPoolOrder.length > 0 && Math.random() < consumableDropChance;
+  let pickedConsumableDef = null;
+  if (includeConsumableDrop) {
+    const weights = dropPoolOrder.map((c) =>
+      Math.max(1, Number(isBossDrop ? c.bossDropWeight ?? c.dropWeight : c.dropWeight) || 10)
+    );
+    const totalWeight = weights.reduce((s, w) => s + w, 0);
+    let r = Math.random() * totalWeight;
+    for (let i = 0; i < dropPoolOrder.length; i++) {
+      r -= weights[i];
+      if (r <= 0) {
+        pickedConsumableDef = dropPoolOrder[i];
+        break;
+      }
+    }
+    if (!pickedConsumableDef) pickedConsumableDef = dropPoolOrder[0];
+  }
+
+  const consumableOption = pickedConsumableDef
     ? {
         kind: 'consumable',
-        id: dollDef.id,
-        itemId: dollDef.id,
-        quantity: 1,
-        name: `消費アイテム：${dollDef.name} ×1`,
-        icon: dollDef.icon,
-        rarity: dollDef.rarity || 'rare',
-        description: dollDef.description,
-        currentStacks: Math.max(0, Math.floor(Number(p.items?.[dollDef.id]) || 0)),
+        id: pickedConsumableDef.id,
+        itemId: pickedConsumableDef.id,
+        quantity: Math.max(1, Number(pickedConsumableDef.dropQuantity) || 1),
+        name: `消費アイテム：${pickedConsumableDef.name} ×${
+          Math.max(1, Number(pickedConsumableDef.dropQuantity) || 1)
+        }`,
+        icon: pickedConsumableDef.icon,
+        rarity: pickedConsumableDef.rarity || 'common',
+        description: `${pickedConsumableDef.description}（※この探索中のみ制限なしでスタック可・拠点持ち帰り不可）`,
+        currentStacks: Math.max(
+          0,
+          Math.floor(
+            Number(
+              p.items?.[pickedConsumableDef.id] ??
+                (pickedConsumableDef.id === 'potion' ? p.potions : 0)
+            ) || 0
+          )
+        ),
         owners: [],
         isSpecialUnlock: false,
         isBossDrop,
@@ -3498,16 +3573,16 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
     const otherPool = pool
       .filter((x) => x.rarity !== 'legendary' && x.rarity !== 'rare' && x.kind !== 'skill')
       .sort(() => Math.random() - 0.5);
-    const basePicks = [...rarePool, ...otherPool].slice(0, includeRareDoll && dollOption ? 2 : 3);
-    if (includeRareDoll && dollOption) {
-      basePicks.push(dollOption);
+    const basePicks = [...rarePool, ...otherPool].slice(0, consumableOption ? 2 : 3);
+    if (consumableOption) {
+      basePicks.push(consumableOption);
       basePicks.sort(() => Math.random() - 0.5);
     }
     return basePicks;
   }
-  const normalPicks = [...pool].sort(() => Math.random() - 0.5).slice(0, includeRareDoll && dollOption ? 2 : 3);
-  if (includeRareDoll && dollOption) {
-    normalPicks.push(dollOption);
+  const normalPicks = [...pool].sort(() => Math.random() - 0.5).slice(0, consumableOption ? 2 : 3);
+  if (consumableOption) {
+    normalPicks.push(consumableOption);
     normalPicks.sort(() => Math.random() - 0.5);
   }
   return normalPicks;
@@ -3557,7 +3632,10 @@ export function selectPlayerReward(state, clientId, optionIndex) {
     const itemId = chosen.itemId || chosen.id;
     const qty = Math.max(1, Math.floor(Number(chosen.quantity) || 1));
     player.items = player.items || { potion: Math.max(0, Math.floor(Number(player.potions) || 0)) };
+    player.droppedItems = player.droppedItems || {};
     player.items[itemId] = Math.max(0, Math.floor(Number(player.items[itemId]) || 0)) + qty;
+    player.droppedItems[itemId] =
+      Math.max(0, Math.floor(Number(player.droppedItems[itemId]) || 0)) + qty;
     if (itemId === 'potion') {
       player.potions = player.items.potion;
     }

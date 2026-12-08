@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.19';
+} from './data.js?v=1.0.20';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.19';
+} from './emojis.js?v=1.0.20';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.19';
+} from './storage.js?v=1.0.20';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -61,6 +61,7 @@ import {
   executePlayerAction,
   useBattleConsumable,
   useBattlePotion,
+  getReturnableItemCounts,
   executePendingCastTurn,
   executeEnemyTurn,
   executeSummonTurn,
@@ -68,9 +69,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.19';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.19';
-import { sound } from './audio.js?v=1.0.19';
+} from './battle.js?v=1.0.20';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.20';
+import { sound } from './audio.js?v=1.0.20';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -2573,16 +2574,16 @@ function finalizeBattleResultIfNeeded(state) {
   const earnedGems = Math.round(state.resultSummary.baseGems * bonusMul);
 
   if (appState.localRunPotionsConsumed && myUnit) {
-    const remMap = myUnit.items || { potion: Math.max(0, Math.floor(Number(myUnit.potions) || 0)) };
+    const returnableMap = getReturnableItemCounts(myUnit);
     const returnedLabels = [];
     for (const [itemId, itemDef] of Object.entries(CONSUMABLE_ITEMS)) {
-      const cnt = Math.max(0, Math.floor(Number(remMap[itemId]) || 0));
+      const cnt = Math.max(0, Math.floor(Number(returnableMap[itemId]) || 0));
       if (cnt > 0) returnedLabels.push(`${itemDef.icon} ${itemDef.name}×${cnt}`);
     }
     if (returnedLabels.length > 0) {
-      saveData = returnUnusedItemsToStock(remMap);
+      saveData = returnUnusedItemsToStock(returnableMap);
       appendFeedItem(
-        `🎒 未使用消費アイテム（${returnedLabels.join(' / ')}）を拠点ストックへ持ち帰りました。`,
+        `🎒 未使用持込アイテム（${returnedLabels.join(' / ')}）を拠点ストックへ持ち帰りました。`,
         'system'
       );
     }
@@ -3606,7 +3607,7 @@ function renderShopCard() {
   if (summaryMain) {
     summaryMain.textContent = `所持 🧪${stocks.potion || 0} / 🪶${stocks.hawk_feather || 0} / 🎴${
       stocks.curse_charm || 0
-    } / 🧸${stocks.substitute_doll || 0} ・ 魔石 ◆${saveData.gems.toLocaleString()}`;
+    } ・ 魔石 ◆${saveData.gems.toLocaleString()}`;
   }
 
   const grid = $('shop-items-grid');
@@ -3663,30 +3664,6 @@ function renderShopCard() {
     });
 
     grid.appendChild(card);
-  }
-
-  // 身代わり人形（ショップ非販売・レアドロップ限定）のストック確認カード
-  const dollDef = CONSUMABLE_ITEMS.substitute_doll;
-  if (dollDef) {
-    const dollStock = Math.max(0, Math.floor(Number(stocks.substitute_doll) || 0));
-    const dollCard = document.createElement('div');
-    dollCard.className = 'shop-card is-drop-info';
-    dollCard.innerHTML = `
-      <div>
-        <div class="upgrade-top">
-          <span class="upgrade-icon" aria-hidden="true">${escapeHtml(dollDef.icon)}</span>
-          <div>
-            <strong>${escapeHtml(dollDef.name)} <span class="rarity-badge rarity-rare">DROP限定</span></strong>
-            <div class="shop-stock-pill">現在の拠点ストック: ${dollStock} 個（1探索の持込上限: ${
-      dollDef.maxCarryPerRun || 3
-    }個）</div>
-          </div>
-        </div>
-        <p class="upgrade-desc">${escapeHtml(dollDef.description)}</p>
-      </div>
-      <div class="shop-stock-pill">🎁 戦闘・ボス討伐報酬のレアドロップから獲得＆ストック可能</div>
-    `;
-    grid.appendChild(dollCard);
   }
 }
 
@@ -5570,9 +5547,9 @@ function renderRewardOverlay(state) {
             : opt.kind === 'relic'
             ? `所持スタック: ${curStacks} → ${curStacks + 1}`
             : opt.kind === 'consumable'
-            ? `消費アイテム獲得 (+${opt.quantity || 1}個 / 現在所持: ${curStacks} → ${
+            ? `探索中スタック: ${curStacks} → ${
                 curStacks + (opt.quantity || 1)
-              })`
+              }（+${opt.quantity || 1}個 / 持ち帰り不可）`
             : '+ 新スキルをコマンドに追加'
         }
       </div>

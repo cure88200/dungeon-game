@@ -2506,10 +2506,6 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border-color: var(--border-emphasis);
 }
 
-.shop-card.is-drop-info {
-  border-style: dashed;
-}
-
 .skill-meta-pill.is-cost {
   background: var(--bg-overlay);
   color: var(--fg-emphasis);
