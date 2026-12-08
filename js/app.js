@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.26';
+} from './data.js?v=1.0.27';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.26';
+} from './emojis.js?v=1.0.27';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.26';
+} from './storage.js?v=1.0.27';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.26';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.26';
-import { sound } from './audio.js?v=1.0.26';
+} from './battle.js?v=1.0.27';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.27';
+import { sound } from './audio.js?v=1.0.27';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4354,8 +4354,9 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
     );
   }
 
+  card.title = enemy.name;
   card.querySelector('.unit-name').innerHTML = `
-    <span>${escapeHtml(enemy.name)}</span>
+    <span class="unit-name-text">${escapeHtml(enemy.name)}</span>
     ${enemy.isBoss ? '<span class="role-tag">BOSS</span>' : ''}
     ${enemy.isCharging ? '<span class="mini-warn-tag">⚡溜め</span>' : ''}
     ${isSelected && !isDead ? '<span class="target-reticle">TARGET</span>' : ''}
@@ -4511,11 +4512,12 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
       Boolean(memberInfo?.proxyControlled) ||
       (Array.isArray(curState?.proxyClientIds) && curState.proxyClientIds.includes(p.clientId)));
 
+  card.title = p.name;
   card.querySelector('.unit-avatar').textContent = p.icon;
   card.querySelector('.unit-name').innerHTML = `
-    <span>${escapeHtml(p.name)}</span>
-    ${isMe ? '<span class="you-tag">YOU</span>' : ''}
-    ${isSummon ? `<span class="summon-tag">${isMySummon ? 'MY SUMMON' : 'SUMMON'}</span>` : ''}
+    <span class="unit-name-text">${escapeHtml(p.name)}</span>
+    ${isMe ? '<span class="you-tag unit-compact-hide">YOU</span>' : ''}
+    ${isSummon ? `<span class="summon-tag unit-compact-hide">${isMySummon ? 'MY SUMMON' : 'SUMMON'}</span>` : ''}
     ${p.pendingCast ? '<span class="mini-warn-tag">🕯詠唱</span>' : ''}
     ${isProxyControlled ? `<span class="proxy-tag">${isDisconnected ? '切断・代理中' : '🤖 代理操作中'}</span>` : ''}
     ${isActive ? '<span class="role-tag">TURN</span>' : ''}

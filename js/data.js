@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.26',
+  APP_VERSION: '1.0.27',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -2422,6 +2422,14 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.27',
+    title: '折りたたみパネルのコンパクト2段配置 ＆ 折りたたみ時名前非表示',
+    items: [
+      '横並びパネル同士の高さを無理に揃えず、展開カード（左）の隣に折りたたんだカードが2つ並んだ際は縦積みで展開カード1つ分の高さへ綺麗に収まるよう改善しました。',
+      '折りたたみ状態のパネルではユニット名を非表示にし、アイコン・状態タグ・HP・CT・詳細ボタンのみの極限まで見やすい省スペース表示にしました。',
+    ],
+  },
   {
     version: '1.0.26',
     title: 'ユニットカード折りたたみ機能・全体表示サイズ調整・レリック仕様明記',

@@ -1907,8 +1907,10 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .units-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  grid-auto-flow: dense;
+  align-items: start;
+  gap: 0.55rem;
 }
 
 .unit-card {
@@ -1917,6 +1919,10 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.66rem 0.78rem;
+}
+
+.unit-card:not(.is-compact) {
+  grid-row: span 2;
 }
 
 .unit-card.enemy-unit:not(.dead),
@@ -2098,12 +2104,13 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .unit-card.is-compact {
-  padding: 0.38rem 0.56rem;
+  grid-row: span 1;
+  padding: 0.36rem 0.54rem;
 }
 
 .unit-card.is-compact .unit-header {
-  margin-bottom: 0.24rem;
-  gap: 0.38rem;
+  margin-bottom: 0.2rem;
+  gap: 0.34rem;
 }
 
 .unit-card.is-compact .unit-avatar {
@@ -2115,9 +2122,12 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .unit-card.is-compact .unit-name {
-  font-size: 0.82rem;
+  font-size: 0.76rem;
+  min-height: 0;
 }
 
+.unit-card.is-compact .unit-name-text,
+.unit-card.is-compact .unit-compact-hide,
 .unit-card.is-compact .unit-spd-meta,
 .unit-card.is-compact .unit-badges-row,
 .unit-card.is-compact .unit-relics-strip,
