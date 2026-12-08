@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.23';
-import { computePlayerBaseStats } from './storage.js?v=1.0.23';
-import { extractSingleEmoji } from './emojis.js?v=1.0.23';
+} from './data.js?v=1.0.24';
+import { computePlayerBaseStats } from './storage.js?v=1.0.24';
+import { extractSingleEmoji } from './emojis.js?v=1.0.24';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -799,6 +799,8 @@ export function addLateJoinerToRun(state, participant) {
     for (const offer of state.preBossEvent.offers || []) {
       offer.stockByPlayer = offer.stockByPlayer || {};
       offer.stockByPlayer[newPlayer.clientId] = Math.max(1, Number(offer.initialStock) || 1);
+      offer.boughtByPlayer = offer.boughtByPlayer || {};
+      offer.boughtByPlayer[newPlayer.clientId] = 0;
     }
   } else if (state.phase === 'battle') {
     state.timeline = predictTimeline(state);
@@ -1704,9 +1706,11 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
       'heal'
     );
   } else if (itemId === 'hawk_feather') {
-    const alreadyActive = (actor.buffs || []).some((b) => b.buffKey === 'item_hawk_feather');
+    const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
+    const target = alivePlayers.find((p) => p.id === targetId) || actor;
+    const alreadyActive = (target.buffs || []).some((b) => b.buffKey === 'item_hawk_feather');
     if (alreadyActive) {
-      return { ok: false, reason: 'すでにこのターン「鷹の羽」の効果が発動中です。' };
+      return { ok: false, reason: `すでに${target.name}には「鷹の羽」の効果が発動中です。` };
     }
     const critBonus = itemDef.critUpBonus ?? 0.40;
     const accBonus = itemDef.accUpBonus ?? 0.40;
@@ -1714,7 +1718,7 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
     const critPct = Math.round(critBonus * 100);
     const accPct = Math.round(accBonus * 100);
     applyUnitBuff(
-      actor,
+      target,
       {
         type: 'crit_up',
         buffKey: 'item_hawk_feather',
@@ -1731,14 +1735,14 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
     sfx = 'buff';
     impacts = [
       {
-        targetId: actor.id,
-        targetName: actor.name,
+        targetId: target.id,
+        targetName: target.name,
         buffName: `会心+${critPct}%・命中+${accPct}% (${turns}T)`,
       },
     ];
     appendBattleLog(
       state,
-      `🪶 ${actor.name}は『${itemDef.name}』を使用（ターン消費なし）！ ${turns}Tの間会心率+${critPct}%・命中率+${accPct}%！（残 ${actor.items[itemId]}個）`,
+      `🪶 ${actor.name}は『${itemDef.name}』を使用（ターン消費なし）！ ${target.name}の会心率+${critPct}%・命中率+${accPct}% (${turns}T)！（残 ${actor.items[itemId]}個）`,
       'buff'
     );
   } else if (itemId === 'curse_charm') {
@@ -3847,19 +3851,37 @@ export function shouldTriggerPreBossEvent(state) {
   return (Math.max(1, Number(state.floor) || 1) + 1) % interval === 0;
 }
 
-/** 商人オファー2種（在庫1〜3個）を構築する */
-function buildMerchantOffers(humanPlayers) {
+/** 商人商品の現在価格を算出する（深層段階と購入回数に応じて段階的に上昇） */
+export function getMerchantOfferCurrentPrice(offer, clientId) {
+  if (!offer) return 0;
+  const base = Math.max(1, Math.floor(Number(offer.basePrice ?? offer.price) || 1));
+  const step = Math.max(0, Math.floor(Number(offer.priceStep) || 0));
+  const bought = Math.max(0, Math.floor(Number(offer.boughtByPlayer?.[clientId]) || 0));
+  return base + bought * step;
+}
+
+/** 商人オファー2種（在庫1〜3個・深層および購入数に応じて段階値上がり）を構築する */
+function buildMerchantOffers(humanPlayers, nextFloor = 5, bossInterval = 5) {
+  const interval = Math.max(1, Number(bossInterval) || GAME_CONFIG.BOSS_INTERVAL || 5);
+  const tier = Math.max(0, Math.floor((Math.max(1, Number(nextFloor) || 5) - 1) / interval));
+  const tierMul = 1 + tier * 0.5;
+
   const candidates = [];
   for (const [itemId, cfg] of Object.entries(MERCHANT_OFFER_CONFIG || {})) {
     const def = CONSUMABLE_ITEMS[itemId];
     if (!def) continue;
+    const rawPrice = Math.max(1, Math.floor(Number(cfg.price) || 3));
+    const basePrice = Math.max(1, Math.round(rawPrice * tierMul));
+    const priceStep = Math.max(1, Math.round(basePrice * 0.35));
     candidates.push({
       itemId,
       name: def.name,
       icon: def.icon,
       rarity: def.rarity || 'common',
       description: def.description,
-      price: Math.max(1, Math.floor(Number(cfg.price) || 3)),
+      basePrice,
+      price: basePrice,
+      priceStep,
       minStock: Math.max(1, Math.floor(Number(cfg.minStock) || 1)),
       maxStock: Math.min(3, Math.max(1, Math.floor(Number(cfg.maxStock) || 3))),
       weight: Math.max(1, Number(cfg.weight) || 5),
@@ -3871,8 +3893,10 @@ function buildMerchantOffers(humanPlayers) {
     const span = Math.max(0, item.maxStock - item.minStock);
     const initialStock = item.minStock + Math.floor(Math.random() * (span + 1));
     const stockByPlayer = {};
+    const boughtByPlayer = {};
     for (const p of humanPlayers) {
       stockByPlayer[p.clientId] = initialStock;
+      boughtByPlayer[p.clientId] = 0;
     }
     return {
       itemId: item.itemId,
@@ -3880,9 +3904,12 @@ function buildMerchantOffers(humanPlayers) {
       icon: item.icon,
       rarity: item.rarity,
       description: item.description,
-      price: item.price,
+      basePrice: item.basePrice,
+      price: item.basePrice,
+      priceStep: item.priceStep,
       initialStock,
       stockByPlayer,
+      boughtByPlayer,
     };
   });
 }
@@ -4026,13 +4053,13 @@ export function enterPreBossEvent(state, forcedKind = null) {
   state.timeline = [];
 
   if (kind === 'merchant') {
-    const offers = buildMerchantOffers(humanPlayers);
+    const offers = buildMerchantOffers(humanPlayers, nextFloor, state.bossInterval);
     state.preBossEvent = {
       kind: 'merchant',
       nextFloor,
       title: '旅の商人の露店',
       description:
-        'ボス部屋を目前に、行商人が露店を開いていた！この探索で取得した魔石を使って消費アイテムを購入できます（※購入品は探索中のみ使用可能・持ち帰り不可）。',
+        'ボス部屋を目前に、行商人が露店を開いていた！この探索で取得した魔石を使って消費アイテムを購入できます（階層や購入回数に応じて価格が上がります／購入品は持ち帰り不可）。',
       offers,
       completedPlayers: {},
       purchasesByPlayer: {},
@@ -4091,18 +4118,22 @@ export function buyPreBossMerchantItem(state, clientId, offerIndex) {
   if (stock <= 0) {
     return { ok: false, reason: 'この商品は売り切れです。' };
   }
+  const currentPrice = getMerchantOfferCurrentPrice(offer, clientId);
   const available = getAvailableRunGems(state, clientId);
-  if (available < offer.price) {
+  if (available < currentPrice) {
     return {
       ok: false,
-      reason: `探索魔石が不足しています（必要 ◆${offer.price} / 所持 ◆${available}）`,
+      reason: `探索魔石が不足しています（必要 ◆${currentPrice} / 所持 ◆${available}）`,
     };
   }
 
   state.playerRunGemsSpent = state.playerRunGemsSpent || {};
   state.playerRunGemsSpent[clientId] =
-    Math.max(0, Math.floor(Number(state.playerRunGemsSpent[clientId]) || 0)) + offer.price;
+    Math.max(0, Math.floor(Number(state.playerRunGemsSpent[clientId]) || 0)) + currentPrice;
   offer.stockByPlayer[clientId] = stock - 1;
+  offer.boughtByPlayer = offer.boughtByPlayer || {};
+  offer.boughtByPlayer[clientId] =
+    Math.max(0, Math.floor(Number(offer.boughtByPlayer[clientId]) || 0)) + 1;
   grantConsumableToPlayer(player, offer.itemId, 1);
 
   ev.purchasesByPlayer = ev.purchasesByPlayer || {};
@@ -4111,18 +4142,24 @@ export function buyPreBossMerchantItem(state, clientId, offerIndex) {
     itemId: offer.itemId,
     name: offer.name,
     icon: offer.icon,
-    price: offer.price,
+    price: currentPrice,
   });
 
   appendBattleLog(
     state,
-    `🛒 ${player.name}は商人から『${offer.icon} ${offer.name}』を購入した！（探索魔石 -◆${offer.price} / 残 ◆${getAvailableRunGems(
+    `🛒 ${player.name}は商人から『${offer.icon} ${offer.name}』を購入した！（探索魔石 -◆${currentPrice} / 残 ◆${getAvailableRunGems(
       state,
       clientId
     )}）`,
     'buff'
   );
-  return { ok: true, offer, remainingStock: offer.stockByPlayer[clientId] };
+  return {
+    ok: true,
+    offer,
+    paidPrice: currentPrice,
+    nextPrice: getMerchantOfferCurrentPrice(offer, clientId),
+    remainingStock: offer.stockByPlayer[clientId],
+  };
 }
 
 /**
@@ -4444,6 +4481,7 @@ export function removePlayerFromRun(state, targetClientId) {
     }
     for (const offer of state.preBossEvent.offers || []) {
       if (offer.stockByPlayer) delete offer.stockByPlayer[targetClientId];
+      if (offer.boughtByPlayer) delete offer.boughtByPlayer[targetClientId];
     }
   }
 

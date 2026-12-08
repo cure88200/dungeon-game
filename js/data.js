@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.23',
+  APP_VERSION: '1.0.24',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -902,7 +902,7 @@ export const CONSUMABLE_ITEMS = {
     name: '鷹の羽',
     icon: '🪶',
     category: '即時・会心命中',
-    targetType: 'self',
+    targetType: 'ally_single',
     maxCarryPerRun: 3,
     critUpBonus: 0.40,
     accUpBonus: 0.40,
@@ -914,7 +914,7 @@ export const CONSUMABLE_ITEMS = {
     dropWeight: 27,
     bossDropWeight: 22,
     description:
-      'ターン消費なしで1ターンの間、自身の会心率 +40% ＆ 命中率 +40% アップします（会心上限超過分は自動で会心威力へ加算）。',
+      'ターン消費なしで1ターンの間、指定した味方（自分・仲間・召喚獣を含む）の会心率 +40% ＆ 命中率 +40% アップします（会心上限超過分は自動で会心威力へ加算）。',
   },
   curse_charm: {
     id: 'curse_charm',
@@ -979,7 +979,7 @@ export const SHOP_ITEMS = {
     costGems: 4,
     maxCarryPerRun: 3,
     description:
-      '魔石 ◆4 で鷹の羽を 3つ購入して拠点へストックします。1探索につき最大 3つまで持ち込め、自分のターンにターン消費なしで1Tの間自身の会心率を +40%、命中率を +40% 引き上げられます。',
+      '魔石 ◆4 で鷹の羽を 3つ購入して拠点へストックします。1探索につき最大 3つまで持ち込め、自分のターンにターン消費なしで1Tの間指定した味方（自分・仲間・召喚獣）の会心率を +40%、命中率を +40% 引き上げられます。',
   },
   curse_charm_pack: {
     id: 'curse_charm_pack',

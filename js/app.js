@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.23';
+} from './data.js?v=1.0.24';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.23';
+} from './emojis.js?v=1.0.24';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.23';
+} from './storage.js?v=1.0.24';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -73,11 +73,12 @@ import {
   computePlayerFinalGems,
   computeUnitGemBonusRatio,
   buyPreBossMerchantItem,
+  getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.23';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.23';
-import { sound } from './audio.js?v=1.0.23';
+} from './battle.js?v=1.0.24';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.24';
+import { sound } from './audio.js?v=1.0.24';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -5592,12 +5593,15 @@ function renderCommandPanel(state, options = {}) {
         descText = `ターン消費なし → ${allyTarget.name} のHPを +${healPreview} 回復（基礎HPの20%）`;
       }
     } else if (itemDef.id === 'hawk_feather') {
-      const alreadyActive = (displayPlayer.buffs || []).some(
+      const alreadyActive = (allyTarget.buffs || []).some(
         (b) => b.buffKey === 'item_hawk_feather'
       );
       if (alreadyActive) {
         usable = false;
-        if (remCount > 0) statusText = '🎯 効果発動中';
+        if (remCount > 0) statusText = '🎯 対象発動中';
+        descText = `${allyTarget.name} にはすでに鷹の羽の効果が発動中です（他の味方や召喚獣を選択可）`;
+      } else if (remCount > 0) {
+        descText = `ターン消費なし → ${allyTarget.name} の会心率+40%＆命中率+40%(1T)`;
       }
     } else if (itemDef.id === 'curse_charm') {
       if (!enemyTarget) {
@@ -5809,7 +5813,9 @@ function renderPreBossEventOverlay(state) {
           ) || 0
         )
       );
-      const canAfford = availGems >= offer.price;
+      const curPrice = getMerchantOfferCurrentPrice(offer, clientId);
+      const step = Math.max(0, Math.floor(Number(offer.priceStep) || 0));
+      const canAfford = availGems >= curPrice;
       const rarity = offer.rarity || 'common';
       const rarityLabel = RARITY_LABELS[rarity] || 'COMMON';
 
@@ -5828,11 +5834,13 @@ function renderPreBossEventOverlay(state) {
             <span class="reward-icon-big" aria-hidden="true">${escapeHtml(offer.icon)}</span>
             <div class="acc-right-group">
               <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
-              <span class="pre-boss-price-tag ${canAfford ? '' : 'is-short'}">◆${offer.price}</span>
+              <span class="pre-boss-price-tag ${canAfford ? '' : 'is-short'}">◆${curPrice}</span>
             </div>
           </div>
           <h3 class="reward-card-title">${escapeHtml(offer.name)}</h3>
-          <p class="reward-card-desc">${escapeHtml(offer.description)}（※探索中のみスタック可・持帰不可）</p>
+          <p class="reward-card-desc">${escapeHtml(offer.description)}（※探索中のみスタック可・持帰不可${
+            step > 0 && stock > 1 ? `／購入ごとに+◆${step}` : ''
+          }）</p>
         </div>
         <div class="reward-card-foot">
           <span class="pre-boss-stock-pill">${
