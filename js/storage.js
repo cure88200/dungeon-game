@@ -11,8 +11,8 @@ import {
   SHOP_ITEMS,
   CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.24';
-import { extractSingleEmoji } from './emojis.js?v=1.0.24';
+} from './data.js?v=1.0.25';
+import { extractSingleEmoji } from './emojis.js?v=1.0.25';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';

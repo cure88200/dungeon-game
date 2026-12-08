@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.24';
+} from './data.js?v=1.0.25';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.24';
+} from './emojis.js?v=1.0.25';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.24';
+} from './storage.js?v=1.0.25';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.24';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.24';
-import { sound } from './audio.js?v=1.0.24';
+} from './battle.js?v=1.0.25';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.25';
+import { sound } from './audio.js?v=1.0.25';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -192,12 +192,8 @@ const appState = {
   lastRewardOpenedKey: '',
   lastPreBossOpenedKey: '',
   potionGlowAlert: false,
-  localGuestReady: false,
-  readyReminded: false,
-  allReadyNotifiedKey: '',
   bossCutinTimer: null,
   turnFlashTimer: null,
-  remindPulseTimer: null,
   resultProcessedForRun: false,
   localRunPotionsConsumed: false,
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
@@ -608,13 +604,6 @@ function bindUIEvents() {
     if (e.target === $('modal-retreat-confirm')) {
       closeRetreatConfirmModal();
     }
-  });
-
-  $('btn-guest-ready')?.addEventListener('click', () => {
-    toggleGuestReadyState();
-  });
-  $('btn-remind-ready')?.addEventListener('click', () => {
-    sendHostReadyReminder();
   });
 
   // ホスト用：寝落ちメンバー退出・代理移行確認モーダル
@@ -1183,26 +1172,6 @@ function executeConfirmedRetreat() {
 }
 
 /**
- * ホスト：待機中のアクティブゲスト全員がReadyになったか評価・通知する
- */
-function evaluateHostAllReadyNotification() {
-  if (net.role !== 'host') return;
-  const activeGuests = appState.roomParticipants.filter((p) => !p.isHost && !p.disconnected);
-  const allReady = activeGuests.length > 0 && activeGuests.every((g) => Boolean(g.ready));
-  if (!allReady) {
-    appState.allReadyNotifiedKey = '';
-    return;
-  }
-  const readyKey = activeGuests.map((g) => g.clientId).sort().join(',');
-  if (appState.allReadyNotifiedKey !== readyKey) {
-    appState.allReadyNotifiedKey = readyKey;
-    sound.play('buff');
-    showToast('全員 Ready！', 'パーティ全員が準備完了になりました。出撃できます！');
-    appendFeedItem('✅ ゲスト全員が Ready になりました！出撃可能です。', 'system');
-  }
-}
-
-/**
  * ホスト：現在の代理操作対象クライアントID一覧を gameState へ同期する
  */
 function syncProxyClientIdsOnState(state) {
@@ -1409,7 +1378,6 @@ function kickMemberFromRoom(targetClientId) {
     broadcastRoomState();
     onHostGameStateUpdated();
   } else {
-    evaluateHostAllReadyNotification();
     recomputeHostUnionPool();
     broadcastRoomState();
     refreshAllLobbyUI();
@@ -1423,47 +1391,6 @@ function resumeMyGuestControl() {
   if (net.role !== 'guest') return;
   sound.play('click');
   net.sendToHost({ type: 'GUEST_RESUME_CONTROL', payload: {} });
-}
-
-/**
- * ゲスト自身の Ready（準備完了）状態を切り替えてホストへ送信する
- */
-function toggleGuestReadyState() {
-  if (net.role !== 'guest' || !appState.inWaitingRoom) return;
-  sound.play('click');
-  appState.localGuestReady = !appState.localGuestReady;
-  appState.readyReminded = false;
-  const btn = $('btn-guest-ready');
-  if (btn) btn.classList.remove('is-reminded');
-  net.sendToHost({
-    type: 'GUEST_READY_UPDATE',
-    payload: { ready: appState.localGuestReady },
-  });
-  renderWaitingRoomPanel();
-}
-
-/**
- * ホストが未Readyメンバーへ準備完了の催促通知を送る
- */
-function sendHostReadyReminder() {
-  if (net.role !== 'host' || !appState.inWaitingRoom) return;
-  const unreadyGuests = appState.roomParticipants.filter(
-    (p) => !p.isHost && !p.disconnected && !p.ready
-  );
-  if (unreadyGuests.length === 0) {
-    showToast('Ready確認', '参加中のメンバーは全員すでに準備完了です！');
-    return;
-  }
-  sound.play('click');
-  const hostName = sessionDisplayName || 'ホスト';
-  const unreadyIds = unreadyGuests.map((g) => g.clientId);
-  const names = unreadyGuests.map((g) => g.name).join('・');
-  net.broadcast({
-    type: 'HOST_REMIND_READY',
-    payload: { unreadyIds, hostName },
-  });
-  appendFeedItem(`🔔 ${names} さんへReady（準備完了）を催促しました。`, 'system');
-  showToast('催促を送信', `${names} さんへReady通知を送りました。`);
 }
 
 function selectMyEmoji(emojiStr) {
@@ -1556,7 +1483,6 @@ function buildMyParticipantProfile(isHostFlag = false) {
     prefSpeed: appState.prefSpeed,
     prefDisplayMode: appState.prefDisplayMode,
     isHost: isHostFlag,
-    ready: Boolean(isHostFlag || appState.localGuestReady),
     proxyControlled: false,
     disconnected: false,
   };
@@ -1812,7 +1738,6 @@ function handleHostReceiveMessage(senderClientId, msg) {
         prefSpeed: payload.prefSpeed === 'fast' ? 'fast' : 'normal',
         prefDisplayMode: payload.prefDisplayMode === 'simultaneous' ? 'simultaneous' : 'sequential',
         isHost: false,
-        ready: false,
         proxyControlled: false,
         disconnected: false,
       };
@@ -1913,27 +1838,11 @@ function handleHostReceiveMessage(senderClientId, msg) {
           plannedItems: nextPlannedItems,
           prefSpeed: nextPrefSpeed,
           prefDisplayMode: nextPrefDisplay,
-          ready:
-            typeof payload.ready === 'boolean'
-              ? payload.ready
-              : Boolean(appState.roomParticipants[idx].ready),
         };
         recomputeHostUnionPool();
         broadcastRoomState();
         refreshAllLobbyUI();
       }
-      break;
-    }
-
-    case 'GUEST_READY_UPDATE': {
-      if (!payload || typeof payload !== 'object') return;
-      const idx = appState.roomParticipants.findIndex((p) => p.clientId === senderClientId);
-      if (idx < 0 || appState.roomParticipants[idx].isHost) return;
-      const nextReady = Boolean(payload.ready);
-      appState.roomParticipants[idx].ready = nextReady;
-      evaluateHostAllReadyNotification();
-      broadcastRoomState();
-      refreshAllLobbyUI();
       break;
     }
 
@@ -2152,18 +2061,12 @@ function handleGuestReceiveMessage(msg) {
       appState.roomPreferences =
         payload.roomPreferences || resolveRoomBattlePreferences(appState.roomParticipants);
 
-      const meInRoom = appState.roomParticipants.find((p) => p.clientId === clientId);
-      if (meInRoom && !meInRoom.isHost) {
-        appState.localGuestReady = Boolean(meInRoom.ready);
-      }
-
       if (payload.screen === 'lobby' && appState.screen !== 'lobby') {
         clearSequencePlayback();
         appState.screen = 'lobby';
         appState.gameState = null;
         appState.lastSnapshotUnits = null;
         appState.potionGlowAlert = false;
-        appState.readyReminded = false;
         document.body.classList.remove('reward-chat-open');
         renderScreenVisibility();
       }
@@ -2236,32 +2139,6 @@ function handleGuestReceiveMessage(msg) {
       break;
     }
 
-    case 'HOST_REMIND_READY': {
-      const unreadyIds = Array.isArray(payload?.unreadyIds) ? payload.unreadyIds : [];
-      const hostName = String(payload?.hostName || 'ホスト');
-      if (!appState.localGuestReady && (unreadyIds.length === 0 || unreadyIds.includes(clientId))) {
-        appState.readyReminded = true;
-        sound.play('turn');
-        sound.haptic('remind');
-        showToast('🔔 Ready（準備完了）のお願い', `${hostName} さんがあなたの準備完了を待っています！`);
-        appendFeedItem(`🔔 ${hostName} さんが Ready（準備完了）を催促しています！`, 'system');
-        const roomAcc = $('lobby-room-panel');
-        if (roomAcc) roomAcc.open = true;
-        const readyBtn = $('btn-guest-ready');
-        if (readyBtn) {
-          readyBtn.classList.remove('is-reminded');
-          void readyBtn.offsetWidth;
-          readyBtn.classList.add('is-reminded');
-          if (appState.remindPulseTimer) clearTimeout(appState.remindPulseTimer);
-          appState.remindPulseTimer = setTimeout(() => {
-            readyBtn.classList.remove('is-reminded');
-            appState.remindPulseTimer = null;
-          }, 5600);
-        }
-      }
-      break;
-    }
-
     case 'KICKED_FROM_ROOM': {
       const reason = String(payload?.reason || 'ホストによりルームから退出されました。');
       showToast('退出通知', reason);
@@ -2294,7 +2171,6 @@ function handleGuestDisconnect(guestClientId) {
 
   if (appState.screen === 'lobby') {
     appState.roomParticipants.splice(idx, 1);
-    evaluateHostAllReadyNotification();
   } else {
     leaver.disconnected = true;
     syncProxyClientIdsOnState(appState.gameState);
@@ -2378,7 +2254,6 @@ function startSoloRun() {
 function launchDungeonFromHost() {
   if (net.role !== 'host') return;
   resetPerRunTracking();
-  appState.allReadyNotifiedKey = '';
   const { brought, save } = consumeRunEntryItems();
   saveData = save;
   appState.localRunPotionsConsumed = true;
@@ -2416,13 +2291,10 @@ function returnPartyToWaitingRoom() {
   appState.gameState = null;
   appState.lastSnapshotUnits = null;
   appState.potionGlowAlert = false;
-  appState.localGuestReady = false;
-  appState.readyReminded = false;
-  appState.allReadyNotifiedKey = '';
   document.body.classList.remove('reward-chat-open');
   appState.roomParticipants = appState.roomParticipants
     .filter((p) => !p.disconnected)
-    .map((p) => ({ ...p, ready: Boolean(p.isHost), proxyControlled: false }));
+    .map((p) => ({ ...p, proxyControlled: false }));
   const meIdx = appState.roomParticipants.findIndex((p) => p.clientId === clientId);
   if (meIdx >= 0) {
     appState.roomParticipants[meIdx] = buildMyParticipantProfile(true);
@@ -3975,13 +3847,6 @@ function renderWaitingRoomPanel() {
           <span>${escapeHtml(m.name)}</span>
           ${m.isHost ? '<span class="role-tag">HOST</span>' : ''}
           ${m.clientId === clientId ? '<span class="you-tag">YOU</span>' : ''}
-          ${
-            !m.isHost
-              ? m.ready
-                ? '<span class="ready-tag ready">✓ READY</span>'
-                : '<span class="ready-tag wait">待機中</span>'
-              : ''
-          }
         </div>
         <div class="member-sub">
           [${escapeHtml(mJob.icon)}${escapeHtml(mJob.name)}] HP:${mStats.maxHp} / ATK:${mStats.atk} / SPD:${mStats.spd} / 命中:${Math.round(
@@ -4020,66 +3885,6 @@ function renderWaitingRoomPanel() {
   const roomSub = $('acc-room-summary-sub');
   if (roomSub) {
     roomSub.textContent = `${activeList.length} / 4人`;
-  }
-
-  const guests = activeList.filter((m) => !m.isHost);
-  const readyGuests = guests.filter((m) => Boolean(m.ready));
-  const unreadyGuests = guests.filter((m) => !m.ready);
-  const allGuestsReady = guests.length > 0 && unreadyGuests.length === 0;
-
-  const readySummary = $('lobby-ready-summary');
-  const readyActions = $('room-ready-actions');
-  const guestReadyBtn = $('btn-guest-ready');
-  const remindBtn = $('btn-remind-ready');
-  const launchReadyStatus = $('launch-ready-status');
-
-  if (readySummary) {
-    if (guests.length === 0) {
-      readySummary.classList.add('hidden');
-      readySummary.classList.remove('all-ready');
-    } else {
-      readySummary.classList.remove('hidden');
-      readySummary.classList.toggle('all-ready', allGuestsReady);
-      readySummary.textContent = allGuestsReady
-        ? `✅ ゲスト全員 Ready (${readyGuests.length}/${guests.length}人) — 出撃できます！`
-        : `⏳ Ready状況: ${readyGuests.length}/${guests.length}人 完了（未Ready: ${unreadyGuests
-            .map((g) => g.name)
-            .join('・')}）`;
-    }
-  }
-
-  if (readyActions) {
-    readyActions.classList.toggle('hidden', isHost && unreadyGuests.length === 0);
-  }
-
-  if (guestReadyBtn) {
-    const showGuestToggle = !isHost && net.role === 'guest';
-    guestReadyBtn.classList.toggle('hidden', !showGuestToggle);
-    if (showGuestToggle) {
-      guestReadyBtn.classList.toggle('is-ready', appState.localGuestReady);
-      guestReadyBtn.textContent = appState.localGuestReady
-        ? '✓ 準備完了！(クリックで解除)'
-        : '準備完了にする (Ready)';
-    }
-  }
-
-  if (remindBtn) {
-    const showRemind = isHost && unreadyGuests.length > 0;
-    remindBtn.classList.toggle('hidden', !showRemind);
-    if (showRemind) {
-      remindBtn.textContent = `🔔 Readyを催促 (${unreadyGuests.length}人)`;
-    }
-  }
-
-  if (launchReadyStatus) {
-    if (guests.length === 0) {
-      launchReadyStatus.classList.add('hidden');
-    } else {
-      launchReadyStatus.classList.remove('hidden');
-      launchReadyStatus.textContent = allGuestsReady
-        ? `✓ パーティ全員準備完了 (${readyGuests.length}/${guests.length})`
-        : `未Readyのメンバー: ${unreadyGuests.map((g) => g.name).join('・')} (${readyGuests.length}/${guests.length} Ready)`;
-    }
   }
 
   $('btn-launch-coop').classList.toggle('hidden', !isHost);

@@ -19,7 +19,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.24" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.25" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -240,17 +240,6 @@
               <div id="room-member-list" class="member-cards-grid">
                 <!-- JSで参加者カード描画 -->
               </div>
-              <div id="lobby-ready-summary" class="ready-summary-bar hidden" aria-live="polite">
-                <!-- JSでReady状態サマリ描画 -->
-              </div>
-              <div id="room-ready-actions" class="room-ready-actions hidden">
-                <button id="btn-guest-ready" class="btn btn-secondary btn-ready-toggle hidden" type="button">
-                  準備完了にする (Ready)
-                </button>
-                <button id="btn-remind-ready" class="btn btn-secondary btn-sm hidden" type="button">
-                  🔔 Readyを催促
-                </button>
-              </div>
             </div>
           </div>
         </details>
@@ -337,12 +326,11 @@
 
             <!-- B. 入室中モードの出撃バー -->
             <div id="lobby-room-launch-bar" class="room-launch-bar hidden">
-              <div id="launch-ready-status" class="launch-ready-status hidden" aria-live="polite"></div>
               <button id="btn-launch-coop" class="btn btn-primary btn-lg full-width" type="button">
                 このメンバーでダンジョンへ出撃！ →
               </button>
               <p id="guest-wait-msg" class="guest-wait-notice hidden" role="status">
-                ホストが出撃ボタンを押すのを待っています…（Ready切替・ジョブ変更・育成・チャットが可能です）
+                ホストが出撃ボタンを押すのを待っています…（ジョブ変更・育成・チャットが可能です）
               </p>
             </div>
           </div>
@@ -772,7 +760,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.24</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.25</span>
     </button>
   </footer>
 
@@ -881,8 +869,8 @@
             <dd>ボス階層（5F, 10F...）の直前には、探索中に取得した魔石で最大3個在庫の消費アイテムを購入できる「<strong>旅の商人</strong>」か、魔石消費レア宝箱・無料ギャンブル宝箱・無料完全ランダム宝箱などが並ぶ「<strong>宝箱部屋</strong>」が出現します。</dd>
             <dt>レリックとレア度（4等級）</dt>
             <dd>ドロップ・所持レリックは <strong>COMMON / UNCOMMON / RARE / LEGENDARY</strong> の4等級に色分けされます。戦闘中に所持アイテムアイコンをタップすると効果と現在の影響数値を確認できます。</dd>
-            <dt>マルチプレイ・Ready制・途中参加・速度/表示の多数決</dt>
-            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。待機中はゲストが「<strong>Ready（準備完了）</strong>」を切り替えられ、ホストは未準備メンバーへ催促通知を送れます。探索中の途中合流や切断時の代理操作、報酬選択中のチャット相談にも対応しています。</dd>
+            <dt>マルチプレイ・途中参加・速度/表示の多数決</dt>
+            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。探索中の途中合流や切断時の代理操作、報酬選択中のチャット相談にも対応しています。</dd>
           </dl>
         </section>
       </div>
@@ -1050,6 +1038,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.24"></script>
+  <script type="module" src="./js/app.js?v=1.0.25"></script>
 </body>
 </html>

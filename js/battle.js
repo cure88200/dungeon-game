@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.24';
-import { computePlayerBaseStats } from './storage.js?v=1.0.24';
-import { extractSingleEmoji } from './emojis.js?v=1.0.24';
+} from './data.js?v=1.0.25';
+import { computePlayerBaseStats } from './storage.js?v=1.0.25';
+import { extractSingleEmoji } from './emojis.js?v=1.0.25';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
