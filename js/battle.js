@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.28';
-import { computePlayerBaseStats } from './storage.js?v=1.0.28';
-import { extractSingleEmoji } from './emojis.js?v=1.0.28';
+} from './data.js?v=1.0.29';
+import { computePlayerBaseStats } from './storage.js?v=1.0.29';
+import { extractSingleEmoji } from './emojis.js?v=1.0.29';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -62,9 +62,9 @@ function applyHealToUnit(unit, unitMaxHp, rawHeal, healer = null) {
 }
 
 /**
- * プレイヤーの現在状態（アルカナのコピー済みスキル保持など）を加味して実効スキル定義を返す
+ * プレイヤーの現在状態（コピー済みスキル・ナイト特性・サモナーの召喚状況など）を加味して実効スキル定義を返す
  */
-export function getEffectiveSkillForActor(actor, skillId) {
+export function getEffectiveSkillForActor(actor, skillId, state = null) {
   const base = SKILLS[skillId];
   if (!base) return null;
   if (skillId === 'arcana_mimic' && actor?.copiedSkill && actor.copiedSkill.remainingTurns > 0) {
@@ -115,6 +115,57 @@ export function getEffectiveSkillForActor(actor, skillId) {
         selfGuardTurns: 4,
         description:
           '味方全員に次の手番まで被ダメージ50%軽減の守護障壁を張り、自身の軽減は4ターン継続＆ゲージ20残す！',
+      };
+    }
+  }
+  if (actor && Array.isArray(state?.players)) {
+    if (base.summonKey && SUMMONS[base.summonKey]) {
+      const summonDef = SUMMONS[base.summonKey];
+      const hpCostPct = Math.round((base.selfHpCostRatio || 0) * 100);
+      const castPrefix = base.castTurns ? `${base.castTurns}T詠唱` : '即時';
+      const postEffect = base.attackSummary || `ATK×${Number(base.power || 1).toFixed(2)} の攻撃！`;
+      const aliveNormalSummons = state.players.filter(
+        (p) => p.isSummon && !p.isDoll && p.ownerId === actor.id && p.alive && p.hp > 0
+      );
+      const existingSame = aliveNormalSummons.find((p) => p.summonKey === base.summonKey);
+      if (existingSame) {
+        return {
+          ...base,
+          name: `[再共鳴] ${base.name}`,
+          category: `${castPrefix}・再共鳴強化`,
+          description: `【再共鳴（召喚中）】HP${hpCostPct}%消費＋${
+            base.castTurns ? `${base.castTurns}ターン詠唱後、` : ''
+          }召喚中の${summonDef.name}を HP全快＆ATK+35%(2T)＆ゲージ+70加速 し、${postEffect}`,
+        };
+      }
+      if (aliveNormalSummons.length >= 2) {
+        const oldest = aliveNormalSummons[0];
+        return {
+          ...base,
+          category: `${castPrefix}・入替召喚`,
+          description: `【${castPrefix}・入替召喚】HP${hpCostPct}%消費＋最古の召喚獣（${oldest.name}）と入れ替えて${summonDef.name}を顕現させ、${postEffect}`,
+        };
+      }
+    }
+    if (skillId === 'summon_order') {
+      const mySummons = state.players.filter(
+        (p) => p.isSummon && p.ownerId === actor.id && p.alive && p.hp > 0
+      );
+      const atkPct = Math.round((base.summonBuff?.value || 0.45) * 100);
+      const hasteAmt = base.summonHasteAmount || 85;
+      if (mySummons.length === 0) {
+        return {
+          ...base,
+          name: '[緊急召喚] サモンオーダー',
+          category: '緊急召喚・超加速',
+          description: `【召喚不在時】💎 カーバンクルを即座に召喚し、ATK+${atkPct}%(2T)＆行動ゲージ +${hasteAmt} 大幅加速！`,
+        };
+      }
+      const names = mySummons.map((s) => `${s.icon}${s.name}`).join('・');
+      return {
+        ...base,
+        category: '召喚号令・全体加速',
+        description: `召喚中の味方（${names}）全員のATK+${atkPct}%(2T)＆行動ゲージ +${hasteAmt} 大幅加速！`,
       };
     }
   }
@@ -1492,7 +1543,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     }
   } else if (previewAction && !isItemPreview && activeSim && previewAction.actorId === activeSim.id) {
     const actorOrigin = (state.players || []).find((u) => u.id === activeSim.id);
-    const skill = getEffectiveSkillForActor(actorOrigin, previewAction.skillId);
+    const skill = getEffectiveSkillForActor(actorOrigin, previewAction.skillId, state);
     if (skill) {
       const willCastStart = (skill.castTurns || 0) > 0;
       result.push({
@@ -1906,7 +1957,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     return { ok: false, reason: '現在は詠唱中です。' };
   }
 
-  const skill = getEffectiveSkillForActor(actor, skillId);
+  const skill = getEffectiveSkillForActor(actor, skillId, state);
   if (!skill || !actor.skills.includes(skillId)) {
     return { ok: false, reason: '使用できないスキルです。' };
   }

@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.28';
+} from './data.js?v=1.0.29';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.28';
+} from './emojis.js?v=1.0.29';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.28';
+} from './storage.js?v=1.0.29';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.28';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.28';
-import { sound } from './audio.js?v=1.0.28';
+} from './battle.js?v=1.0.29';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.29';
+import { sound } from './audio.js?v=1.0.29';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -2873,7 +2873,7 @@ function triggerSkillCommand(skillId) {
   const activePlayer = getControllableActivePlayer(state);
   if (!activePlayer) return;
 
-  const skill = getEffectiveSkillForActor(activePlayer, skillId);
+  const skill = getEffectiveSkillForActor(activePlayer, skillId, state);
   if (!skill) return;
 
   let targetId = null;
@@ -5169,7 +5169,7 @@ function renderTimelineTrack(state) {
   let timelineItems = state.timeline || [];
 
   if (controllable && appState.hoveredSkillId) {
-    const sk = getEffectiveSkillForActor(controllable, appState.hoveredSkillId);
+    const sk = getEffectiveSkillForActor(controllable, appState.hoveredSkillId, state);
     if (sk) {
       const targetId =
         sk.targetType === 'enemy_single'
@@ -5408,7 +5408,7 @@ function renderCommandPanel(state, options = {}) {
   }
 
   for (const skId of displayPlayer.skills) {
-    const sk = getEffectiveSkillForActor(displayPlayer, skId);
+    const sk = getEffectiveSkillForActor(displayPlayer, skId, state);
     if (!sk) continue;
     const cd = displayPlayer.cooldowns?.[skId] || 0;
     const maxCt = Math.max(0, Math.floor(Number(sk.cooldown) || 0));

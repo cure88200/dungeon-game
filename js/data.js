@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.28',
+  APP_VERSION: '1.0.29',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -637,6 +637,7 @@ export const SKILLS = {
     summonKey: 'ifrit',
     cooldown: 4,
     gaugeCost: 145,
+    attackSummary: '敵全体に ATK×4.00 の極大業火！',
     description: '【1T詠唱】HP16%消費＋1ターン詠唱後に炎霊イフリートを顕現させ、敵全体に ATK×4.00 の極大業火！',
     sfx: 'heavy',
     starter: true,
@@ -656,6 +657,7 @@ export const SKILLS = {
     summonKey: 'fenrir',
     cooldown: 4,
     gaugeCost: 140,
+    attackSummary: '単体 ATK×4.40(会心+50%)＆ゲージ-70遅延！',
     description: '【1T詠唱】HP14%消費＋1ターン詠唱後に疾風フェンリルを召喚し、単体 ATK×4.40(会心+50%)＆ゲージ-70遅延！',
     sfx: 'delay',
     starter: true,
@@ -2422,6 +2424,13 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.29',
+    title: 'サモナーの召喚・号令スキルテキストの動的変化に対応',
+    items: [
+      '「召喚：炎霊イフリート」「召喚：疾風フェンリル」「サモンオーダー」について、すでに同種を召喚済みで再共鳴強化になる状態・通常召喚上限（2体）により入れ替わる状態・召喚不在時の緊急召喚になる状態に応じて、スキルテキストやラベルがリアルタイムに切り替わるようになりました。',
+    ],
+  },
   {
     version: '1.0.26',
     title: 'ユニットカード折りたたみ機能・全体サイズ調整・レリック仕様明記',
