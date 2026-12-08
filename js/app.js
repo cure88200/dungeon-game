@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.27';
+} from './data.js?v=1.0.28';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.27';
+} from './emojis.js?v=1.0.28';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.27';
+} from './storage.js?v=1.0.28';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.27';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.27';
-import { sound } from './audio.js?v=1.0.27';
+} from './battle.js?v=1.0.28';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.28';
+import { sound } from './audio.js?v=1.0.28';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4223,6 +4223,79 @@ function applyUnitCompactPresentation(card, unit, isEnemy) {
   }
 }
 
+/**
+ * ユニットカード群を2列縦積み（単体時のみ1列）へバランス配置し、折りたたみカード間の隙間を詰める
+ * 既存カードのDOMノードを再利用することでポップアップ演出・トランジションを保持する
+ */
+function layoutUnitCardsInColumns(gridEl, units, isEnemy, prepareCardFn) {
+  if (!gridEl) return;
+  const existingMap = new Map();
+  for (const el of Array.from(gridEl.querySelectorAll('.unit-card[data-unit-id]'))) {
+    if (el.dataset.unitId) {
+      existingMap.set(el.dataset.unitId, el);
+    }
+  }
+
+  const unitIdSet = new Set(units.map((u) => u.id));
+  for (const [eid, el] of existingMap.entries()) {
+    if (!unitIdSet.has(eid)) {
+      el.remove();
+      existingMap.delete(eid);
+    }
+  }
+
+  const isSingle = units.length <= 1;
+  gridEl.classList.toggle('is-single-col', isSingle);
+
+  const needCols = isSingle ? 1 : 2;
+  const curCols = Array.from(gridEl.children).filter((c) => c.classList.contains('units-col'));
+  if (curCols.length !== needCols) {
+    while (gridEl.firstChild) {
+      gridEl.removeChild(gridEl.firstChild);
+    }
+    for (let i = 0; i < needCols; i++) {
+      const col = document.createElement('div');
+      col.className = 'units-col';
+      gridEl.appendChild(col);
+    }
+  }
+
+  const activeCols = Array.from(gridEl.children).filter((c) => c.classList.contains('units-col'));
+  const colHeights = new Array(activeCols.length).fill(0);
+  const colLists = activeCols.map(() => []);
+
+  for (const unit of units) {
+    const compact = isUnitPanelCompact(unit, isEnemy);
+    const weight = compact ? 1 : 3;
+    let targetColIdx = 0;
+    if (activeCols.length > 1) {
+      for (let i = 1; i < colHeights.length; i++) {
+        if (colHeights[i] < colHeights[targetColIdx]) {
+          targetColIdx = i;
+        }
+      }
+    }
+    colHeights[targetColIdx] += weight;
+    const card = prepareCardFn(unit, existingMap.get(unit.id) || null);
+    colLists[targetColIdx].push(card);
+  }
+
+  activeCols.forEach((colEl, colIdx) => {
+    const desired = colLists[colIdx];
+    const desiredSet = new Set(desired);
+    for (const child of Array.from(colEl.children)) {
+      if (!desiredSet.has(child)) {
+        colEl.removeChild(child);
+      }
+    }
+    desired.forEach((card, pos) => {
+      if (colEl.children[pos] !== card) {
+        colEl.insertBefore(card, colEl.children[pos] || null);
+      }
+    });
+  });
+}
+
 function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null) {
   const safeMaxHp = Math.max(1, Math.floor(Number(enemy.maxHp) || 1));
   const rawHp = Math.max(0, Math.floor(Number(enemy.hp) || 0));
@@ -4667,20 +4740,10 @@ function renderBattleUI(stateOverride = null, options = {}) {
   // 2. 先読み行動順タイムライン描画（固定9枠）
   renderTimelineTrack(state);
 
-  // 3. 敵ユニットカード描画（同一編成なら既存DOMを再利用しポップアップ演出を保持）
+  // 3. 敵ユニットカード描画（同一IDは再利用し、展開・折りたたみ混在でも隙間なく2列縦積み）
   ensureValidEnemyTarget(state);
   const enemiesGrid = $('battle-enemies-grid');
-  const existingEnemyIds = Array.from(enemiesGrid.children).map((el) => el.dataset.unitId);
-  const nextEnemyIds = state.enemies.map((e) => e.id);
-  const canReuseEnemies =
-    existingEnemyIds.length === nextEnemyIds.length &&
-    existingEnemyIds.every((id, idx) => id === nextEnemyIds[idx]);
-
-  if (!canReuseEnemies) {
-    enemiesGrid.innerHTML = '';
-  }
-
-  state.enemies.forEach((enemy, idx) => {
+  layoutUnitCardsInColumns(enemiesGrid, state.enemies, true, (enemy, existingCard) => {
     const eff = getEffectiveStats(enemy);
     const isAliveEnemy = Boolean(enemy.alive) && (Number(enemy.hp) || 0) > 0;
     const isSelected = isAliveEnemy && enemy.id === appState.selectedEnemyId;
@@ -4688,7 +4751,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
     const isActingSpot = focus.actingId === enemy.id;
     const isImpactSpot = focus.impactFocusId === enemy.id;
 
-    let card = canReuseEnemies ? enemiesGrid.children[idx] : null;
+    let card = existingCard;
     if (!card) {
       card = document.createElement('div');
       card.dataset.unitId = enemy.id;
@@ -4707,7 +4770,6 @@ function renderBattleUI(stateOverride = null, options = {}) {
           selectThisEnemy();
         }
       });
-      enemiesGrid.appendChild(card);
     }
 
     card.className = [
@@ -4736,25 +4798,12 @@ function renderBattleUI(stateOverride = null, options = {}) {
     }
 
     buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state);
+    return card;
   });
 
-  // 4. 味方パーティカード描画（ID単位で既存DOMを再利用し、召喚増減時もポップアップ演出を保持）
+  // 4. 味方パーティカード描画（既存DOMを再利用し、召喚増減や開閉変更時も隙間なく2列縦積み）
   const playersGrid = $('battle-players-grid');
-  const existingPlayerMap = new Map();
-  for (const el of Array.from(playersGrid.children)) {
-    if (el.dataset.unitId) {
-      existingPlayerMap.set(el.dataset.unitId, el);
-    }
-  }
-  const nextPlayerIdSet = new Set(state.players.map((p) => p.id));
-  for (const [eid, el] of existingPlayerMap.entries()) {
-    if (!nextPlayerIdSet.has(eid)) {
-      el.remove();
-      existingPlayerMap.delete(eid);
-    }
-  }
-
-  state.players.forEach((p, idx) => {
+  layoutUnitCardsInColumns(playersGrid, state.players, false, (p, existingCard) => {
     const eff = getEffectiveStats(p);
     const isActive = state.activeUnitId === p.id;
     const isSummon = Boolean(p.isSummon);
@@ -4765,7 +4814,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
       ? `召喚主: ${p.ownerName || 'サモナー'}`
       : p.jobName || JOBS[p.jobId]?.name || '冒険者';
 
-    let card = existingPlayerMap.get(p.id) || null;
+    let card = existingCard;
     if (!card) {
       card = document.createElement('div');
       card.dataset.unitId = p.id;
@@ -4793,9 +4842,6 @@ function renderBattleUI(stateOverride = null, options = {}) {
           selectThisAlly();
         }
       });
-      playersGrid.appendChild(card);
-    } else if (playersGrid.children[idx] !== card) {
-      playersGrid.insertBefore(card, playersGrid.children[idx] || null);
     }
 
     const isUnitDead = !p.alive || (Number(p.hp) || 0) <= 0;
@@ -4834,6 +4880,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
     }
 
     buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget && !isUnitDead, isActive && !isUnitDead);
+    return card;
   });
 
   // 5. スキルコマンドパネル描画

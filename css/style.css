@@ -1907,10 +1907,20 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .units-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
-  grid-auto-flow: dense;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 0.55rem;
+  gap: 0.52rem;
+}
+
+.units-grid.is-single-col {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.units-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.44rem;
+  min-width: 0;
 }
 
 .unit-card {
@@ -1919,10 +1929,6 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.66rem 0.78rem;
-}
-
-.unit-card:not(.is-compact) {
-  grid-row: span 2;
 }
 
 .unit-card.enemy-unit:not(.dead),
@@ -2104,7 +2110,6 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .unit-card.is-compact {
-  grid-row: span 1;
   padding: 0.36rem 0.54rem;
 }
 
@@ -4091,7 +4096,15 @@ body.reward-chat-open .command-card {
 
   .units-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.35rem;
+    gap: 0.34rem;
+  }
+
+  .units-grid.is-single-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .units-col {
+    gap: 0.3rem;
   }
 
   .unit-card {
