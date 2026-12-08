@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.20',
+  APP_VERSION: '1.0.21',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -839,15 +839,15 @@ export const SKILLS = {
     id: 'meteor_burst',
     name: 'メテオバースト',
     icon: '☄️',
-    category: '1T詠唱・究極全体魔法',
+    category: '2T詠唱・究極全体魔法',
     targetType: 'enemy_all',
-    castTurns: 1,
+    castTurns: 2,
     castGaugeCost: 90,
     power: 4.5,
     delayAmount: 50,
     cooldown: 4,
     gaugeCost: 150,
-    description: '【1T詠唱】1ターン詠唱後に巨大隕石群を落とし、敵全体に ATK×4.50 ＆ ゲージ-50遅延！',
+    description: '【2T詠唱】2ターン詠唱後に巨大隕石群を落とし、敵全体に ATK×4.50 ＆ ゲージ-50遅延！',
     sfx: 'heavy',
     starter: false,
     rewardPool: true,
@@ -2333,6 +2333,14 @@ export function getInitialUnlockedIds() {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.21',
+    title: 'メテオバースト詠唱2T化 ＆ LEGENDARYドロップ率調整',
+    items: [
+      '「☄️ メテオバースト」の詠唱ターンを 1T → 2T へ延長し、残り詠唱ターン表示・タイムライン先読みに対応しました。',
+      '通常戦闘・ボス戦ともに報酬抽選における LEGENDARY 等級の出現率を引き下げ、希少性を高めました。',
+    ],
+  },
   {
     version: '1.0.20',
     title: '消費アイテムをスキル欄へ統合 ＆ 消費アイテム追加',

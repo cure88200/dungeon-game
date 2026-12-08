@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.20';
+} from './data.js?v=1.0.21';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.20';
+} from './emojis.js?v=1.0.21';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.20';
+} from './storage.js?v=1.0.21';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -69,9 +69,9 @@ import {
   chooseContinueOrClear,
   retreatRun,
   previewCurrentBaseGems,
-} from './battle.js?v=1.0.20';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.20';
-import { sound } from './audio.js?v=1.0.20';
+} from './battle.js?v=1.0.21';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.21';
+import { sound } from './audio.js?v=1.0.21';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -2686,6 +2686,8 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
     ? ev.skillName || '🎒 消費アイテム'
     : ev.isPotionUse
     ? '🧪 ポーション'
+    : ev.isCastContinue
+    ? `🕯 ${ev.skillName} (詠唱継続)`
     : ev.isCastStart
     ? `🕯 ${ev.skillName} (詠唱)`
     : ev.skillName || '行動';
@@ -4433,7 +4435,11 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     ? `<span class="buff-chip overheal-chip">💚 超過+${overhealAmt}</span>`
     : '';
   const castChipHtml = p.pendingCast
-    ? `<span class="cast-chip">🕯 詠唱中: ${escapeHtml(p.pendingCast.skillName)}</span>`
+    ? `<span class="cast-chip">🕯 詠唱中: ${escapeHtml(p.pendingCast.skillName)}${
+        (p.pendingCast.remainingTurns || 1) > 1
+          ? ` (残${p.pendingCast.remainingTurns}T)`
+          : ''
+      }</span>`
     : '';
   const buffsHtml =
     dollTraitsHtml +
@@ -5058,7 +5064,8 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
   }
 
   if (unit.pendingCast?.skillName) {
-    parts.push(`🕯 詠唱中: ${unit.pendingCast.skillName}`);
+    const remC = Number(unit.pendingCast.remainingTurns) || 1;
+    parts.push(`🕯 詠唱中: ${unit.pendingCast.skillName}${remC > 1 ? ` (残${remC}T)` : ''}`);
   }
   if (Array.isArray(unit.buffs) && unit.buffs.length > 0) {
     parts.push(`効果: ${unit.buffs.map((b) => b.name).join('・')}`);
@@ -5176,6 +5183,8 @@ function renderTimelineTrack(state) {
       ? '連続!'
       : item.isCastRelease
       ? '🕯発動'
+      : item.isCastContinue
+      ? '🕯詠唱'
       : idx === 1
       ? 'NEXT'
       : `#${idx + 1}`;
@@ -5184,6 +5193,8 @@ function renderTimelineTrack(state) {
       ${
         item.isCharging
           ? '<span class="tl-charge-dot" title="強撃チャージ中">⚠</span>'
+          : item.isCastContinue
+          ? '<span class="tl-charge-dot" title="詠唱継続中">🕯</span>'
           : item.isCasting
           ? '<span class="tl-charge-dot" title="詠唱発動予定">🕯</span>'
           : ''
@@ -5206,6 +5217,8 @@ function renderTimelineTrack(state) {
         const tlTitle = `${orderLabel} (${idx + 1}番手): ${item.icon || ''} ${item.name}`;
         const tlDesc = item.isCastRelease
           ? '詠唱魔法の発動ターンです。'
+          : item.isCastContinue
+          ? '詠唱継続中の手番です（次段階へ進みます）。'
           : item.isBonusTurn
           ? '連続行動による追加手番です。'
           : item.isCharging
@@ -5289,10 +5302,19 @@ function renderCommandPanel(state, options = {}) {
       state.enemies.find((e) => e.id === state.activeUnitId);
     banner.className = 'turn-banner';
     if (activeUnit?.pendingCast) {
-      banner.innerHTML = `
+      const remCast = Math.max(1, Number(activeUnit.pendingCast.remainingTurns) || 1);
+      banner.innerHTML =
+        remCast > 1
+          ? `
+        <span>🕯 <strong>${escapeHtml(activeUnit.name)}</strong> が『${escapeHtml(
+              activeUnit.pendingCast.skillName
+            )}』を詠唱継続中…（発動まであと ${remCast - 1}T）</span>
+        <span class="turn-banner-sub">大魔法の完成に向けて魔力を集中しています</span>
+      `
+          : `
         <span>🕯 <strong>${escapeHtml(activeUnit.name)}</strong> の『${escapeHtml(
-        activeUnit.pendingCast.skillName
-      )}』詠唱完了！ 発動中…</span>
+              activeUnit.pendingCast.skillName
+            )}』詠唱完了！ 発動中…</span>
         <span class="turn-banner-sub">大魔法／召喚が自動発動します</span>
       `;
     } else {
@@ -5328,7 +5350,7 @@ function renderCommandPanel(state, options = {}) {
     const usable = Boolean(controllable) && cd <= 0 && !isMimicWaiting;
     const gaugeLabel =
       sk.castTurns > 0
-        ? `⚡ 詠唱${sk.castGaugeCost || 90}→硬直${sk.gaugeCost}`
+        ? `⚡ ${sk.castTurns > 1 ? `${sk.castTurns}T詠唱` : '詠唱'}${sk.castGaugeCost || 90}→硬直${sk.gaugeCost}`
         : `⚡ ゲージ消費 ${sk.gaugeCost}`;
 
     const btn = document.createElement('button');

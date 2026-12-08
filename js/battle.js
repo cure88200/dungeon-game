@@ -14,9 +14,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.20';
-import { computePlayerBaseStats } from './storage.js?v=1.0.20';
-import { extractSingleEmoji } from './emojis.js?v=1.0.20';
+} from './data.js?v=1.0.21';
+import { computePlayerBaseStats } from './storage.js?v=1.0.21';
+import { extractSingleEmoji } from './emojis.js?v=1.0.21';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -1391,6 +1391,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         isCasting: Boolean(u.pendingCast),
         pendingCastSkillId: u.pendingCast?.skillId || null,
         pendingCastTargetId: u.pendingCast?.targetId || null,
+        pendingCastRemTurns: Math.max(1, Math.floor(Number(u.pendingCast?.remainingTurns) || 1)),
         gauge: u.gauge,
         spd: Math.max(1, eff.spd),
         delayStacks: u.delayStacks || 0,
@@ -1428,12 +1429,37 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     }
   }
 
+  const resolveSimCastTurnMeta = (unit) => {
+    const isCasting = Boolean(unit.isCasting && unit.pendingCastSkillId);
+    if (!isCasting) return { isCastRelease: false, isCastContinue: false };
+    const rem = Math.max(1, Math.floor(Number(unit.pendingCastRemTurns) || 1));
+    return {
+      isCastRelease: rem <= 1,
+      isCastContinue: rem > 1,
+    };
+  };
+  const stepSimAfterCastTurn = (unit) => {
+    const cSkill = SKILLS[unit.pendingCastSkillId];
+    const rem = Math.max(1, Math.floor(Number(unit.pendingCastRemTurns) || 1));
+    if (rem > 1) {
+      unit.pendingCastRemTurns = rem - 1;
+      unit.gauge = Math.max(-30, unit.gauge - (cSkill?.castGaugeCost ?? 90));
+      return;
+    }
+    applyPreviewSkillToSimUnits(simUnits, unit, cSkill, unit.pendingCastTargetId);
+    unit.gauge = Math.max(-75, unit.gauge - (cSkill?.gaugeCost ?? 100));
+    unit.isCasting = false;
+    unit.pendingCastSkillId = null;
+    unit.pendingCastTargetId = null;
+    unit.pendingCastRemTurns = 1;
+  };
+
   const result = [];
   const activeSim = simUnits.find((u) => u.id === state.activeUnitId) || null;
   const isItemPreview = Boolean(previewAction?.itemId);
 
   if ((!previewAction || isItemPreview) && activeSim) {
-    const curIsCastRelease = activeSim.isCasting;
+    const castMeta = resolveSimCastTurnMeta(activeSim);
     result.push({
       unitId: activeSim.id,
       name: activeSim.name,
@@ -1441,18 +1467,14 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       side: activeSim.side,
       isBoss: activeSim.isBoss,
       isCharging: activeSim.isCharging,
-      isCasting: curIsCastRelease,
-      isCastRelease: curIsCastRelease,
+      isCasting: Boolean(activeSim.isCasting),
+      isCastRelease: castMeta.isCastRelease,
+      isCastContinue: castMeta.isCastContinue,
       isCurrent: true,
       gaugeNow: Math.round(activeSim.gauge),
     });
-    if (curIsCastRelease && activeSim.pendingCastSkillId) {
-      const cSkill = SKILLS[activeSim.pendingCastSkillId];
-      applyPreviewSkillToSimUnits(simUnits, activeSim, cSkill, activeSim.pendingCastTargetId);
-      activeSim.gauge = Math.max(-75, activeSim.gauge - (cSkill?.gaugeCost ?? 100));
-      activeSim.isCasting = false;
-      activeSim.pendingCastSkillId = null;
-      activeSim.pendingCastTargetId = null;
+    if (activeSim.isCasting && activeSim.pendingCastSkillId) {
+      stepSimAfterCastTurn(activeSim);
     } else {
       activeSim.gauge = Math.max(0, activeSim.gauge - 100);
     }
@@ -1478,6 +1500,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         activeSim.isCasting = true;
         activeSim.pendingCastSkillId = skill.id;
         activeSim.pendingCastTargetId = previewAction.targetId;
+        activeSim.pendingCastRemTurns = Math.max(1, Math.floor(Number(skill.castTurns) || 1));
       } else {
         if (skill.freeTurn) {
           activeSim.freeTurnSim = true;
@@ -1541,7 +1564,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     const pick = ready[0];
     if (!pick) break;
 
-    const releaseCast = Boolean(pick.isCasting && pick.pendingCastSkillId);
+    const pickCastMeta = resolveSimCastTurnMeta(pick);
     result.push({
       unitId: pick.id,
       name: pick.name,
@@ -1549,19 +1572,15 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       side: pick.side,
       isBoss: pick.isBoss,
       isCharging: pick.isCharging,
-      isCasting: releaseCast,
-      isCastRelease: releaseCast,
+      isCasting: Boolean(pick.isCasting && pick.pendingCastSkillId),
+      isCastRelease: pickCastMeta.isCastRelease,
+      isCastContinue: pickCastMeta.isCastContinue,
       isCurrent: false,
       gaugeNow: Math.round(pick.gauge),
     });
 
-    if (releaseCast) {
-      const cSkill = SKILLS[pick.pendingCastSkillId];
-      applyPreviewSkillToSimUnits(simUnits, pick, cSkill, pick.pendingCastTargetId);
-      pick.gauge = Math.max(-75, pick.gauge - (cSkill?.gaugeCost ?? 100));
-      pick.isCasting = false;
-      pick.pendingCastSkillId = null;
-      pick.pendingCastTargetId = null;
+    if (pick.isCasting && pick.pendingCastSkillId) {
+      stepSimAfterCastTurn(pick);
     } else {
       pick.gauge = Math.max(0, pick.gauge - 100);
       if (pick.side === 'enemy') {
@@ -1889,8 +1908,9 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     return { ok: false, reason: '有効な対象がいません。' };
   }
 
-  // 1ターン詠唱スキルは詠唱開始（必要ならHPコスト先払い＋ゲージ消費）へ移行
+  // 詠唱スキルは詠唱開始（必要ならHPコスト先払い＋ゲージ消費）へ移行（複数ターン詠唱対応）
   if ((skill.castTurns || 0) > 0) {
+    const totalCastTurns = Math.max(1, Math.floor(Number(skill.castTurns) || 1));
     const castImpacts = [];
     if (skill.selfHpCostRatio && actor.hp > 1) {
       const preEff = getEffectiveStats(actor);
@@ -1916,18 +1936,23 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
       skillName: skill.name,
       icon: skill.icon,
       targetId: targetId || '',
+      remainingTurns: totalCastTurns,
+      totalTurns: totalCastTurns,
     };
     actor.freeTurnActive = false;
     actor.gauge = Math.min(140, Math.max(-30, actor.gauge - (skill.castGaugeCost ?? 90)));
     castImpacts.push({
       targetId: actor.id,
       targetName: actor.name,
-      buffName: `🕯詠唱: ${skill.name}`,
+      buffName:
+        totalCastTurns > 1 ? `🕯詠唱: ${skill.name}(残${totalCastTurns}T)` : `🕯詠唱: ${skill.name}`,
     });
 
     appendBattleLog(
       state,
-      `🕯 ${actor.icon} ${actor.name}は『${skill.name}』の詠唱を開始した！（次ターン発動）`,
+      totalCastTurns > 1
+        ? `🕯 ${actor.icon} ${actor.name}は『${skill.name}』の詠唱を開始した！（全${totalCastTurns}T詠唱・残り${totalCastTurns}T）`
+        : `🕯 ${actor.icon} ${actor.name}は『${skill.name}』の詠唱を開始した！（次ターン発動）`,
       'buff'
     );
 
@@ -1952,7 +1977,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     };
 
     checkBattleOutcomeOrAdvance(state);
-    return { ok: true, castingStarted: true };
+    return { ok: true, castingStarted: true, remainingTurns: totalCastTurns };
   }
 
   return resolveSkillActivationEffects(state, actor, skill, targets, targetId, {
@@ -1961,7 +1986,7 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
 }
 
 /**
- * 詠唱完了状態のプレイヤー手番を自動発動させる（ホスト側タイマーから呼び出し）
+ * 詠唱中のプレイヤー手番を進める（残り詠唱>1なら継続、1なら完了発動／ホスト側タイマーから呼び出し）
  */
 export function executePendingCastTurn(state) {
   if (state.phase !== 'battle') return null;
@@ -1971,13 +1996,54 @@ export function executePendingCastTurn(state) {
   if (!actor) return null;
 
   const castInfo = actor.pendingCast;
-  actor.pendingCast = null;
   const skill = SKILLS[castInfo.skillId];
   if (!skill) {
+    actor.pendingCast = null;
     checkBattleOutcomeOrAdvance(state);
     return null;
   }
 
+  const remTurns = Math.max(1, Math.floor(Number(castInfo.remainingTurns ?? 1)));
+  if (remTurns > 1) {
+    castInfo.remainingTurns = remTurns - 1;
+    actor.gauge = Math.min(140, Math.max(-30, actor.gauge - (skill.castGaugeCost ?? 90)));
+    const nextHint = castInfo.remainingTurns === 1 ? '次ターン発動！' : `あと${castInfo.remainingTurns}T`;
+    appendBattleLog(
+      state,
+      `🕯 ${actor.icon} ${actor.name}は『${skill.name}』を詠唱集中…！（${nextHint}）`,
+      'buff'
+    );
+    state.actionSeq += 1;
+    state.lastActionEvent = {
+      seq: state.actionSeq,
+      actorId: actor.id,
+      actorClientId: actor.clientId,
+      actorName: actor.name,
+      side: 'player',
+      isCastStart: true,
+      isCastContinue: true,
+      skillId: skill.id,
+      skillName: skill.name,
+      sfx: 'charge',
+      impacts: [
+        {
+          targetId: actor.id,
+          targetName: actor.name,
+          buffName: `🕯詠唱集中(残${castInfo.remainingTurns}T)`,
+        },
+      ],
+      statsDelta: {
+        actorClientId: actor.clientId,
+        damage: 0,
+        skillUsed: 0,
+        partyKills: 0,
+      },
+    };
+    checkBattleOutcomeOrAdvance(state);
+    return state.lastActionEvent;
+  }
+
+  actor.pendingCast = null;
   const targets = resolveActualTargets(state, actor, skill, castInfo.targetId);
   if (targets.length === 0) {
     checkBattleOutcomeOrAdvance(state);
@@ -3469,6 +3535,47 @@ function checkBattleOutcomeOrAdvance(state) {
   advanceToNextTurn(state);
 }
 
+/** レアリティ別の報酬抽選重み（LEGENDARYを明確に希少枠へ抑える） */
+const NORMAL_REWARD_RARITY_WEIGHTS = {
+  common: 44,
+  uncommon: 30,
+  rare: 14,
+  legendary: 2.5,
+};
+
+const BOSS_REWARD_RARITY_WEIGHTS = {
+  common: 5,
+  uncommon: 18,
+  rare: 48,
+  legendary: 11,
+};
+
+/** 候補配列から重複なしで重み付きサンプリングを行う */
+function pickWeightedWithoutReplacement(items, count, weightFn) {
+  const remaining = [...items];
+  const picked = [];
+  const targetCount = Math.min(Math.max(0, count), remaining.length);
+  for (let i = 0; i < targetCount; i++) {
+    let totalW = 0;
+    const weights = remaining.map((it) => {
+      const w = Math.max(0.01, Number(weightFn(it)) || 1);
+      totalW += w;
+      return w;
+    });
+    let r = Math.random() * totalW;
+    let chosenIdx = remaining.length - 1;
+    for (let j = 0; j < remaining.length; j++) {
+      r -= weights[j];
+      if (r <= 0) {
+        chosenIdx = j;
+        break;
+      }
+    }
+    picked.push(remaining.splice(chosenIdx, 1)[0]);
+  }
+  return picked;
+}
+
 /** 指定プレイヤー1人分の報酬3択リストを構築する（通常報酬・途中参加合流時共用） */
 function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
   const unionSet = new Set(state.unionUnlockedIds);
@@ -3565,27 +3672,17 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
       }
     : null;
 
-  if (isBossDrop) {
-    // ボス報酬時は Rare / Legendary / Uncommon を優先的に抽選
-    const rarePool = pool
-      .filter((x) => x.rarity === 'legendary' || x.rarity === 'rare' || x.kind === 'skill')
-      .sort(() => Math.random() - 0.5);
-    const otherPool = pool
-      .filter((x) => x.rarity !== 'legendary' && x.rarity !== 'rare' && x.kind !== 'skill')
-      .sort(() => Math.random() - 0.5);
-    const basePicks = [...rarePool, ...otherPool].slice(0, consumableOption ? 2 : 3);
-    if (consumableOption) {
-      basePicks.push(consumableOption);
-      basePicks.sort(() => Math.random() - 0.5);
-    }
-    return basePicks;
-  }
-  const normalPicks = [...pool].sort(() => Math.random() - 0.5).slice(0, consumableOption ? 2 : 3);
+  const weightTable = isBossDrop ? BOSS_REWARD_RARITY_WEIGHTS : NORMAL_REWARD_RARITY_WEIGHTS;
+  const needCount = consumableOption ? 2 : 3;
+  const picks = pickWeightedWithoutReplacement(
+    pool,
+    needCount,
+    (x) => weightTable[x.rarity] ?? (isBossDrop ? 18 : 30)
+  );
   if (consumableOption) {
-    normalPicks.push(consumableOption);
-    normalPicks.sort(() => Math.random() - 0.5);
+    picks.push(consumableOption);
   }
-  return normalPicks;
+  return picks.sort(() => Math.random() - 0.5);
 }
 
 /**
