@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.29';
-import { computePlayerBaseStats } from './storage.js?v=1.0.29';
-import { extractSingleEmoji } from './emojis.js?v=1.0.29';
+} from './data.js?v=1.0.30';
+import { computePlayerBaseStats } from './storage.js?v=1.0.30';
+import { extractSingleEmoji } from './emojis.js?v=1.0.30';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -319,12 +319,93 @@ export function computePartyAdaptiveScaling(
     }
   }
 
+  const targetHpMul = Number(Math.max(1, hpAdaptMul).toFixed(3));
+  const targetAtkMul = Number(Math.max(1, atkAdaptMul).toFixed(3));
+  const targetSpdMul = Number(Math.max(1, spdAdaptMul).toFixed(3));
+  const initialHpMul = Number((1 + (targetHpMul - 1) * 0.5).toFixed(3));
+  const initialAtkMul = Number((1 + (targetAtkMul - 1) * 0.5).toFixed(3));
+  const initialSpdMul = Number((1 + (targetSpdMul - 1) * 0.5).toFixed(3));
+
   return {
-    hpMul: Number(Math.max(1, hpAdaptMul).toFixed(3)),
-    atkMul: Number(Math.max(1, atkAdaptMul).toFixed(3)),
-    spdMul: Number(Math.max(1, spdAdaptMul).toFixed(3)),
+    hpMul: targetHpMul,
+    atkMul: targetAtkMul,
+    spdMul: targetSpdMul,
+    targetHpMul,
+    targetAtkMul,
+    targetSpdMul,
+    initialHpMul,
+    initialAtkMul,
+    initialSpdMul,
+    currentHpMul: initialHpMul,
+    currentAtkMul: initialAtkMul,
+    currentSpdMul: initialSpdMul,
+    rampRatio: 0,
+    rampSteps: 0,
+    rampMaxSteps: isBossFloor ? 5 : 4,
     powerRating: Number(((avgOffenseGrowth + avgHpGrowth + avgSpdGrowth) / 3).toFixed(2)),
   };
+}
+
+/**
+ * 戦闘中の敵行動に応じて戦力適応スケーリングの残り50%を段階的に反映する
+ */
+function advanceAdaptiveScalingInBattle(state) {
+  const adapt = state?.adaptiveScaling;
+  if (!adapt || (adapt.powerRating || 0) <= 1.05) return false;
+
+  const targetHpMul = adapt.targetHpMul ?? adapt.hpMul ?? 1;
+  const targetAtkMul = adapt.targetAtkMul ?? adapt.atkMul ?? 1;
+  const targetSpdMul = adapt.targetSpdMul ?? adapt.spdMul ?? 1;
+  const initHpMul = adapt.initialHpMul ?? 1 + (targetHpMul - 1) * 0.5;
+  const initAtkMul = adapt.initialAtkMul ?? 1 + (targetAtkMul - 1) * 0.5;
+  const initSpdMul = adapt.initialSpdMul ?? 1 + (targetSpdMul - 1) * 0.5;
+
+  const maxSteps = Math.max(1, Math.floor(Number(adapt.rampMaxSteps) || 5));
+  if ((adapt.rampSteps || 0) >= maxSteps) return false;
+
+  const prevHpMul = adapt.currentHpMul ?? initHpMul;
+  const prevAtkMul = adapt.currentAtkMul ?? initAtkMul;
+  const prevSpdMul = adapt.currentSpdMul ?? initSpdMul;
+  const prevRatio = Math.min(1, Math.max(0, Number(adapt.rampRatio) || 0));
+
+  const nextSteps = Math.min(maxSteps, (adapt.rampSteps || 0) + 1);
+  const nextRatio = Math.min(1, nextSteps / maxSteps);
+  adapt.rampSteps = nextSteps;
+  adapt.rampRatio = Number(nextRatio.toFixed(3));
+
+  const nextHpMul = Number((initHpMul + (targetHpMul - initHpMul) * nextRatio).toFixed(3));
+  const nextAtkMul = Number((initAtkMul + (targetAtkMul - initAtkMul) * nextRatio).toFixed(3));
+  const nextSpdMul = Number((initSpdMul + (targetSpdMul - initSpdMul) * nextRatio).toFixed(3));
+  adapt.currentHpMul = nextHpMul;
+  adapt.currentAtkMul = nextAtkMul;
+  adapt.currentSpdMul = nextSpdMul;
+
+  for (const enemy of state.enemies || []) {
+    if (!enemy.alive || enemy.hp <= 0) continue;
+    const basePreHp = Number(enemy.preAdaptMaxHp) || Math.max(1, Math.round(enemy.maxHp / (prevHpMul || 1)));
+    const basePreAtk = Number(enemy.preAdaptAtk) || Math.max(1, Math.round(enemy.baseAtk / (prevAtkMul || 1)));
+    const basePreSpd = Number(enemy.preAdaptSpd) || Math.max(5, Math.round(enemy.baseSpd / (prevSpdMul || 1)));
+    const oldMaxHp = Math.max(1, enemy.maxHp || 1);
+    const newMaxHp = Math.max(1, Math.round(basePreHp * nextHpMul));
+    if (newMaxHp > oldMaxHp) {
+      enemy.maxHp = newMaxHp;
+      enemy.hp = Math.min(newMaxHp, Math.max(1, Math.round((enemy.hp * newMaxHp) / oldMaxHp)));
+    }
+    enemy.baseAtk = Math.max(enemy.baseAtk || 1, Math.round(basePreAtk * nextAtkMul));
+    enemy.baseSpd = Math.max(enemy.baseSpd || 5, Math.round(basePreSpd * nextSpdMul));
+  }
+
+  if (prevRatio === 0 || (prevRatio < 0.5 && nextRatio >= 0.5) || nextRatio >= 1) {
+    const adaptPct = Math.round((0.5 + nextRatio * 0.5) * 100);
+    appendBattleLog(
+      state,
+      `⚖️ 戦況適応（${adaptPct}%）：敵が戦闘に適応し強化された！（現在 HP×${nextHpMul.toFixed(
+        2
+      )} / ATK×${nextAtkMul.toFixed(2)} / SPD×${nextSpdMul.toFixed(2)}）`,
+      'system'
+    );
+  }
+  return true;
 }
 
 /**
@@ -1033,18 +1114,19 @@ export function setupFloorBattle(state, floor) {
   const adaptive = computePartyAdaptiveScaling(humanPlayers, diff, floor, isBossFloor);
   state.adaptiveScaling = adaptive;
 
-  // 階層進行＋パーティ人数＋プレイヤー成長適応スケーリング
-  const hpScale =
+  // 階層進行＋パーティ人数＋プレイヤー成長適応スケーリング（開幕時は適応上昇分の半分を適用し、残りは戦闘中に漸増）
+  const preAdaptHpScale =
     diff.enemyHpMul *
     (1 + floorStep * 0.24 + loopIndex * 0.30) *
-    (1 + (partySize - 1) * 0.65) *
-    adaptive.hpMul;
-  const atkScale =
+    (1 + (partySize - 1) * 0.65);
+  const preAdaptAtkScale =
     diff.enemyAtkMul *
     (1 + floorStep * 0.14 + loopIndex * 0.16) *
-    (1 + (partySize - 1) * 0.12) *
-    adaptive.atkMul;
-  const spdScale = diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05) * adaptive.spdMul;
+    (1 + (partySize - 1) * 0.12);
+  const preAdaptSpdScale = diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05);
+  const adaptCurHpMul = adaptive.currentHpMul ?? adaptive.hpMul;
+  const adaptCurAtkMul = adaptive.currentAtkMul ?? adaptive.atkMul;
+  const adaptCurSpdMul = adaptive.currentSpdMul ?? adaptive.spdMul;
 
   let chosenPattern;
   if (isBossFloor) {
@@ -1054,8 +1136,9 @@ export function setupFloorBattle(state, floor) {
       chosenPattern.push(loopIndex >= 2 ? 'golem' : 'goblin');
     }
   } else {
+    // 回復・高回避エネミー（deepパターン）は階層5以降でのみ出現
     const patterns =
-      loopIndex >= 1
+      floor >= 5
         ? FLOOR_ENCOUNTERS.deep || FLOOR_ENCOUNTERS[4]
         : FLOOR_ENCOUNTERS[Math.min(4, inCycleFloor)] || FLOOR_ENCOUNTERS[1];
     chosenPattern = [...patterns[Math.floor(Math.random() * patterns.length)]];
@@ -1063,6 +1146,8 @@ export function setupFloorBattle(state, floor) {
       chosenPattern.push(floor >= 3 ? 'wisp' : 'goblin');
     }
   }
+
+  adaptive.rampMaxSteps = isBossFloor ? 5 : Math.min(6, Math.max(4, chosenPattern.length * 2));
 
   const nameCounts = {};
   chosenPattern.forEach((eid) => {
@@ -1077,9 +1162,12 @@ export function setupFloorBattle(state, floor) {
       nameCounts[enemyKey] > 1 ? ` ${String.fromCharCode(64 + nameUsed[enemyKey])}` : '';
     const bossDepthLabel = def.isBoss && loopIndex >= 1 ? ` [深度Lv.${loopIndex + 1}]` : '';
 
-    const scaledHp = Math.max(1, Math.round(def.baseHp * hpScale));
-    const scaledAtk = Math.max(1, Math.round(def.baseAtk * atkScale));
-    const scaledSpd = Math.max(5, Math.round(def.baseSpd * spdScale));
+    const preAdaptMaxHp = Math.max(1, Math.round(def.baseHp * preAdaptHpScale));
+    const preAdaptAtk = Math.max(1, Math.round(def.baseAtk * preAdaptAtkScale));
+    const preAdaptSpd = Math.max(5, Math.round(def.baseSpd * preAdaptSpdScale));
+    const scaledHp = Math.max(1, Math.round(preAdaptMaxHp * adaptCurHpMul));
+    const scaledAtk = Math.max(1, Math.round(preAdaptAtk * adaptCurAtkMul));
+    const scaledSpd = Math.max(5, Math.round(preAdaptSpd * adaptCurSpdMul));
     return {
       id: `E-${floor}-${idx}-${enemyKey}`,
       enemyKey,
@@ -1089,6 +1177,9 @@ export function setupFloorBattle(state, floor) {
       side: 'enemy',
       hp: scaledHp,
       maxHp: scaledHp,
+      preAdaptMaxHp,
+      preAdaptAtk,
+      preAdaptSpd,
       baseAtk: scaledAtk,
       baseSpd: scaledSpd,
       baseEvadeRate: def.evadeRate ?? 0,
@@ -1202,13 +1293,15 @@ export function setupFloorBattle(state, floor) {
     appendBattleLog(state, '🛡️ [序盤の加護] Floor 1〜3の間は味方全員の被ダメージ-20%＆命中率+10%！', 'buff');
   }
   if (adaptive.powerRating > 1.05) {
+    const initHp = adaptive.currentHpMul ?? adaptive.hpMul;
+    const initAtk = adaptive.currentAtkMul ?? adaptive.atkMul;
     appendBattleLog(
       state,
       `📈 戦力適応スケーリング（パーティ戦力 ${adaptive.powerRating.toFixed(
         2
-      )}x）：敵ステータス補正 HP×${adaptive.hpMul.toFixed(2)} / ATK×${adaptive.atkMul.toFixed(
+      )}x）：開幕50%反映 HP×${initHp.toFixed(2)}（最大×${adaptive.hpMul.toFixed(
         2
-      )} / SPD×${adaptive.spdMul.toFixed(2)}`,
+      )}） / ATK×${initAtk.toFixed(2)}（最大×${adaptive.atkMul.toFixed(2)}）`,
       'system'
     );
   }
@@ -1318,6 +1411,8 @@ function onUnitTurnStart(state, unit) {
     unit.delayStacks = 0;
     if (unit.buffs && unit.buffs.length > 0) {
       unit.buffs = unit.buffs.flatMap((b) => {
+        // 猛毒(poison)は敵ターン処理冒頭でダメージ発動と同時消費するためここでは減算しない
+        if (b.type === 'poison') return [b];
         const rem = Math.floor(Number(b.turns) || 1);
         if (rem <= 1) return [];
         const nextTurns = rem - 1;
@@ -2257,6 +2352,31 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         state.runStats.kills += 1;
       }
 
+      let appliedPoisonInfo = null;
+      if (!missed && target.alive && target.hp > 0 && skill.poisonDebuff) {
+        const pCfg = skill.poisonDebuff;
+        const dotDmg = Math.max(
+          pCfg.minDamage || 5,
+          Math.round(effActor.atk * (pCfg.atkMul || 0.9))
+        );
+        const pTurns = Math.max(1, Math.floor(Number(pCfg.turns) || 4));
+        const pBaseLabel = `猛毒(${dotDmg}/T)`;
+        applyUnitBuff(
+          target,
+          {
+            type: 'poison',
+            buffKey: `poison:${skill.id}`,
+            name: `${pBaseLabel} 残${pTurns}T`,
+            baseLabel: pBaseLabel,
+            dotDamage: dotDmg,
+            turns: pTurns,
+          },
+          `poison:${skill.id}`,
+          { forceReplace: true }
+        );
+        appliedPoisonInfo = { dotDamage: dotDmg, turns: pTurns };
+      }
+
       impacts.push({
         targetId: target.id,
         targetName: target.name,
@@ -2271,6 +2391,9 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         delayDecayPct: delayRes.decayPct,
         delayResisted: delayRes.resisted,
         chargeBreak: !missed && chargeBreakMul > 1,
+        poisonApplied: Boolean(appliedPoisonInfo),
+        poisonDamage: appliedPoisonInfo?.dotDamage || 0,
+        poisonTurns: appliedPoisonInfo?.turns || 0,
         defeated,
       });
 
@@ -2281,6 +2404,9 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         ? delayRes.decayPct < 100
           ? ` (ゲージ-${totalDelayApplied} / 耐性${delayRes.decayPct}%)`
           : ` (ゲージ-${totalDelayApplied})`
+        : '';
+      const poisonText = appliedPoisonInfo
+        ? ` (☠️猛毒${appliedPoisonInfo.turns}T: 毎T ${appliedPoisonInfo.dotDamage})`
         : '';
       if (missed) {
         appendBattleLog(
@@ -2294,14 +2420,14 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         const multiCritText = critCount > 0 ? `【CRITICAL ×${critCount}!】` : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${delayText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${delayText}${poisonText}`,
           isCrit ? 'crit' : 'player'
         );
       } else {
         const critText = isCrit ? '【CRITICAL!】' : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}${poisonText}`,
           isCrit ? 'crit' : 'player'
         );
       }
@@ -2917,10 +3043,65 @@ export function executeEnemyTurn(state) {
   const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
   if (alivePlayers.length === 0) return null;
 
+  const impacts = [];
+  // ターン開始時の猛毒（持続ダメージ）判定：毒ダメージを先に受け、倒れたら攻撃せず終了
+  const activePoisons = (actor.buffs || []).filter(
+    (b) => b.type === 'poison' && (Number(b.dotDamage) || 0) > 0
+  );
+  if (activePoisons.length > 0) {
+    let poisonDamageTotal = 0;
+    for (const pb of activePoisons) {
+      poisonDamageTotal += Math.max(1, Math.round(Number(pb.dotDamage) || 0));
+    }
+    actor.buffs = (actor.buffs || []).flatMap((b) => {
+      if (b.type !== 'poison') return [b];
+      const rem = Math.floor(Number(b.turns) || 1);
+      if (rem <= 1) return [];
+      const nextTurns = rem - 1;
+      const nextName = b.baseLabel ? `${b.baseLabel} 残${nextTurns}T` : b.name;
+      return [{ ...b, turns: nextTurns, name: nextName }];
+    });
+    actor.hp = Math.max(0, actor.hp - poisonDamageTotal);
+    const poisonDefeated = actor.hp <= 0;
+    if (poisonDefeated) {
+      actor.alive = false;
+      actor.gauge = 0;
+      actor.isCharging = false;
+      state.runStats.kills += 1;
+    }
+    impacts.push({
+      targetId: actor.id,
+      targetName: actor.name,
+      damage: poisonDamageTotal,
+      isPoisonTick: true,
+      defeated: poisonDefeated,
+    });
+    appendBattleLog(
+      state,
+      `☠️ ${actor.name}は猛毒により ${poisonDamageTotal} の持続ダメージを受けた！`,
+      'player'
+    );
+    if (poisonDefeated) {
+      appendBattleLog(state, `✨ 猛毒の侵食で ${actor.name} を撃破した！`, 'kill');
+      state.actionSeq += 1;
+      state.lastActionEvent = {
+        seq: state.actionSeq,
+        actorId: actor.id,
+        actorName: actor.name,
+        side: 'enemy',
+        skillName: '☠️ 猛毒の侵食',
+        sfx: 'attack',
+        impacts,
+        statsDelta: null,
+      };
+      checkBattleOutcomeOrAdvance(state);
+      return state.lastActionEvent;
+    }
+  }
+
   actor.aiTurnCount = (actor.aiTurnCount || 0) + 1;
   actor.delayStacks = 0;
   const effEnemy = getEffectiveStats(actor);
-  const impacts = [];
   let actionName = '体当たり';
   let sfx = 'enemy_hit';
 
@@ -3271,6 +3452,13 @@ export function executeEnemyTurn(state) {
     impacts,
     statsDelta: null,
   };
+
+  if (
+    state.players.some((p) => p.alive && p.hp > 0) &&
+    state.enemies.some((e) => e.alive && e.hp > 0)
+  ) {
+    advanceAdaptiveScalingInBattle(state);
+  }
 
   checkBattleOutcomeOrAdvance(state);
   return state.lastActionEvent;

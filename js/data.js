@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.29',
+  APP_VERSION: '1.0.30',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -109,7 +109,7 @@ export const JOBS = {
     passiveName: '疾駆の残影',
     passiveDesc: '回避率60%＆超高速SPD・会心威力+65%(215%)を持ち、基本技『迅雷連刃』のゲージ消費が75で済む（基礎命中率は90%とやや低め）。',
     description: '60%の高回避と致命的な会心威力(215%)で急所を貫く俊足のアサシン。ただし基礎命中はやや控えめ。',
-    starterSkills: ['twin_fang', 'shadow_stitch', 'double_act', 'heavy_smash', 'smoke_guard'],
+    starterSkills: ['twin_fang', 'shadow_stitch', 'double_act', 'venom_edge', 'smoke_guard'],
   },
   aegisknight: {
     id: 'aegisknight',
@@ -132,8 +132,8 @@ export const JOBS = {
     statMods: { hpMul: 0.88, atkMul: 0.96, spdMul: 1.14, critAdd: 0.05, maxCritRate: 0.65, evadeRate: 0.12 },
     passiveName: '時間干渉',
     passiveDesc: 'すべての敵ゲージ遅延スキルの遅延量 +15 ＆ 味方加速スキルの加速量 +15。',
-    description: '敵全体の行動順を押し戻し、仲間のターンを強制的に引き寄せる時空魔術師。',
-    starterSkills: ['chrono_bolt', 'gravity_slow', 'quick_shift', 'delay_strike', 'mana_barrier'],
+    description: 'すべての攻撃魔法で敵全体を薙ぎ払い行動順を押し戻し、仲間のターンを引き寄せる時空魔術師。',
+    starterSkills: ['chrono_bolt', 'gravity_slow', 'quick_shift', 'chrono_wave', 'mana_barrier'],
   },
   saintpriest: {
     id: 'saintpriest',
@@ -340,6 +340,23 @@ export const SKILLS = {
     sfx: 'evade',
     starter: true,
   },
+  venom_edge: {
+    id: 'venom_edge',
+    name: 'ヴェノムエッジ',
+    icon: '☠️',
+    category: '毒持続攻撃',
+    targetType: 'enemy_single',
+    power: 1.05,
+    bonusAccuracy: 0.15,
+    bonusCritRate: 0.15,
+    poisonDebuff: { turns: 4, atkMul: 0.9, minDamage: 6 },
+    cooldown: 2,
+    gaugeCost: 100,
+    description:
+      '毒刃で ATK×1.05 ダメージを与え、対象に4ターンの猛毒（毎敵ターン開始時に術者ATK×0.90の持続ダメージ）を付与する！',
+    sfx: 'attack',
+    starter: true,
+  },
 
   // === ナイト専用系 ===
   shield_bash: {
@@ -411,13 +428,27 @@ export const SKILLS = {
     id: 'chrono_bolt',
     name: 'クロノボルト',
     icon: '🔹',
-    category: '通常・時間干渉',
-    targetType: 'enemy_single',
-    power: 0.9,
-    delayAmount: 15,
+    category: '全体・時間干渉',
+    targetType: 'enemy_all',
+    power: 0.78,
+    delayAmount: 12,
     cooldown: 0,
     gaugeCost: 95,
-    description: '時空の魔弾で ATK×0.9 ダメージを与え、対象の行動ゲージを -15 遅延させる。',
+    description: '時空の魔弾を放ち敵全体に ATK×0.78 ダメージを与え、全員の行動ゲージを -12 遅延させる。',
+    sfx: 'delay',
+    starter: true,
+  },
+  chrono_wave: {
+    id: 'chrono_wave',
+    name: 'クロノウェーブ',
+    icon: '🌀',
+    category: '全体・遅延攻撃',
+    targetType: 'enemy_all',
+    power: 1.15,
+    delayAmount: 32,
+    cooldown: 2,
+    gaugeCost: 100,
+    description: '時の衝撃波で敵全体に ATK×1.15 ダメージを与え、全員の行動ゲージを -32 大幅遅延させる。',
     sfx: 'delay',
     starter: true,
   },
@@ -1484,14 +1515,14 @@ export const FLOOR_ENCOUNTERS = {
   ],
   3: [
     ['goblin', 'goblin'],
-    ['slime', 'lifesprout'],
+    ['slime', 'wisp'],
     ['goblin', 'slime', 'slime'],
   ],
   4: [
     ['golem', 'wisp'],
-    ['golem', 'lifesprout', 'goblin'],
-    ['mirage', 'goblin', 'wisp'],
-    ['mirage', 'lifesprout'],
+    ['golem', 'goblin', 'goblin'],
+    ['wisp', 'goblin', 'wisp'],
+    ['golem', 'golem'],
   ],
   deep: [
     ['golem', 'wisp', 'lifesprout'],
@@ -2424,6 +2455,16 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.30',
+    title: '戦闘バランス調整・スキル改定（段階適応／5F以降出現／毒刃／全体魔術）',
+    items: [
+      'パーティ強化に応じた敵の適応補正について、増加分の半分（50%）は戦闘開始時に適用し、残り半分（50%）は敵の行動に応じて戦闘中に徐々に上昇するよう調整しました。',
+      '回復行動持ちの「癒やしの木霊」および高回避の「蜃気楼の幻影」の出現階層を 5階層以降へ引き上げ、序盤 1〜4階は基礎敵中心の構成へ整理しました。',
+      'アサシンの「ヘビースマッシュ」を廃止し、毒刃でダメージを与えつつ4ターンの持続ダメージを与える新スキル「☠️ ヴェノムエッジ」へ変更しました。',
+      '魔術師の攻撃スキルをすべて敵全体攻撃へ統一しました（「🔹 クロノボルト」全体化、および「💥 クロノブレイク」枠を新スキル「🌀 クロノウェーブ」へ変更）。',
+    ],
+  },
   {
     version: '1.0.29',
     title: 'サモナーの召喚・号令スキルテキストの動的変化に対応',

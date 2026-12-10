@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.29';
+} from './data.js?v=1.0.30';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.29';
+} from './emojis.js?v=1.0.30';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.29';
+} from './storage.js?v=1.0.30';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.29';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.29';
-import { sound } from './audio.js?v=1.0.29';
+} from './battle.js?v=1.0.30';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.30';
+import { sound } from './audio.js?v=1.0.30';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4334,13 +4334,16 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
 
   const adapt = state?.adaptiveScaling;
   if (adapt && adapt.powerRating > 1.05) {
-    const hpX = (Number(adapt.hpMul) || 1).toFixed(2);
-    const atkX = (Number(adapt.atkMul) || 1).toFixed(2);
+    const curHpX = (Number(adapt.currentHpMul ?? adapt.hpMul) || 1).toFixed(2);
+    const maxHpX = (Number(adapt.hpMul) || 1).toFixed(2);
+    const curAtkX = (Number(adapt.currentAtkMul ?? adapt.atkMul) || 1).toFixed(2);
+    const maxAtkX = (Number(adapt.atkMul) || 1).toFixed(2);
+    const isRamping = (adapt.rampRatio ?? 1) < 1;
     badgeItems.push({
       css: 'enemy-badge-btn',
-      label: `⚖ 戦力補正 ×${hpX}`,
+      label: isRamping ? `⚖ 戦力補正 ×${curHpX}→×${maxHpX}` : `⚖ 戦力補正 ×${curHpX}`,
       title: `戦力適応補正（戦力評価 ${adapt.powerRating.toFixed(2)}）`,
-      desc: `パーティの育成・レリック戦力に応じて敵ステータスが適応調整されています（HP ×${hpX} / ATK ×${atkX}）。`,
+      desc: `パーティの育成・レリック戦力に応じて敵ステータスが適応調整されています（現在 HP×${curHpX} / ATK×${curAtkX}｜最大目標 HP×${maxHpX} / ATK×${maxAtkX}）。戦闘中の敵行動で残りの適応値が段階上昇します。`,
     });
   }
 
@@ -4367,7 +4370,10 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
 
   const enemyBuffsHtml = (enemy.buffs || [])
     .map((b) => {
-      const isDebuff = (b.spdMulDelta || 0) < 0 || (typeof b.healTakenMul === 'number' && b.healTakenMul < 1);
+      const isDebuff =
+        b.type === 'poison' ||
+        (b.spdMulDelta || 0) < 0 ||
+        (typeof b.healTakenMul === 'number' && b.healTakenMul < 1);
       return `<span class="buff-chip${isDebuff ? ' debuff-chip' : ''}">${escapeHtml(b.name)}</span>`;
     })
     .join('');
@@ -4722,9 +4728,13 @@ function renderBattleUI(stateOverride = null, options = {}) {
   if (diffBadge) {
     const baseDiffLabel = state.difficultyLabel || 'NORMAL';
     const adapt = state.adaptiveScaling;
+    const curHpMul = Number(adapt?.currentHpMul ?? adapt?.hpMul ?? 1);
+    const maxHpMul = Number(adapt?.hpMul ?? 1);
     diffBadge.textContent =
       adapt && adapt.powerRating > 1.05
-        ? `${baseDiffLabel} (適応×${adapt.hpMul.toFixed(2)})`
+        ? (adapt.rampRatio ?? 1) < 1
+          ? `${baseDiffLabel} (適応×${curHpMul.toFixed(2)}→×${maxHpMul.toFixed(2)})`
+          : `${baseDiffLabel} (適応×${curHpMul.toFixed(2)})`
         : baseDiffLabel;
   }
   const interval = state.bossInterval || 5;
@@ -5128,7 +5138,10 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
     if (unit.isCharging) parts.push('⚠ 強撃チャージ中');
     const adapt = state?.adaptiveScaling;
     if (adapt && adapt.powerRating > 1.05) {
-      parts.push(`戦力補正 HP×${(Number(adapt.hpMul) || 1).toFixed(2)}/ATK×${(Number(adapt.atkMul) || 1).toFixed(2)}`);
+      const curHpX = (Number(adapt.currentHpMul ?? adapt.hpMul) || 1).toFixed(2);
+      const maxHpX = (Number(adapt.hpMul) || 1).toFixed(2);
+      const curAtkX = (Number(adapt.currentAtkMul ?? adapt.atkMul) || 1).toFixed(2);
+      parts.push(`戦力補正 HP×${curHpX}(最大×${maxHpX})/ATK×${curAtkX}`);
     }
   }
 
@@ -6147,15 +6160,20 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
     void unitEl.offsetWidth;
     unitEl.classList.add('unit-hit-shake');
 
-    const txt =
-      imp.hitCount > 1
-        ? `${imp.hitCount}連射! -${imp.damage}${imp.critCount > 0 ? ` (CRIT×${imp.critCount})` : ''}`
-        : imp.isCrit
-        ? `CRIT! -${imp.damage}`
-        : imp.guarded
-        ? `軽減 -${imp.damage}`
-        : `-${imp.damage}`;
+    const txt = imp.isPoisonTick
+      ? `☠️ 猛毒 -${imp.damage}`
+      : imp.hitCount > 1
+      ? `${imp.hitCount}連射! -${imp.damage}${imp.critCount > 0 ? ` (CRIT×${imp.critCount})` : ''}`
+      : imp.isCrit
+      ? `CRIT! -${imp.damage}`
+      : imp.guarded
+      ? `軽減 -${imp.damage}`
+      : `-${imp.damage}`;
     spawnFloatingText(unitEl, txt, imp.isCrit ? 'pop-crit' : 'pop-dmg');
+  }
+
+  if (imp.poisonApplied) {
+    spawnFloatingText(unitEl, `☠️ 猛毒(${imp.poisonTurns}T)`, 'pop-delay');
   }
 
   if (imp.heal > 0) {
