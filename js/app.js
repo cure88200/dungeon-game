@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.30';
+} from './data.js?v=1.0.31';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.30';
+} from './emojis.js?v=1.0.31';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.30';
+} from './storage.js?v=1.0.31';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +76,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.30';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.30';
-import { sound } from './audio.js?v=1.0.30';
+} from './battle.js?v=1.0.31';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.31';
+import { sound } from './audio.js?v=1.0.31';
 
 // ==================== アプリケーション状態 ＆ カード並び順管理 ====================
 const clientId = getSessionClientId();
@@ -4495,7 +4495,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const jobLabel = isDoll
     ? `身代わり人形 (主: ${p.ownerName || '冒険者'})`
     : isSummon
-    ? `召喚主: ${p.ownerName || 'サモナー'}`
+    ? `召喚主: ${p.ownerName || '召喚士'}`
     : p.jobName || JOBS[p.jobId]?.name || '冒険者';
 
   const relicEntries = Object.entries(p.relics || {}).filter(([, cnt]) => Number(cnt) > 0);
@@ -4821,7 +4821,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
     const isActingSpot = focus.actingId === p.id;
     const isImpactSpot = focus.impactFocusId === p.id;
     const jobLabel = isSummon
-      ? `召喚主: ${p.ownerName || 'サモナー'}`
+      ? `召喚主: ${p.ownerName || '召喚士'}`
       : p.jobName || JOBS[p.jobId]?.name || '冒険者';
 
     let card = existingCard;
@@ -5162,7 +5162,7 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
         ? 'BOSS'
         : 'ENEMY'
       : unit.isSummon
-      ? `召喚主: ${unit.ownerName || 'サモナー'}`
+      ? `召喚主: ${unit.ownerName || '召喚士'}`
       : unit.jobName || JOBS[unit.jobId]?.name || '冒険者';
   const title = `${orderPrefix ? `[${orderPrefix}] ` : ''}${unit.icon || ''} ${unit.name}（${roleInfo}）`;
   const detailText = parts.join(' / ');

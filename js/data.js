@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.30',
+  APP_VERSION: '1.0.31',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -92,7 +92,7 @@ export const JOBS = {
   },
   shadowrunner: {
     id: 'shadowrunner',
-    name: 'アサシン',
+    name: '暗殺者',
     icon: '🥷',
     roleLabel: '超高速・高回避・高会心威力',
     initialUnlocked: true,
@@ -108,19 +108,19 @@ export const JOBS = {
     },
     passiveName: '疾駆の残影',
     passiveDesc: '回避率60%＆超高速SPD・会心威力+65%(215%)を持ち、基本技『迅雷連刃』のゲージ消費が75で済む（基礎命中率は90%とやや低め）。',
-    description: '60%の高回避と致命的な会心威力(215%)で急所を貫く俊足のアサシン。ただし基礎命中はやや控えめ。',
+    description: '60%の高回避と致命的な会心威力(215%)で急所を貫く俊足の暗殺者。ただし基礎命中はやや控えめ。',
     starterSkills: ['twin_fang', 'shadow_stitch', 'double_act', 'venom_edge', 'smoke_guard'],
   },
   aegisknight: {
     id: 'aegisknight',
-    name: 'ナイト',
+    name: '騎士',
     icon: '🛡️',
     roleLabel: '重装タンク・守護',
     initialUnlocked: true,
     statMods: { hpMul: 3.20, atkMul: 1.02, spdMul: 0.86, critAdd: 0.0, maxCritRate: 0.55, evadeRate: 0.03 },
     passiveName: '不落の盾',
     passiveDesc: '回避率は低い(3%)が常時被ダメージを 15% 軽減し、敵の単体攻撃を引きつけやすい。',
-    description: '剣士の倍以上となる圧倒的な初期体力に加え、全体防御シールドや「挑発＋無敵」で味方を守り抜く重装ナイト。',
+    description: '剣士の倍以上となる圧倒的な初期体力に加え、全体防御シールドや「挑発＋無敵」で味方を守り抜く重装騎士。',
     starterSkills: ['shield_bash', 'fortress', 'revenge_smash', 'aegis_taunt', 'guard'],
   },
   chronomancer: {
@@ -137,19 +137,19 @@ export const JOBS = {
   },
   saintpriest: {
     id: 'saintpriest',
-    name: 'プリースト',
+    name: '司祭',
     icon: '🌿',
     roleLabel: '回復・全体支援・超過癒やし',
     initialUnlocked: true,
     statMods: { hpMul: 1.12, atkMul: 0.92, spdMul: 1.04, critAdd: 0.05, maxCritRate: 0.60, evadeRate: 0.08 },
     passiveName: '聖なる祈り（オーバーヒール）',
-    passiveDesc: '自分の手番ごとに最もHP割合が低い味方を最大HPの 8% 自動回復。さらにプリーストのみ特性として最大HPの 150% までオーバーヒール（超過回復）できる！',
-    description: '全体ヒールや全体支援に加え、プリースト固有特性で最大HPの150%までオーバーヒールできる回復の要。',
+    passiveDesc: '自分の手番ごとに最もHP割合が低い味方を最大HPの 8% 自動回復。さらに司祭のみ特性として最大HPの 150% までオーバーヒール（超過回復）できる！',
+    description: '全体ヒールや全体支援に加え、司祭固有特性で最大HPの150%までオーバーヒールできる回復の要。',
     starterSkills: ['holy_ray', 'heal_pulse', 'bless_order', 'judgment', 'mana_barrier'],
   },
   summoner: {
     id: 'summoner',
-    name: 'サモナー',
+    name: '召喚士',
     icon: '🔮',
     roleLabel: '精霊召喚・共闘',
     initialUnlocked: true,
@@ -161,7 +161,7 @@ export const JOBS = {
   },
   archer: {
     id: 'archer',
-    name: 'アーチャー',
+    name: '弓兵',
     icon: '🏹',
     roleLabel: '極高回避・必中狙撃・ランダム連射',
     initialUnlocked: true,
@@ -176,12 +176,12 @@ export const JOBS = {
     },
     passiveName: '鷹の目',
     passiveDesc: '回避率75%＆基礎命中125%を誇り、ガード不可の代わりに攻撃するたび『鷹の目(会心+12%・命中+8%/最大3重複)』が蓄積！',
-    description: '低体力＆防御不可な反面、75%の高い回避率と125%の高命中・狙撃スキルで高回避敵をも射抜くスナイパー。',
+    description: '低体力＆防御不可な反面、75%の高い回避率と125%の高命中・狙撃スキルで高回避敵をも射抜く弓兵。',
     starterSkills: ['quick_arrow', 'quick_shot', 'rain_of_arrows', 'aimed_shot'],
   },
   berserker: {
     id: 'berserker',
-    name: 'バーサーカー',
+    name: '狂戦士',
     icon: '🪓',
     roleLabel: '背水・超火力',
     initialUnlocked: false,
@@ -194,7 +194,7 @@ export const JOBS = {
   },
   trickster: {
     id: 'trickster',
-    name: 'アルカナ',
+    name: '奇術師',
     icon: '🃏',
     roleLabel: '高会心・身軽',
     initialUnlocked: false,
@@ -202,7 +202,7 @@ export const JOBS = {
     statMods: { hpMul: 0.94, atkMul: 1.06, spdMul: 1.16, critAdd: 0.22, critDmgAdd: 0.35, maxCritRate: 0.90, evadeRate: 0.19 },
     passiveName: '運命のいたずら',
     passiveDesc: '回避率19%＆クリティカル威力+35%を持ち、行動終了時に22%の確率でゲージが 45 残る。',
-    description: '高い会心率・回避率に加え、敵の攻撃を2Tコピーする幻鏡技やタロットの運命札で戦場を翻弄するアルカナ使い。',
+    description: '高い会心率・回避率に加え、敵の攻撃を2Tコピーする幻鏡技やタロットの運命札で戦場を翻弄する奇術師。',
     starterSkills: ['trick_card', 'destiny_draw', 'arcana_mimic', 'arcana_roulette', 'mana_barrier'],
   },
 };
@@ -278,7 +278,7 @@ export const SKILLS = {
     cooldown: 0,
     gaugeCost: 65,
     selfBuff: { type: 'guard', name: '防御(被ダメ-50%)', value: 0.5, turns: 1 },
-    description: '次の手番まで被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える（ナイト使用時は軽減4T継続）。',
+    description: '次の手番まで被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える（騎士使用時は軽減4T継続）。',
     sfx: 'guard',
     starter: true,
   },
@@ -297,7 +297,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === アサシン専用系 ===
+  // === 暗殺者専用系 ===
   twin_fang: {
     id: 'twin_fang',
     name: '迅雷連刃',
@@ -358,7 +358,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === ナイト専用系 ===
+  // === 騎士専用系 ===
   shield_bash: {
     id: 'shield_bash',
     name: 'シールドバッシュ',
@@ -383,7 +383,7 @@ export const SKILLS = {
     cooldown: 3,
     gaugeCost: 80,
     targetBuff: { type: 'guard', name: '守護障壁(被ダメ-50%)', value: 0.5, turns: 1 },
-    description: '味方全員に次の手番まで被ダメージ50%軽減の守護障壁を張り、ナイト自身の軽減は4T継続＆ゲージ20残す！',
+    description: '味方全員に次の手番まで被ダメージ50%軽減の守護障壁を張り、騎士自身の軽減は4T継続＆ゲージ20残す！',
     sfx: 'guard',
     starter: true,
   },
@@ -484,7 +484,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === プリースト専用系 ===
+  // === 司祭専用系 ===
   holy_ray: {
     id: 'holy_ray',
     name: 'ホーリーレイ',
@@ -529,7 +529,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === バーサーカー専用系 ===
+  // === 狂戦士専用系 ===
   wild_swing: {
     id: 'wild_swing',
     name: 'ワイルドスイング',
@@ -573,7 +573,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === アルカナ専用系 ===
+  // === 奇術師専用系 ===
   trick_card: {
     id: 'trick_card',
     name: 'トリックカード',
@@ -640,7 +640,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === サモナー専用系 ===
+  // === 召喚士専用系 ===
   spirit_shot: {
     id: 'spirit_shot',
     name: 'スピリットショット',
@@ -709,7 +709,7 @@ export const SKILLS = {
     starter: true,
   },
 
-  // === アーチャー専用系（高回転・高命中・ランダム連射・ガード不可） ===
+  // === 弓兵専用系（高回転・高命中・ランダム連射・ガード不可） ===
   quick_arrow: {
     id: 'quick_arrow',
     name: 'クイックアロー',
@@ -928,7 +928,7 @@ export const CONSUMABLE_ITEMS = {
     dropWeight: 26,
     bossDropWeight: 10,
     description:
-      'ターン消費なしで指定した味方（自分含む）の基礎最大HPの20%を回復します（プリースト使用時は150%まで超過回復可）。',
+      'ターン消費なしで指定した味方（自分含む）の基礎最大HPの20%を回復します（司祭使用時は150%まで超過回復可）。',
   },
   hawk_feather: {
     id: 'hawk_feather',
@@ -1352,7 +1352,7 @@ export const RELICS = {
 };
 
 /**
- * 召喚獣マスターデータ定義（サモナーが召喚し、タイムラインで自律共闘するユニット）
+ * 召喚獣マスターデータ定義（召喚士が召喚し、タイムラインで自律共闘するユニット）
  */
 export const SUMMONS = {
   carbuncle: {
@@ -1484,7 +1484,7 @@ export const ENEMIES = {
     baseAccuracy: 1.05,
     isBoss: false,
     roleTag: '高回避(55%)',
-    description: '回避率55%を誇る幻影の魔物。アーチャーの高命中射撃や命中UPバフで確実に射抜こう！',
+    description: '回避率55%を誇る幻影の魔物。弓兵の高命中射撃や命中UPバフで確実に射抜こう！',
   },
   chrono_dragon: {
     id: 'chrono_dragon',
@@ -1554,7 +1554,7 @@ export const ACHIEVEMENTS = [
     targetValue: 3,
     unlockKind: 'job',
     unlockId: 'berserker',
-    unlockName: 'ジョブ『🪓 バーサーカー』',
+    unlockName: 'ジョブ『🪓 狂戦士』',
     unlockEffectDesc: 'HPが減るほど攻撃力が最大+55%上昇し、自傷二回行動『ブラッドレイジ』を操る背水アタッカー職。',
     rewardGems: 4,
   },
@@ -1578,8 +1578,8 @@ export const ACHIEVEMENTS = [
     targetValue: 6,
     unlockKind: 'job',
     unlockId: 'trickster',
-    unlockName: 'ジョブ『🃏 アルカナ』',
-    unlockEffectDesc: '回避率19%＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援するアルカナ使い。',
+    unlockName: 'ジョブ『🃏 奇術師』',
+    unlockEffectDesc: '回避率19%＆会心威力+35%を持ち、全体攻撃と同時に味方をランダム支援する奇術師。',
     rewardGems: 5,
   },
   {
@@ -2455,6 +2455,13 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.31',
+    title: 'ジョブ名称を漢字表記へ統一',
+    items: [
+      'ジョブ名称を「暗殺者」「騎士」「司祭」「召喚士」「弓兵」「狂戦士」「奇術師」へ変更し、「剣士」「魔術師」と合わせて全9ジョブを漢字表記へ統一しました。',
+    ],
+  },
   {
     version: '1.0.30',
     title: '戦闘バランス調整・スキル改定（段階適応／5F以降出現／毒刃／全体魔術）',

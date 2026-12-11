@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.30';
-import { computePlayerBaseStats } from './storage.js?v=1.0.30';
-import { extractSingleEmoji } from './emojis.js?v=1.0.30';
+} from './data.js?v=1.0.31';
+import { computePlayerBaseStats } from './storage.js?v=1.0.31';
+import { extractSingleEmoji } from './emojis.js?v=1.0.31';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -31,7 +31,7 @@ export function resolveHitChance(attackerAccuracy = 1.0, defenderEvadeRate = 0) 
   return Math.max(0.15, Math.min(1.0, raw));
 }
 
-/** 回復適用時の最大HP上限（プリーストのみ最大HPの150%までオーバーヒール可能／回復不可ユニットは現在HP上限） */
+/** 回復適用時の最大HP上限（司祭のみ最大HPの150%までオーバーヒール可能／回復不可ユニットは現在HP上限） */
 export function getUnitHealCap(target, targetMaxHp, healer = null) {
   const prevHp = Math.max(0, Number(target?.hp) || 0);
   if (target?.unhealable) {
@@ -40,7 +40,7 @@ export function getUnitHealCap(target, targetMaxHp, healer = null) {
   const safeMax = Math.max(1, Number(targetMaxHp) || Number(target?.maxHp) || 1);
   const ratio = GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5;
   const targetCap = healer?.jobId === 'saintpriest' ? Math.round(safeMax * ratio) : safeMax;
-  // 既にオーバーヒールされている超過分を非プリーストの回復で誤って削らないよう prevHp で保護
+  // 既にオーバーヒールされている超過分を非司祭の回復で誤って削らないよう prevHp で保護
   return Math.max(prevHp, targetCap);
 }
 
@@ -62,7 +62,7 @@ function applyHealToUnit(unit, unitMaxHp, rawHeal, healer = null) {
 }
 
 /**
- * プレイヤーの現在状態（コピー済みスキル・ナイト特性・サモナーの召喚状況など）を加味して実効スキル定義を返す
+ * プレイヤーの現在状態（コピー済みスキル・騎士特性・召喚士の召喚状況など）を加味して実効スキル定義を返す
  */
 export function getEffectiveSkillForActor(actor, skillId, state = null) {
   const base = SKILLS[skillId];
@@ -106,7 +106,7 @@ export function getEffectiveSkillForActor(actor, skillId, state = null) {
           turns: 4,
         },
         description:
-          '【ナイト特性】4ターンの間被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える。',
+          '【騎士特性】4ターンの間被ダメージを50%軽減し、行動ゲージを35残して素早く次ターンを迎える。',
       };
     }
     if (skillId === 'fortress') {
@@ -206,7 +206,7 @@ function applyUnitBuff(target, rawBuff, sourceKey = null, opts = {}) {
   if (existingIdx >= 0) {
     const existing = target.buffs[existingIdx];
     if (!opts.forceReplace && (existing.turns || 1) > (nextBuff.turns || 1)) {
-      // 既に残ターンの長い同一バフ（ナイトの4T軽減など）を短い効果で短縮上書きしない
+      // 既に残ターンの長い同一バフ（騎士の4T軽減など）を短い効果で短縮上書きしない
       return { buff: existing, applied: false };
     }
     target.buffs[existingIdx] = nextBuff;
@@ -682,7 +682,7 @@ export function getEffectiveStats(unit) {
     atkMul += 0.15;
   }
 
-  // ジョブ固有パッシブ：バーサーカー『狂戦士の血』（減少HP割合に応じて最大+55%攻撃力UP）
+  // ジョブ固有パッシブ：狂戦士『狂戦士の血』（減少HP割合に応じて最大+55%攻撃力UP）
   if (unit.jobId === 'berserker' && resolvedMaxHp > 0) {
     const curHp = Math.max(0, Math.min(resolvedMaxHp, unit.hp ?? resolvedMaxHp));
     const missingRatio = 1 - curHp / resolvedMaxHp;
@@ -1242,7 +1242,7 @@ export function setupFloorBattle(state, floor) {
       ? { seq: (state.actionSeq || 0) + 1, floor, heals: floorHealSummaries }
       : null;
 
-  // サモナー固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する
+  // 召喚士固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する
   for (const p of humanPlayers) {
     if (p.jobId === 'summoner' && p.alive) {
       spawnSummonForOwner(state, p, 'carbuncle');
@@ -1446,7 +1446,7 @@ function onUnitTurnStart(state, unit) {
 
   if (unit.side === 'player') {
     const eff = getEffectiveStats(unit);
-    // 星喰みの覇王冠／再生の宝珠のリジェネ（プリースト自身は150%までオーバーヒール可能）
+    // 星喰みの覇王冠／再生の宝珠のリジェネ（司祭自身は150%までオーバーヒール可能）
     if (eff.turnRegenRatio > 0) {
       const regenRes = applyHealToUnit(
         unit,
@@ -1463,7 +1463,7 @@ function onUnitTurnStart(state, unit) {
       }
     }
 
-    // プリースト固有パッシブ『聖なる祈り』：最もHP割合が低い味方を8%回復（回復不可の人形は除外・最大HP150%まで超過回復）
+    // 司祭固有パッシブ『聖なる祈り』：最もHP割合が低い味方を8%回復（回復不可の人形は除外・最大HP150%まで超過回復）
     if (unit.jobId === 'saintpriest') {
       const eligibleAllies = state.players.filter((p) => {
         if (!p.alive || p.hp <= 0 || p.unhealable) return false;
@@ -2248,7 +2248,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
-  // 自傷後に実効ステータスを再評価（バーサーカーの背水パッシブが即座に乗る！）
+  // 自傷後に実効ステータスを再評価（狂戦士の背水パッシブが即座に乗る！）
   const effActor = getEffectiveStats(actor);
 
   // 0.5. 召喚スキルの召喚展開（同種生存時は再共鳴強化）
@@ -2271,7 +2271,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
   // 1. 攻撃ダメージ・遅延処理
   if (skill.power > 0) {
     let effectivePower = skill.power;
-    // ナイトの逆境強撃『リベンジスマッシュ』：減少HP割合に応じて威力加算
+    // 騎士の逆境強撃『リベンジスマッシュ』：減少HP割合に応じて威力加算
     if (skill.missingHpBonusScale && effActor.maxHp > 0) {
       const missingRatio = Math.max(0, 1 - actor.hp / effActor.maxHp);
       effectivePower += missingRatio * skill.missingHpBonusScale;
@@ -2436,7 +2436,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       }
     }
 
-    // アーチャー固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率と命中率が蓄積上昇（最大3重複）
+    // 弓兵固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率と命中率が蓄積上昇（最大3重複）
     if (actor.jobId === 'archer' && actor.alive) {
       actor.aimStacks = Math.min(3, (actor.aimStacks || 0) + 1);
       const focusRes = applyUnitBuff(
@@ -2455,7 +2455,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       if (focusRes.applied && focusRes.buff) justAppliedBuffs.add(focusRes.buff);
     }
 
-    // アルカナ『アルカナ・ルーレット』の大アルカナランダム効果
+    // 奇術師『アルカナ・ルーレット』の大アルカナランダム効果
     if (skill.arcanaTarotEffect && actor.alive) {
       const tarotRoll = Math.random();
       if (tarotRoll < 1 / 3) {
@@ -2574,7 +2574,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       }
     }
 
-    // 吸血レリック回復（プリーストのみオーバーヒール150%対応）
+    // 吸血レリック回復（司祭のみオーバーヒール150%対応）
     if (effActor.lifesteal > 0 && totalDamageDealt > 0 && actor.alive) {
       const vampRaw = Math.max(1, Math.round(totalDamageDealt * effActor.lifesteal));
       actor.maxHp = effActor.maxHp;
@@ -2634,7 +2634,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       );
     }
 
-    // アルカナ『デスティニードロー』のランダム味方全体支援効果
+    // 奇術師『デスティニードロー』のランダム味方全体支援効果
     if (skill.randomPartyBonus) {
       const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
       if (Math.random() < 0.5) {
@@ -2847,7 +2847,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
-  // 2.8. 行動終了時のターンバフ経過 ＆ アルカナのコピー技残ターン管理
+  // 2.8. 行動終了時のターンバフ経過 ＆ 奇術師のコピー技残ターン管理
   if (!skill.freeTurn) {
     actor.buffs = (actor.buffs || []).filter((b) => {
       if (
@@ -2888,7 +2888,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     actor.cooldowns[skill.id] = skill.cooldown;
   }
 
-  // 4. 行動後ゲージ処理（即時行動スキル / 双翼のフェザー / アルカナ判定 / 高コスト硬直）
+  // 4. 行動後ゲージ処理（即時行動スキル / 双翼のフェザー / 奇術師判定 / 高コスト硬直）
   let triggeredFeather = false;
   if (skill.freeTurn) {
     actor.freeTurnActive = true;
@@ -3676,7 +3676,7 @@ function hasInvincibleBuff(player) {
   return (player?.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
 }
 
-/** 挑発バフ（確定ターゲット引きつけ）・身代わり人形（高ヘイト重み）・ナイトの挑発特性（2倍）を考慮したターゲット選出 */
+/** 挑発バフ（確定ターゲット引きつけ）・身代わり人形（高ヘイト重み）・騎士の挑発特性（2倍）を考慮したターゲット選出 */
 function pickWeightedPlayerTarget(alivePlayers) {
   const tauntingPlayers = alivePlayers.filter((p) => hasTauntBuff(p));
   const pool = tauntingPlayers.length > 0 ? tauntingPlayers : alivePlayers;
