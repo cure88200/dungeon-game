@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.33', 'APP_VERSION が 1.0.33 であること');
-assert.ok(html.includes('v1.0.33'), 'index.html に v1.0.33 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.0.33'), 'CSSキャッシュバスターが v1.0.33 であること');
-assert.ok(html.includes('./js/app.js?v=1.0.33'), 'JSキャッシュバスターが v1.0.33 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.34', 'APP_VERSION が 1.0.34 であること');
+assert.ok(html.includes('v1.0.34'), 'index.html に v1.0.34 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.0.34'), 'CSSキャッシュバスターが v1.0.34 であること');
+assert.ok(html.includes('./js/app.js?v=1.0.34'), 'JSキャッシュバスターが v1.0.34 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,19 +324,19 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.33)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.34)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.0.33', `${file} のモジュールインポートバージョンが 1.0.33 であること (${m[0]})`);
+    assert.equal(m[1], '1.0.34', `${file} のモジュールインポートバージョンが 1.0.34 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.32 据え置き・1.0.33追加なし)
-assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 14, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.32', '最新リリースノートが 1.0.32 であること');
-assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加しないこと');
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.34・1.0.33は非収録維持)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 15, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.34', '最新リリースノートが 1.0.34 であること');
+assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.5' && r.items.some((s) => s.includes('魔石'))), '1.0.5 の更新内容に魔石調整が記載されていること');
@@ -1330,20 +1330,20 @@ for (const txt of [dataRaw, html, readme]) {
   // 15*10 + 10*(0..9合計=45) = 150 + 450 = 600
   assert.equal(cost10, 600, `HP Lv0->10 の合計コストが600であること (got ${cost10})`);
 
-  const buy10Res = storageMod.purchaseUpgrade('swordmaster', 'hp', 10);
+  const buy10Res = storageMod.purchaseUpgrade('aegisknight', 'hp', 10);
   assert.equal(buy10Res.ok, true);
   assert.equal(buy10Res.newLevel, 10);
   assert.equal(buy10Res.save.gems, 200000 - 600);
 
   const cost100 = storageMod.getUpgradeBulkCost(hpDef, 10, 100);
-  const buy100Res = storageMod.purchaseUpgrade('swordmaster', 'hp', 100);
+  const buy100Res = storageMod.purchaseUpgrade('aegisknight', 'hp', 100);
   assert.equal(buy100Res.ok, true);
   assert.equal(buy100Res.newLevel, 110);
   assert.equal(buy100Res.cost, cost100);
   assert.equal(buy100Res.save.gems, 200000 - 600 - cost100);
 
   // 別項目(atk Lv.5)は個別リセットに巻き込まれないこと
-  const buyAtk5 = storageMod.purchaseUpgrade('swordmaster', 'atk', 5);
+  const buyAtk5 = storageMod.purchaseUpgrade('aegisknight', 'atk', 5);
   assert.equal(buyAtk5.ok, true);
 
   const expectedTotalSpentHp = storageMod.getUpgradeTotalSpentGems(hpDef, 110);
@@ -1352,22 +1352,22 @@ for (const txt of [dataRaw, html, readme]) {
   assert.equal(storageMod.getUpgradeRefundGems(hpDef, 110), expectedRefund);
 
   const gemsBeforeReset = storageMod.loadSaveData().gems;
-  const resetRes = storageMod.resetJobUpgrade('swordmaster', 'hp');
+  const resetRes = storageMod.resetJobUpgrade('aegisknight', 'hp');
   assert.equal(resetRes.ok, true, '個別リセットが成功すること');
   assert.equal(resetRes.prevLevel, 110);
   assert.equal(resetRes.refundGems, expectedRefund);
-  assert.equal(resetRes.save.jobUpgrades.swordmaster.hp, 0, 'HPがLv.0へ戻ること');
-  assert.equal(resetRes.save.jobUpgrades.swordmaster.atk, 5, '他の項目(ATK Lv.5)はそのまま維持されること');
+  assert.equal(resetRes.save.jobUpgrades.aegisknight.hp, 0, 'HPがLv.0へ戻ること');
+  assert.equal(resetRes.save.jobUpgrades.aegisknight.atk, 5, '他の項目(ATK Lv.5)はそのまま維持されること');
   assert.equal(resetRes.save.gems, gemsBeforeReset + expectedRefund, '使用した魔石の半分が返還されること');
 
   // Lv.0状態での二重リセット拒否 & maxLevel超過まとめ買い拒否
-  const dupReset = storageMod.resetJobUpgrade('swordmaster', 'hp');
+  const dupReset = storageMod.resetJobUpgrade('aegisknight', 'hp');
   assert.equal(dupReset.ok, false, 'Lv.0のリセットは拒否されること');
   assert.equal(storageMod.getUpgradeBulkCost(atkDef, 995, 10), Infinity, '上限999超過のまとめコストはInfinityになること');
   storageMod.recordStatsAndCheckUnlocks({ gems: 10000000 });
-  const up990 = storageMod.purchaseUpgrade('swordmaster', 'atk', 990); // atk: 5 -> 995
+  const up990 = storageMod.purchaseUpgrade('aegisknight', 'atk', 990); // atk: 5 -> 995
   assert.equal(up990.ok, true, '十分な魔石があれば+990強化してLv995にできること');
-  const overMaxBuy = storageMod.purchaseUpgrade('swordmaster', 'atk', 10);
+  const overMaxBuy = storageMod.purchaseUpgrade('aegisknight', 'atk', 10);
   assert.equal(overMaxBuy.ok, false, '上限999を超えるまとめ購入は拒否されること');
 }
 
@@ -3087,7 +3087,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   const assassinSkills = dataMod.JOBS.shadowrunner.starterSkills;
   assert.equal(assassinSkills.includes('heavy_smash'), false, 'アサシンからヘビースマッシュが廃止されていること');
   assert.ok(assassinSkills.includes('venom_edge'), 'アサシンにヴェノムエッジが追加されていること');
-  assert.ok(dataMod.JOBS.swordmaster.starterSkills.includes('heavy_smash'), '剣士のヘビースマッシュは維持されていること');
+  assert.equal(dataMod.JOBS.swordmaster.starterSkills.includes('heavy_smash'), false, 'v1.0.34で剣士のヘビースマッシュは一閃へ刷新されていること');
+  assert.ok(dataMod.JOBS.swordmaster.starterSkills.includes('issen'), '剣士に専用スキル「一閃」が設定されていること');
 
   const vSkill = dataMod.SKILLS.venom_edge;
   assert.ok(vSkill && vSkill.targetType === 'enemy_single' && vSkill.poisonDebuff?.turns === 4);
@@ -3373,4 +3374,274 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   }
 }
 
-console.log('✅ v1.0.33 拠点カード並び替え撤廃を含む全検証に完全合格しました！');
+// 46. v1.0.34 剣士の差別化（専用スキル「🗡️ 一閃」／ボス特攻／討伐成長／強化割引／道中獲得魔石+20%）検証
+{
+  const sm = dataMod.JOBS.swordmaster;
+  assert.equal(sm.bossDamageBonus, 0.30, '剣士にボス特攻 +30% が設定されていること');
+  assert.deepEqual(
+    sm.killGrowth,
+    { hpPerKill: 0.03, atkPerKill: 0.03, maxStacks: null },
+    '剣士に上限なしの討伐成長(HP+3%/ATK+3%)が設定されていること'
+  );
+  assert.equal(sm.upgradeCostMul, 0.75, '剣士に恒久強化コスト -25% が設定されていること');
+  assert.equal(sm.gemBonusAdd, 0.20, '剣士に道中の獲得魔石 +20% が設定されていること');
+
+  // 46-1. 「🗡️ 一閃」定義・必中（回避無視）・攻撃後ATK+25% 2Tバフ＆剣気集中(+15%)連動検証
+  const issen = dataMod.SKILLS.issen;
+  assert.ok(issen, 'SKILLS.issen が定義されていること');
+  assert.equal(issen.icon, '🗡️', '一閃のアイコンが 🗡️ であること');
+  assert.equal(issen.name, '一閃', 'スキル名が「一閃」であること');
+  assert.equal(issen.targetType, 'enemy_single', '単体攻撃であること');
+  assert.equal(issen.power, 1.75, '倍率が ATK×1.75 であること');
+  assert.equal(issen.sureHit, true, '回避無視の必中フラグ sureHit: true を持つこと');
+  assert.equal(issen.selfBuff?.type, 'atk_up', '自己攻撃力UPバフを持つこと');
+  assert.equal(issen.selfBuff?.value, 0.25, '攻撃力UPが +25% であること');
+  assert.equal(issen.selfBuff?.turns, 2, '攻撃力UPが 2T 継続すること');
+  assert.equal(dataMod.SKILLS.heavy_smash, undefined, '旧 heavy_smash は廃止されていること');
+
+  const origRandom = Math.random;
+  try {
+    // 乱数を0.999固定にして通常攻撃なら回避される超高回避敵に対し、一閃は100%必中かつ攻撃後バフ付与であることを検証
+    Math.random = () => 0.999;
+    const hitRun = battleMod.createRunState(
+      [{ clientId: 'SM-HIT', name: '剣豪', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } }],
+      [],
+      {},
+      'normal'
+    );
+    const hero = hitRun.players[0];
+    hero.hp = 9999;
+    hero.maxHp = 9999;
+    hero.baseAtk = 100;
+    hero.rawBaseCritRate = 0;
+    hero.baseCritRate = 0;
+    const evaEnemy = hitRun.enemies[0];
+    evaEnemy.isBoss = false;
+    evaEnemy.hp = 50000;
+    evaEnemy.maxHp = 50000;
+    evaEnemy.baseEvadeRate = 0.85;
+    evaEnemy.buffs = [{ type: 'evade_up', name: '極限回避', value: 0.50, turns: 5 }];
+
+    const preAtk = battleMod.getEffectiveStats(hero).atk;
+    assert.equal(preAtk, 100, 'バフ前の実効ATKが100であること');
+    hitRun.phase = 'battle';
+    hitRun.activeUnitId = hero.id;
+    hero.cooldowns = {};
+    const execIssen = battleMod.executePlayerAction(hitRun, hero.clientId, 'issen', evaEnemy.id);
+    assert.equal(execIssen.ok, true, '一閃が正常に発動できること');
+    const hitImp = hitRun.lastActionEvent.impacts.find((i) => i.targetId === evaEnemy.id);
+    assert.equal(hitImp.missed, false, '極限回避敵に対しても一閃は必ず命中すること');
+    assert.equal(hitImp.sureHit, true, 'impactに sureHit: true が記録されること');
+    assert.equal(hitImp.hitChance, 1.0, '必中時のhitChanceが1.0であること');
+    // 攻撃後バフなので、1発目の一閃ダメージはバフ前ATK100×1.75×variance(0.94+0.12*0.999≒1.06)≒185（バフ込みなら259になる）
+    assert.ok(
+      hitImp.damage >= 165 && hitImp.damage <= 200,
+      `バフは攻撃後付与のため初撃はバフ前ATK基準であること (got ${hitImp.damage})`
+    );
+    const atkBuff = hero.buffs.find((b) => b.buffKey === 'issen' && b.type === 'atk_up');
+    assert.ok(atkBuff && atkBuff.turns === 2, '攻撃後に残2Tの剣気(ATK+25%)バフが付与されていること');
+    const postAtk = battleMod.getEffectiveStats(hero).atk;
+    assert.equal(postAtk, 140, `剣気(+25%)＋剣気集中(+15%)で実効ATKが140になること (got ${postAtk})`);
+
+    // 46-2. ボス特攻 (+30%) 検証
+    Math.random = () => 0.5;
+    const bossRun = battleMod.createRunState(
+      [
+        { clientId: 'SM-BOSS', name: '竜殺し剣士', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+        { clientId: 'AR-BOSS', name: '比較弓兵', jobId: 'archer', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+      ],
+      [],
+      {},
+      'normal'
+    );
+    const smB = bossRun.players[0];
+    const arB = bossRun.players[1];
+    smB.baseAtk = 100;
+    smB.rawBaseCritRate = 0;
+    smB.baseCritRate = 0;
+    arB.baseAtk = 100;
+    arB.rawBaseCritRate = 0;
+    arB.baseCritRate = 0;
+    const dummyNorm = bossRun.enemies[0];
+    dummyNorm.isBoss = false;
+    dummyNorm.hp = 50000;
+    dummyNorm.maxHp = 50000;
+    dummyNorm.baseEvadeRate = 0;
+    const dummyBoss = { ...dummyNorm, id: 'E-BOSS-TEST', name: '試験ボス', isBoss: true, hp: 50000, maxHp: 50000 };
+    bossRun.enemies.push(dummyBoss);
+
+    bossRun.phase = 'battle';
+    bossRun.activeUnitId = smB.id;
+    smB.buffs = [];
+    battleMod.executePlayerAction(bossRun, smB.clientId, 'slash', dummyNorm.id);
+    const dmgVsNorm = bossRun.lastActionEvent.impacts.find((i) => i.targetId === dummyNorm.id);
+
+    bossRun.phase = 'battle';
+    bossRun.activeUnitId = smB.id;
+    smB.buffs = [];
+    battleMod.executePlayerAction(bossRun, smB.clientId, 'slash', dummyBoss.id);
+    const dmgVsBoss = bossRun.lastActionEvent.impacts.find((i) => i.targetId === dummyBoss.id);
+
+    assert.equal(dmgVsNorm.bossSlayer, false, '通常敵にはボス特攻が発動しないこと');
+    assert.equal(dmgVsBoss.bossSlayer, true, 'ボス敵にはボス特攻が発動すること');
+    assert.equal(
+      dmgVsBoss.damage,
+      Math.round(dmgVsNorm.damage * 1.3),
+      `ボスへの与ダメージが通常敵の1.30倍であること (norm=${dmgVsNorm.damage}, boss=${dmgVsBoss.damage})`
+    );
+    assert.ok(
+      bossRun.logs.some((l) => l.text.includes('ボス特攻+30%')),
+      '戦闘ログにボス特攻+30%が記録されること'
+    );
+
+    bossRun.phase = 'battle';
+    bossRun.activeUnitId = arB.id;
+    arB.buffs = [];
+    battleMod.executePlayerAction(bossRun, arB.clientId, 'quick_arrow', dummyBoss.id);
+    const arBossImp = bossRun.lastActionEvent.impacts.find((i) => i.targetId === dummyBoss.id);
+    assert.equal(arBossImp.bossSlayer, false, '他ジョブ（弓兵）にはボス特攻が発動しないこと');
+  } finally {
+    Math.random = origRandom;
+  }
+
+  // 46-3. パーティ撃破連動のラン内累積成長（HP+3%・ATK+3%／上限なし／階層跨ぎ維持／他メンバー・召喚・毒撃破対応）検証
+  const growthRun = battleMod.createRunState(
+    [
+      { clientId: 'SM-G', name: '成長剣士', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+      { clientId: 'SU-G', name: '相棒召喚士', jobId: 'summoner', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+    ],
+    [],
+    {},
+    'normal'
+  );
+  const gSword = growthRun.players.find((p) => p.clientId === 'SM-G');
+  const gSummoner = growthRun.players.find((p) => p.clientId === 'SU-G');
+  const gCarbuncle = growthRun.players.find((p) => p.isSummon && p.ownerId === gSummoner.id);
+  const initMaxHp = battleMod.getEffectiveStats(gSword).maxHp;
+  const initAtk = battleMod.getEffectiveStats(gSword).atk;
+  gSword.hp = initMaxHp - 20; // 少し削れた状態からHP増加分が加算されるかも確認
+
+  // ① 別メンバー（召喚士）が敵を1体撃破 → 剣士が1スタック成長（HP+3%・ATK+3%・現在HPも最大HP増加分だけ回復）
+  const e1 = growthRun.enemies[0];
+  e1.hp = 1;
+  e1.baseEvadeRate = 0;
+  const e2 = { ...e1, id: 'E-GROW-2', name: '成長試験2', hp: 1, maxHp: 50, alive: true, buffs: [] };
+  const e3 = { ...e1, id: 'E-GROW-3', name: '成長試験3', hp: 5, maxHp: 50, alive: true, buffs: [] };
+  const e4 = { ...e1, id: 'E-GROW-4', name: '生存ダミー', hp: 9999, maxHp: 9999, alive: true, buffs: [] };
+  growthRun.enemies = [e1, e2, e3, e4];
+  growthRun.phase = 'battle';
+  growthRun.activeUnitId = gSummoner.id;
+  const hpBeforeKill1 = gSword.hp;
+  battleMod.executePlayerAction(growthRun, gSummoner.clientId, 'spirit_shot', e1.id);
+  assert.equal(gSword.runKillStacks, 1, '味方の撃破で剣士の討伐成長スタックが1になること');
+  assert.equal(gSummoner.runKillStacks, 0, 'killGrowth未設定の他ジョブはスタックが増えないこと');
+  const effAfter1 = battleMod.getEffectiveStats(gSword);
+  assert.equal(effAfter1.maxHp, Math.round(gSword.baseMaxHp * 1.03), '1撃破で最大HPが+3%上昇すること');
+  assert.equal(effAfter1.atk, Math.round(gSword.baseAtk * 1.03), '1撃破でATKが+3%上昇すること');
+  assert.equal(gSword.hp, hpBeforeKill1 + (effAfter1.maxHp - initMaxHp), '最大HP増加分だけ現在HPも増加すること');
+
+  // ② 召喚獣が敵を1体撃破 → 剣士が2スタック成長
+  growthRun.phase = 'battle';
+  growthRun.activeUnitId = gCarbuncle.id;
+  gCarbuncle.gauge = 100;
+  const origRandG = Math.random;
+  try {
+    Math.random = () => 0.1;
+    battleMod.executeSummonTurn(growthRun);
+  } finally {
+    Math.random = origRandG;
+  }
+  assert.ok(gSword.runKillStacks >= 2, `召喚獣の撃破でも討伐成長が進むこと (stacks=${gSword.runKillStacks})`);
+
+  // ③ 毒ダメージによる敵撃破でも剣士が成長
+  const stacksBeforePoison = gSword.runKillStacks;
+  e3.hp = 5;
+  e3.alive = true;
+  e3.buffs = [{ type: 'poison', buffKey: 'poison:venom_edge', name: '猛毒', dotDamage: 30, turns: 2 }];
+  growthRun.phase = 'battle';
+  growthRun.activeUnitId = e3.id;
+  battleMod.executeEnemyTurn(growthRun);
+  assert.equal(e3.alive, false, '毒ダメージで敵が倒れること');
+  assert.equal(gSword.runKillStacks, stacksBeforePoison + 1, '毒撃破でも討伐成長が+1されること');
+
+  // ④ 上限なし（例：30体撃破で +90%）＆ 階層を跨いでも維持されること
+  gSword.runKillStacks = 30;
+  const eff30 = battleMod.getEffectiveStats(gSword);
+  assert.equal(eff30.killGrowthStacks, 30, '上限なしで30スタック到達できること');
+  assert.ok(Math.abs(eff30.killGrowthHpBonus - 0.90) < 1e-9, '30撃破でHP+90%であること');
+  assert.ok(Math.abs(eff30.killGrowthAtkBonus - 0.90) < 1e-9, '30撃破でATK+90%であること');
+  assert.equal(eff30.maxHp, Math.round(gSword.baseMaxHp * 1.90));
+  assert.equal(eff30.atk, Math.round(gSword.baseAtk * 1.90));
+  assert.ok(eff30.atk > initAtk * 1.8);
+
+  battleMod.setupFloorBattle(growthRun, 2);
+  assert.equal(gSword.runKillStacks, 30, '次階層へ進んでも討伐成長スタックが維持されること');
+  assert.equal(gSword.maxHp, Math.round(gSword.baseMaxHp * 1.90), '次階層でも成長後の最大HPが維持されること');
+
+  // 46-4. 恒久強化コスト -25% ＆ リセット返還の整合性検証
+  localStorage.clear();
+  storageMod.recordStatsAndCheckUnlocks({ gems: 100000 });
+  const hpDef = dataMod.PERMANENT_UPGRADES.find((u) => u.id === 'hp');
+  const normalCost0 = storageMod.getUpgradeCost(hpDef, 0, 'aegisknight');
+  const swordCost0 = storageMod.getUpgradeCost(hpDef, 0, 'swordmaster');
+  assert.equal(normalCost0, 15, '通常ジョブのHP Lv0→1コストが15であること');
+  assert.equal(swordCost0, Math.floor(15 * 0.75), '剣士のHP Lv0→1コストが25%割引(11)であること');
+
+  const normalBulk10 = storageMod.getUpgradeBulkCost(hpDef, 0, 10, 'aegisknight');
+  const swordBulk10 = storageMod.getUpgradeBulkCost(hpDef, 0, 10, 'swordmaster');
+  assert.ok(swordBulk10 < normalBulk10 && swordBulk10 > 0, `剣士の+10コストが通常より安いこと (${swordBulk10} < ${normalBulk10})`);
+
+  const gemsBeforeSmBuy = storageMod.loadSaveData().gems;
+  const smBuy = storageMod.purchaseUpgrade('swordmaster', 'hp', 10);
+  assert.equal(smBuy.ok, true);
+  assert.equal(smBuy.cost, swordBulk10, '購入時の消費魔石が剣士割引コストと一致すること');
+  assert.equal(smBuy.save.gems, gemsBeforeSmBuy - swordBulk10);
+
+  const smReset = storageMod.resetJobUpgrade('swordmaster', 'hp');
+  assert.equal(smReset.ok, true);
+  assert.equal(smReset.totalSpent, swordBulk10, 'リセット基準の累計消費が割引後コストと一致すること');
+  assert.equal(smReset.refundGems, Math.floor(swordBulk10 * 0.5), 'リセット返還額が割引後コストの50%であること（魔石増殖不可）');
+
+  // 46-5. 道中の獲得魔石 +20%（探索中商人利用可能額 ＆ クリア/自主/全滅持ち帰り魔石）検証
+  assert.equal(storageMod.computePlayerBaseStats({}, 'swordmaster').gemBonusRatio, 0.20, '剣士Lv0の基礎魔石ボーナスが+20%であること');
+  assert.equal(storageMod.computePlayerBaseStats({}, 'archer').gemBonusRatio, 0, '他ジョブLv0の基礎魔石ボーナスが0%であること');
+
+  const gemRun = battleMod.createRunState(
+    [
+      { clientId: 'SM-GEM', name: '稼ぎ剣士', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+      { clientId: 'AR-GEM', name: '標準弓兵', jobId: 'archer', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+    ],
+    [],
+    {},
+    'normal'
+  );
+  gemRun.floor = 4;
+  gemRun.maxClearedFloor = 4;
+  gemRun.runStats.kills = 12;
+  const smGemUnit = gemRun.players.find((p) => p.clientId === 'SM-GEM');
+  const arGemUnit = gemRun.players.find((p) => p.clientId === 'AR-GEM');
+
+  const baseGems100 = battleMod.previewCurrentBaseGems(gemRun, 'boss_clear'); // 4*2 + 12*1 = 20
+  assert.equal(baseGems100, 20);
+  assert.equal(battleMod.getAvailableRunGems(gemRun, 'AR-GEM'), 20, '標準ジョブの道中獲得魔石が20であること');
+  assert.equal(battleMod.getAvailableRunGems(gemRun, 'SM-GEM'), 24, '剣士の道中獲得魔石が+20%の24であること');
+  assert.equal(battleMod.computePlayerFinalGems(gemRun, arGemUnit, 'boss_clear'), 20);
+  assert.equal(battleMod.computePlayerFinalGems(gemRun, smGemUnit, 'boss_clear'), 24);
+  assert.equal(battleMod.computePlayerFinalGems(gemRun, arGemUnit, 'retreat'), 15);
+  assert.equal(battleMod.computePlayerFinalGems(gemRun, smGemUnit, 'retreat'), 18);
+  assert.equal(battleMod.computePlayerFinalGems(gemRun, arGemUnit, 'defeat'), 10);
+  assert.equal(battleMod.computePlayerFinalGems(gemRun, smGemUnit, 'defeat'), 12);
+
+  // 46-6. UI / RELEASE_NOTES 反映確認
+  assert.ok(appJs.includes('getJobUpgradeCostMul'), 'app.js が強化割引倍率UI表示に対応していること');
+  assert.ok(appJs.includes('killGrowthStacks'), 'app.js が討伐成長チップ＆詳細表示に対応していること');
+  assert.ok(appJs.includes('imp.bossSlayer'), 'app.js がボス特攻ポップアップ表示に対応していること');
+  assert.ok(
+    dataMod.RELEASE_NOTES[0].version === '1.0.34' &&
+      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('一閃')) &&
+      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('20%')),
+    'v1.0.34のRELEASE_NOTESに一閃と剣士特性が記録されていること'
+  );
+}
+
+console.log('✅ v1.0.34 剣士の差別化・専用スキル「一閃」を含む全検証に完全合格しました！');

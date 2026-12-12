@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.33';
+} from './data.js?v=1.0.34';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.33';
+} from './emojis.js?v=1.0.34';
 import {
   getSessionClientId,
   loadSaveData,
@@ -30,6 +30,7 @@ import {
   recordStatsAndCheckUnlocks,
   getJobUpgrades,
   getJobTotalUpgradeLevel,
+  getJobUpgradeCostMul,
   getUpgradeCost,
   getUpgradeBulkCost,
   getUpgradeTotalSpentGems,
@@ -45,7 +46,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.33';
+} from './storage.js?v=1.0.34';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,9 +77,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.33';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.33';
-import { sound } from './audio.js?v=1.0.33';
+} from './battle.js?v=1.0.34';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.34';
+import { sound } from './audio.js?v=1.0.34';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -1184,8 +1185,8 @@ function openUpgradeResetConfirmModal(jobId, upgradeId) {
   const curLv = Math.max(0, Math.floor(Number(jobUpgrades[upgradeId]) || 0));
   if (curLv <= 0) return;
 
-  const totalSpent = getUpgradeTotalSpentGems(def, curLv);
-  const refundGems = getUpgradeRefundGems(def, curLv);
+  const totalSpent = getUpgradeTotalSpentGems(def, curLv, jobId);
+  const refundGems = getUpgradeRefundGems(def, curLv, jobId);
   appState.upgradeResetTarget = { jobId, upgradeId };
 
   const mainEl = $('upgrade-reset-main');
@@ -3746,10 +3747,18 @@ function renderUpgradesTab() {
   const targetJob = JOBS[appState.upgradeTargetJobId] || JOBS.swordmaster;
   const targetUpgrades = getJobUpgrades(saveData, targetJob.id);
   const targetStats = computePlayerBaseStats(targetUpgrades, targetJob.id);
+  const upgradeCostMul = getJobUpgradeCostMul(targetJob.id);
+  const discountPct = upgradeCostMul < 1 ? Math.round((1 - upgradeCostMul) * 100) : 0;
+  const gemRatePct = Math.round((1 + (targetStats.gemBonusRatio || 0)) * 100);
 
   summaryBar.innerHTML = `
     <div>
       <strong>${targetJob.icon} ${escapeHtml(targetJob.name)}</strong> の個別強化中
+      ${
+        discountPct > 0
+          ? `<span class="role-tag" style="margin-left: 0.35rem;">🏷️ 必要魔石 -${discountPct}%</span>`
+          : ''
+      }
     </div>
     <div class="mini-stats-pills">
       <span class="stat-pill">HP<strong>${targetStats.maxHp}</strong></span>
@@ -3760,6 +3769,11 @@ function renderUpgradesTab() {
       )}%</span>
       <span class="stat-pill">会心威力<strong>${Math.round(targetStats.critDmg * 100)}%</strong></span>
       <span class="stat-pill">回避<strong>${Math.round((targetStats.evadeRate || 0) * 100)}%</strong></span>
+      ${
+        gemRatePct > 100
+          ? `<span class="stat-pill">魔石<strong>${gemRatePct}%</strong></span>`
+          : ''
+      }
     </div>
   `;
 
@@ -3778,11 +3792,11 @@ function renderUpgradesTab() {
   for (const def of PERMANENT_UPGRADES) {
     const lv = targetUpgrades[def.id] || 0;
     const isMax = lv >= def.maxLevel;
-    const cost = getUpgradeCost(def, lv);
+    const cost = getUpgradeCost(def, lv, targetJob.id);
     const canBuy1 = !isMax && saveData.gems >= cost;
-    const cost10 = getUpgradeBulkCost(def, lv, 10);
+    const cost10 = getUpgradeBulkCost(def, lv, 10, targetJob.id);
     const canShow10 = !isMax && lv + 10 <= def.maxLevel && saveData.gems >= cost10;
-    const cost100 = getUpgradeBulkCost(def, lv, 100);
+    const cost100 = getUpgradeBulkCost(def, lv, 100, targetJob.id);
     const canShow100 = !isMax && lv + 100 <= def.maxLevel && saveData.gems >= cost100;
 
     const card = document.createElement('div');
@@ -4332,6 +4346,19 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const overhealChipHtml = isOverhealed
     ? `<span class="buff-chip overheal-chip">💚 超過+${overhealAmt}</span>`
     : '';
+  const killStacks = !isSummon ? Math.max(0, Math.floor(Number(eff.killGrowthStacks) || 0)) : 0;
+  const killHpPct = Math.round((eff.killGrowthHpBonus || 0) * 100);
+  const killAtkPct = Math.round((eff.killGrowthAtkBonus || 0) * 100);
+  const killLabel =
+    killHpPct > 0 && killAtkPct > 0 && killHpPct === killAtkPct
+      ? `HP/ATK+${killAtkPct}%`
+      : [killHpPct > 0 ? `HP+${killHpPct}%` : '', killAtkPct > 0 ? `ATK+${killAtkPct}%` : '']
+          .filter(Boolean)
+          .join('・');
+  const killGrowthChipHtml =
+    killStacks > 0
+      ? `<span class="buff-chip">⚔️ 討伐×${killStacks}(${killLabel})</span>`
+      : '';
   const castChipHtml = p.pendingCast
     ? `<span class="cast-chip">🕯 詠唱中: ${escapeHtml(p.pendingCast.skillName)}${
         (p.pendingCast.remainingTurns || 1) > 1
@@ -4342,6 +4369,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const buffsHtml =
     dollTraitsHtml +
     overhealChipHtml +
+    killGrowthChipHtml +
     castChipHtml +
     (p.buffs || []).map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`).join('');
 
@@ -4916,6 +4944,22 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
     }
     if (eff.lifesteal > 0) parts.push(`吸収 ${Math.round(eff.lifesteal * 100)}%`);
     if (eff.turnRegenRatio > 0) parts.push(`再生 ${Math.round(eff.turnRegenRatio * 100)}%/T`);
+    if ((eff.bossDamageBonus || 0) > 0) {
+      parts.push(`ボス特攻 +${Math.round(eff.bossDamageBonus * 100)}%`);
+    }
+    if ((eff.killGrowthStacks || 0) > 0) {
+      parts.push(
+        `討伐成長 ×${eff.killGrowthStacks} (HP+${Math.round(
+          (eff.killGrowthHpBonus || 0) * 100
+        )}%・ATK+${Math.round((eff.killGrowthAtkBonus || 0) * 100)}%)`
+      );
+    }
+    if (!unit.isSummon) {
+      const gemMulPct = Math.round((1 + computeUnitGemBonusRatio(unit)) * 100);
+      if (gemMulPct > 100) {
+        parts.push(`獲得魔石 ${gemMulPct}%`);
+      }
+    }
     if (unit.isDoll || unit.unhealable) {
       parts.push('特性: ヘイト6倍 / 行動なし / 回復不可 / 階層跨ぎ維持');
     }
@@ -5970,16 +6014,17 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
     void unitEl.offsetWidth;
     unitEl.classList.add('unit-hit-shake');
 
+    const bossPrefix = imp.bossSlayer ? '👑特攻 ' : '';
     const txt = imp.isPoisonTick
       ? `☠️ 猛毒 -${imp.damage}`
       : imp.hitCount > 1
-      ? `${imp.hitCount}連射! -${imp.damage}${imp.critCount > 0 ? ` (CRIT×${imp.critCount})` : ''}`
+      ? `${bossPrefix}${imp.hitCount}連射! -${imp.damage}${imp.critCount > 0 ? ` (CRIT×${imp.critCount})` : ''}`
       : imp.isCrit
-      ? `CRIT! -${imp.damage}`
+      ? `${bossPrefix}CRIT! -${imp.damage}`
       : imp.guarded
       ? `軽減 -${imp.damage}`
-      : `-${imp.damage}`;
-    spawnFloatingText(unitEl, txt, imp.isCrit ? 'pop-crit' : 'pop-dmg');
+      : `${bossPrefix}-${imp.damage}`;
+    spawnFloatingText(unitEl, txt, imp.isCrit || imp.bossSlayer ? 'pop-crit' : 'pop-dmg');
   }
 
   if (imp.poisonApplied) {

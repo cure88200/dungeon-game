@@ -11,8 +11,8 @@ import {
   SHOP_ITEMS,
   CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.33';
-import { extractSingleEmoji } from './emojis.js?v=1.0.33';
+} from './data.js?v=1.0.34';
+import { extractSingleEmoji } from './emojis.js?v=1.0.34';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -283,33 +283,44 @@ export function recordStatsAndCheckUnlocks(statDeltas = {}) {
   return { save: saved, newlyUnlocked };
 }
 
-/** 恒久育成のコスト計算 */
-export function getUpgradeCost(upgradeDef, currentLevel) {
-  return upgradeDef.baseCost + upgradeDef.costStep * currentLevel;
+/** 指定ジョブの恒久強化コスト倍率を取得する（例：剣士は 0.75 = 必要魔石 -25%） */
+export function getJobUpgradeCostMul(jobId = null) {
+  if (!jobId) return 1;
+  const mul = Number(JOBS[jobId]?.upgradeCostMul);
+  if (!Number.isFinite(mul) || mul <= 0) return 1;
+  return mul;
+}
+
+/** 恒久育成のコスト計算（jobId 指定時はジョブ固有の割引倍率を適用） */
+export function getUpgradeCost(upgradeDef, currentLevel, jobId = null) {
+  const raw = upgradeDef.baseCost + upgradeDef.costStep * currentLevel;
+  const mul = getJobUpgradeCostMul(jobId);
+  if (mul === 1) return raw;
+  return Math.max(1, Math.floor(raw * mul));
 }
 
 /** 指定レベルから count 段階まとめて強化する際の合計消費魔石を算出 */
-export function getUpgradeBulkCost(upgradeDef, currentLevel, count = 1) {
+export function getUpgradeBulkCost(upgradeDef, currentLevel, count = 1, jobId = null) {
   const cnt = Math.floor(Number(count) || 0);
   const cur = Math.max(0, Math.floor(Number(currentLevel) || 0));
   if (!upgradeDef || cnt <= 0 || cur + cnt > upgradeDef.maxLevel) return Infinity;
   let total = 0;
   for (let i = 0; i < cnt; i++) {
-    total += getUpgradeCost(upgradeDef, cur + i);
+    total += getUpgradeCost(upgradeDef, cur + i, jobId);
   }
   return total;
 }
 
 /** Lv.0 から currentLevel までに累計投資された魔石数を算出 */
-export function getUpgradeTotalSpentGems(upgradeDef, currentLevel) {
+export function getUpgradeTotalSpentGems(upgradeDef, currentLevel, jobId = null) {
   const cur = Math.max(0, Math.floor(Number(currentLevel) || 0));
   if (!upgradeDef || cur <= 0) return 0;
-  return getUpgradeBulkCost(upgradeDef, 0, Math.min(cur, upgradeDef.maxLevel));
+  return getUpgradeBulkCost(upgradeDef, 0, Math.min(cur, upgradeDef.maxLevel), jobId);
 }
 
 /** 強化リセット時に返還される魔石数（累計消費の半分）を算出 */
-export function getUpgradeRefundGems(upgradeDef, currentLevel) {
-  return Math.floor(getUpgradeTotalSpentGems(upgradeDef, currentLevel) * 0.5);
+export function getUpgradeRefundGems(upgradeDef, currentLevel, jobId = null) {
+  return Math.floor(getUpgradeTotalSpentGems(upgradeDef, currentLevel, jobId) * 0.5);
 }
 
 /** 指定ジョブの恒久育成を count 段階（既定 1段階）購入する */
@@ -334,7 +345,7 @@ export function purchaseUpgrade(jobId, upgradeId, count = 1) {
     return { ok: false, reason: `最大レベル(${def.maxLevel})を超えるため強化できません`, save };
   }
 
-  const cost = getUpgradeBulkCost(def, curLv, cnt);
+  const cost = getUpgradeBulkCost(def, curLv, cnt, jobId);
   if (save.gems < cost) {
     return { ok: false, reason: '星屑の魔石が足りません', save };
   }
@@ -363,8 +374,8 @@ export function resetJobUpgrade(jobId, upgradeId) {
     return { ok: false, reason: '強化レベルが 0 のためリセットできません', save };
   }
 
-  const totalSpent = getUpgradeTotalSpentGems(def, curLv);
-  const refundGems = getUpgradeRefundGems(def, curLv);
+  const totalSpent = getUpgradeTotalSpentGems(def, curLv, jobId);
+  const refundGems = getUpgradeRefundGems(def, curLv, jobId);
   save.jobUpgrades[jobId][upgradeId] = 0;
   save.gems = Math.max(0, Math.round(Number(save.gems) || 0)) + refundGems;
   const saved = saveDataToStorage(save);
@@ -485,6 +496,7 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
   const critOverflow = Math.max(0, rawCritRate - maxCritRate);
   const pureCritDmg = base.critDmg + (mods.critDmgAdd ?? (jobId === 'trickster' ? 0.35 : 0));
   const baseAccuracy = Math.max(0.5, (base.accuracy ?? 1.0) + (mods.accuracyAdd || 0));
+  const jobGemBonusRatio = Math.max(0, Number(job.gemBonusAdd) || 0);
 
   return {
     maxHp: Math.max(10, Math.round(rawHp)),
@@ -498,7 +510,8 @@ export function computePlayerBaseStats(upgrades = {}, jobId = 'swordmaster') {
     critDmg: pureCritDmg + critOverflow * 0.5,
     evadeRate: Math.min(0.80, mods.evadeRate ?? base.evadeRate ?? 0.08),
     accuracy: baseAccuracy,
-    gemBonusRatio: luckLv * 0.1,
+    jobGemBonusRatio,
+    gemBonusRatio: luckLv * 0.1 + jobGemBonusRatio,
   };
 }
 

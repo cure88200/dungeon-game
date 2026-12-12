@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.33',
+  APP_VERSION: '1.0.34',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -82,13 +82,19 @@ export const JOBS = {
     id: 'swordmaster',
     name: '剣士',
     icon: '🗡️',
-    roleLabel: '連撃アタッカー',
+    roleLabel: '開拓・決戦アタッカー',
     initialUnlocked: true,
     statMods: { hpMul: 1.58, atkMul: 1.08, spdMul: 1.0, critAdd: 0.05, maxCritRate: 0.70, evadeRate: 0.10 },
-    passiveName: '剣気集中',
-    passiveDesc: '自身に攻撃力UPバフが付与されている間、与えるダメージがさらに +15% 上昇する。',
-    description: '高い基礎体力と二回行動コンボ・ゲージ遅延を備え、最初の探索から前線を支える王道剣士。',
-    starterSkills: ['slash', 'heavy_smash', 'double_act', 'delay_strike', 'guard'],
+    bossDamageBonus: 0.30,
+    killGrowth: { hpPerKill: 0.03, atkPerKill: 0.03, maxStacks: null },
+    upgradeCostMul: 0.75,
+    gemBonusAdd: 0.20,
+    passiveName: '剣気集中・開拓者の覇気',
+    passiveDesc:
+      '攻撃力UPバフ中さらにATK+15% ／ ボスへの与ダメ+30% ／ パーティで敵を1体倒すごとに探索中の最大HP・ATK+3%（上限なし） ／ 恒久強化の必要魔石-25% ＆ 道中の獲得魔石+20%。',
+    description:
+      '高い基礎体力と必中強撃『一閃』による自己剣気コンボに加え、討伐成長・ボス特攻・育成割引・獲得魔石ボーナスで開拓から決戦まで支える王道剣士。',
+    starterSkills: ['slash', 'issen', 'double_act', 'delay_strike', 'guard'],
   },
   shadowrunner: {
     id: 'shadowrunner',
@@ -225,16 +231,19 @@ export const SKILLS = {
     sfx: 'attack',
     starter: true,
   },
-  heavy_smash: {
-    id: 'heavy_smash',
-    name: 'ヘビースマッシュ',
-    icon: '💥',
-    category: '強攻撃',
+  issen: {
+    id: 'issen',
+    name: '一閃',
+    icon: '🗡️',
+    category: '必中強撃・剣気',
     targetType: 'enemy_single',
-    power: 1.8,
+    power: 1.75,
+    sureHit: true,
     cooldown: 2,
-    gaugeCost: 115,
-    description: '敵単体に ATK×1.8 の渾身の一撃！',
+    gaugeCost: 110,
+    selfBuff: { type: 'atk_up', name: '剣気(ATK+25%)', value: 0.25, turns: 2 },
+    description:
+      '回避を無視する必中の一閃で敵単体に ATK×1.75 の強撃を与え、攻撃後に2Tの間 ATK+25% の剣気を纏う！',
     sfx: 'heavy',
     starter: true,
   },
@@ -2462,6 +2471,14 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.34',
+    title: '剣士の差別化・専用スキル「🗡️ 一閃」＆ 固有特性を追加',
+    items: [
+      '剣士の「ヘビースマッシュ」を廃止し、回避を無視して敵単体に ATK×1.75 の必中強撃を与えつつ攻撃後に2ターンの攻撃力UP（ATK+25%）を自身へ付与する専用スキル「🗡️ 一閃」へ刷新しました。',
+      '剣士に固有特性を追加しました：ボスへの与ダメージ +30% ／ パーティの誰かが敵を1体倒すごとに探索中の最大HP +3%・ATK +3%（上限なし・階層を跨いで維持） ／ 恒久強化の必要魔石 -25% ／ 道中の獲得魔石 +20%。',
+    ],
+  },
   {
     version: '1.0.32',
     title: 'スキル調整（暗殺者「煙幕」仕様変更）',

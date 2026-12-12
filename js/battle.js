@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.33';
-import { computePlayerBaseStats } from './storage.js?v=1.0.33';
-import { extractSingleEmoji } from './emojis.js?v=1.0.33';
+} from './data.js?v=1.0.34';
+import { computePlayerBaseStats } from './storage.js?v=1.0.34';
+import { extractSingleEmoji } from './emojis.js?v=1.0.34';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -539,7 +539,12 @@ export function getEffectiveStats(unit) {
       totalDmgReduction: 0,
       healTakenMul: Math.max(0.1, healTakenMul),
       damageBonusMul: 1,
+      bossDamageBonus: 0,
+      killGrowthStacks: 0,
+      killGrowthHpBonus: 0,
+      killGrowthAtkBonus: 0,
       relicGemBonus: 0,
+      jobGemBonus: 0,
     };
   }
 
@@ -582,8 +587,22 @@ export function getEffectiveStats(unit) {
   const seraphCnt = relics.relic_seraph_wing || 0;
   const overloadCnt = relics.relic_overload_core || 0;
 
+  const jobDef = !unit.isSummon ? JOBS[unit.jobId] : null;
+  const killCfg = jobDef?.killGrowth || null;
+  const rawKillStacks = Math.max(0, Math.floor(Number(unit.runKillStacks) || 0));
+  const killGrowthStacks = killCfg
+    ? killCfg.maxStacks != null
+      ? Math.min(Math.max(0, Math.floor(Number(killCfg.maxStacks))), rawKillStacks)
+      : rawKillStacks
+    : 0;
+  const killGrowthHpBonus = killCfg ? killGrowthStacks * (Number(killCfg.hpPerKill) || 0) : 0;
+  const killGrowthAtkBonus = killCfg ? killGrowthStacks * (Number(killCfg.atkPerKill) || 0) : 0;
+  const bossDamageBonus = Math.max(0, Number(jobDef?.bossDamageBonus) || 0);
+  const jobGemBonus = Math.max(0, Number(jobDef?.gemBonusAdd) || 0);
+
   const hpMul =
     1 +
+    killGrowthHpBonus +
     vitalCnt * 0.25 +
     guardianCnt * 0.16 +
     bucklerCnt * 0.12 +
@@ -597,6 +616,7 @@ export function getEffectiveStats(unit) {
 
   let atkMul =
     1 +
+    killGrowthAtkBonus +
     powerCnt * 0.20 +
     idolCnt * 0.15 +
     scoutCapeCnt * 0.08 +
@@ -758,7 +778,12 @@ export function getEffectiveStats(unit) {
       quiverCnt * 0.08 +
       tomeCnt * 0.22 +
       overloadCnt * 0.28,
+    bossDamageBonus,
+    killGrowthStacks,
+    killGrowthHpBonus,
+    killGrowthAtkBonus,
     relicGemBonus: goldPouchCnt * 0.15,
+    jobGemBonus,
   };
 }
 
@@ -817,6 +842,7 @@ function createHumanPlayerObject(p, idx = 0) {
     pendingCast: null,
     copiedSkill: null,
     aimStacks: 0,
+    runKillStacks: 0,
     potions: initialItems.potion || 0,
     items: initialItems,
     broughtItems: { ...initialItems },
@@ -960,6 +986,67 @@ export function addLateJoinerToRun(state, participant) {
 /** 召喚ユニットを除いたプレイヤー本体のみを取得する */
 export function getHumanPlayers(state) {
   return (state.players || []).filter((p) => !p.isSummon);
+}
+
+/**
+ * パーティの誰かが敵を撃破した際のラン内累積成長（例：剣士の最大HP+3%・ATK+3%／上限なし）を適用する
+ * 将来的に全ジョブへ展開しやすいよう JOBS[jobId].killGrowth を参照する
+ */
+function applyPartyEnemyDefeatGrowth(state, impacts = null, defeatedCount = 1) {
+  const count = Math.max(0, Math.floor(Number(defeatedCount) || 0));
+  if (!state || count <= 0) return;
+
+  for (const p of getHumanPlayers(state)) {
+    const killCfg = JOBS[p.jobId]?.killGrowth;
+    if (!killCfg) continue;
+    const hpPerKill = Math.max(0, Number(killCfg.hpPerKill) || 0);
+    const atkPerKill = Math.max(0, Number(killCfg.atkPerKill) || 0);
+    if (hpPerKill <= 0 && atkPerKill <= 0) continue;
+
+    const prevStacks = Math.max(0, Math.floor(Number(p.runKillStacks) || 0));
+    const maxStacks =
+      killCfg.maxStacks != null ? Math.max(0, Math.floor(Number(killCfg.maxStacks))) : null;
+    const nextStacks =
+      maxStacks != null ? Math.min(maxStacks, prevStacks + count) : prevStacks + count;
+    if (nextStacks <= prevStacks) continue;
+
+    const oldEff = getEffectiveStats(p);
+    const oldMaxHp = Math.max(1, Number(oldEff.maxHp) || Number(p.maxHp) || 1);
+    p.runKillStacks = nextStacks;
+    const newEff = getEffectiveStats(p);
+    const newMaxHp = Math.max(1, Number(newEff.maxHp) || oldMaxHp);
+    p.maxHp = newMaxHp;
+
+    let hpGain = 0;
+    if (p.alive && p.hp > 0 && newMaxHp > oldMaxHp) {
+      hpGain = newMaxHp - oldMaxHp;
+      applyHealToUnit(p, newMaxHp, hpGain, p);
+    }
+
+    const hpPct = Math.round(nextStacks * hpPerKill * 100);
+    const atkPct = Math.round(nextStacks * atkPerKill * 100);
+    const growthLabel =
+      hpPct > 0 && atkPct > 0 && hpPct === atkPct
+        ? `HP/ATK+${atkPct}%`
+        : [hpPct > 0 ? `HP+${hpPct}%` : '', atkPct > 0 ? `ATK+${atkPct}%` : '']
+            .filter(Boolean)
+            .join('・');
+    if (Array.isArray(impacts)) {
+      impacts.push({
+        targetId: p.id,
+        targetName: p.name,
+        killGrowthStacks: nextStacks,
+        buffName: `⚔️討伐成長×${nextStacks}(${growthLabel})`,
+      });
+    }
+    appendBattleLog(
+      state,
+      `⚔️ ${p.name}の『討伐成長』×${nextStacks}！（探索中 ${growthLabel}${
+        hpGain > 0 ? `／HP+${hpGain}` : ''
+      }）`,
+      'buff'
+    );
+  }
 }
 
 /** 召喚獣（または身代わり人形）を生成・配置する（通常召喚は同種再共鳴＆最大2体まで／人形は複数召喚可能） */
@@ -2310,15 +2397,22 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
 
     for (const target of targets) {
       const effTarget = getEffectiveStats(target);
-      const hitChance = resolveHitChance(attackerAcc, effTarget.evadeRate || 0);
+      const isSureHit = Boolean(skill.sureHit);
+      const hitChance = isSureHit
+        ? 1.0
+        : resolveHitChance(attackerAcc, effTarget.evadeRate || 0);
       let dmg = 0;
       let isCrit = false;
       let critCount = 0;
       let landedHits = 0;
       const chargeBreakMul = target.isCharging && skill.delayAmount ? 1.3 : 1.0;
+      const bossSlayerMul =
+        target.isBoss && (effActor.bossDamageBonus || 0) > 0
+          ? 1 + effActor.bossDamageBonus
+          : 1.0;
 
       for (let h = 0; h < plannedHits; h++) {
-        if (Math.random() >= hitChance) {
+        if (!isSureHit && Math.random() >= hitChance) {
           continue;
         }
         landedHits += 1;
@@ -2334,6 +2428,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           effectivePower *
           (effActor.damageBonusMul || 1) *
           chargeBreakMul *
+          bossSlayerMul *
           variance;
         if (hitCrit) rawDmg *= resolvedCritDmg;
         dmg += Math.max(1, Math.round(rawDmg));
@@ -2397,6 +2492,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         targetName: target.name,
         damage: dmg,
         missed,
+        sureHit: isSureHit,
         hitChance,
         isCrit,
         hitCount: plannedHits,
@@ -2406,6 +2502,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         delayDecayPct: delayRes.decayPct,
         delayResisted: delayRes.resisted,
         chargeBreak: !missed && chargeBreakMul > 1,
+        bossSlayer: !missed && bossSlayerMul > 1,
         poisonApplied: Boolean(appliedPoisonInfo),
         poisonDamage: appliedPoisonInfo?.dotDamage || 0,
         poisonTurns: appliedPoisonInfo?.turns || 0,
@@ -2413,6 +2510,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       });
 
       const castTag = isCastRelease ? '[詠唱発動] ' : '';
+      const sureHitText = !missed && isSureHit ? ' [必中]' : '';
+      const bossSlayerText =
+        !missed && bossSlayerMul > 1
+          ? ` (👑ボス特攻+${Math.round(effActor.bossDamageBonus * 100)}%)`
+          : '';
       const delayText = delayRes.resisted
         ? ' (遅延耐性により無効!)'
         : totalDelayApplied > 0
@@ -2435,14 +2537,14 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         const multiCritText = critCount > 0 ? `【CRITICAL ×${critCount}!】` : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${delayText}${poisonText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』${sureHitText}(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${bossSlayerText}${delayText}${poisonText}`,
           isCrit ? 'crit' : 'player'
         );
       } else {
         const critText = isCrit ? '【CRITICAL!】' : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』！ ${target.name}に ${dmg} ダメージ！${critText}${delayText}${poisonText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』${sureHitText}！ ${target.name}に ${dmg} ダメージ！${critText}${bossSlayerText}${delayText}${poisonText}`,
           isCrit ? 'crit' : 'player'
         );
       }
@@ -2513,12 +2615,17 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
             const variance = 0.92 + Math.random() * 0.16;
             const chaseCrit = Math.random() < effActor.critRate;
             if (chaseCrit) anyCrit = true;
+            const chaseBossMul =
+              re.isBoss && (effActor.bossDamageBonus || 0) > 0
+                ? 1 + effActor.bossDamageBonus
+                : 1.0;
             const chaseDmg = Math.max(
               1,
               Math.round(
                 effActor.atk *
                   0.85 *
                   effActor.damageBonusMul *
+                  chaseBossMul *
                   variance *
                   (chaseCrit ? effActor.critDmg : 1)
               )
@@ -2530,6 +2637,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
               re.gauge = 0;
               chaseDefeated = true;
               killsThisAction += 1;
+              state.runStats.kills += 1;
             }
             totalDamageDealt += chaseDmg;
             if (chaseDmg > maxSingleDamageDealt) maxSingleDamageDealt = chaseDmg;
@@ -2676,6 +2784,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         appendBattleLog(state, `🎲 運命のカード【星車】発動！ 味方全体の行動ゲージが +35 加速！`, 'buff');
       }
     }
+
+    // パーティ撃破連動のラン内累積成長（例：剣士の討伐ごとに最大HP+3%・ATK+3%）
+    if (killsThisAction > 0) {
+      applyPartyEnemyDefeatGrowth(state, impacts, killsThisAction);
+    }
   }
 
   // 2. 回復・味方加速・バフ処理（攻撃スキルに付随する selfBuff も必ず術者本人へ適用する）
@@ -2815,6 +2928,14 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       appendBattleLog(
         state,
         `⚜️ ${actor.name}は『${skill.name}』を発動！ 敵の攻撃を引きつけ完全無敵になった！`,
+        'buff'
+      );
+    } else if (skill.id === 'issen') {
+      appendBattleLog(
+        state,
+        `🗡️ ${actor.name}は『${skill.name}』の余勢で剣気を纏った！（ATK+25% 2T${
+          actor.jobId === 'swordmaster' ? '／剣気集中でさらにATK+15%' : ''
+        }）`,
         'buff'
       );
     } else if (!skill.isCopiedSkill) {
@@ -3105,6 +3226,7 @@ export function executeEnemyTurn(state) {
     );
     if (poisonDefeated) {
       appendBattleLog(state, `✨ 猛毒の侵食で ${actor.name} を撃破した！`, 'kill');
+      applyPartyEnemyDefeatGrowth(state, impacts, 1);
       state.actionSeq += 1;
       state.lastActionEvent = {
         seq: state.actionSeq,
@@ -3618,6 +3740,11 @@ export function executeSummonTurn(state) {
     }
   }
 
+  // パーティ撃破連動のラン内累積成長（召喚獣による撃破もカウント）
+  if (killsThisAction > 0) {
+    applyPartyEnemyDefeatGrowth(state, impacts, killsThisAction);
+  }
+
   // カーバンクルは攻撃後に最も傷ついた味方を15%癒やす（回復不可の人形は除外）
   if (carbuncleHealAlly) {
     const hurtAllies = state.players.filter(
@@ -4088,12 +4215,18 @@ export function selectPlayerReward(state, clientId, optionIndex) {
 }
 
 /**
- * プレイヤーの個人獲得魔石ボーナス倍率（恒久ステータス＋所持レリック）を返す
+ * プレイヤーの個人獲得魔石ボーナス倍率（ジョブ固有＋恒久ステータス＋所持レリック）を返す
  */
 export function computeUnitGemBonusRatio(unit) {
   if (!unit) return 0;
   const eff = getEffectiveStats(unit);
-  return (unit.gemBonusRatio || 0) + (eff.relicGemBonus || 0);
+  const baseGemBonus =
+    unit.gemBonusRatio !== undefined
+      ? Number(unit.gemBonusRatio) || 0
+      : !unit.isSummon
+      ? Number(JOBS[unit.jobId]?.gemBonusAdd) || 0
+      : 0;
+  return baseGemBonus + (eff.relicGemBonus || 0);
 }
 
 /**
