@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.35';
-import { computePlayerBaseStats } from './storage.js?v=1.0.35';
-import { extractSingleEmoji } from './emojis.js?v=1.0.35';
+} from './data.js?v=1.0.36';
+import { computePlayerBaseStats } from './storage.js?v=1.0.36';
+import { extractSingleEmoji } from './emojis.js?v=1.0.36';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -4960,4 +4960,114 @@ export function removePlayerFromRun(state, targetClientId) {
   }
 
   return { ok: true, targetName };
+}
+
+/**
+ * 代理操作中・切断中のメンバーについて、報酬選択・ボス部屋前イベント・ボス討伐後続行選択の未完了ステップを自動代行進行する
+ * @returns {{ resolvedCount: number, resolvedClientIds: string[] }}
+ */
+export function resolveProxyPendingPhases(state, proxyClientIds = [], hostClientId = null) {
+  if (!state || !Array.isArray(proxyClientIds) || proxyClientIds.length === 0) {
+    return { resolvedCount: 0, resolvedClientIds: [] };
+  }
+  const targetIds = Array.from(
+    new Set(proxyClientIds.filter((cid) => Boolean(cid) && cid !== hostClientId))
+  );
+  if (targetIds.length === 0) {
+    return { resolvedCount: 0, resolvedClientIds: [] };
+  }
+
+  let resolvedCount = 0;
+  const resolvedSet = new Set();
+
+  // reward -> pre_boss_event / continue_choice への連鎖遷移も含め、有界ループで安全に解決
+  for (let pass = 0; pass < 4; pass++) {
+    let progressedThisPass = false;
+
+    if (state.phase === 'reward') {
+      for (const cid of targetIds) {
+        if (state.phase !== 'reward') break;
+        const humanPlayers = getHumanPlayers(state);
+        const inParty = humanPlayers.some((p) => p.clientId === cid);
+        if (!inParty || state.rewardSelections?.[cid]) continue;
+
+        const opts = state.rewardChoices?.[cid] || [];
+        if (opts.length > 0) {
+          const res = selectPlayerReward(state, cid, 0);
+          if (res.ok) {
+            resolvedCount += 1;
+            resolvedSet.add(cid);
+            progressedThisPass = true;
+          }
+        } else {
+          // 選択肢が空になる極端なエッジケースでも進行不能にならないようスキップ確定
+          state.rewardSelections = state.rewardSelections || {};
+          state.rewardSelections[cid] = { id: 'skip', icon: '✓', name: 'スキップ' };
+          resolvedCount += 1;
+          resolvedSet.add(cid);
+          progressedThisPass = true;
+          if (humanPlayers.every((p) => Boolean(state.rewardSelections?.[p.clientId]))) {
+            if (state.lastBossReward) {
+              state.phase = 'continue_choice';
+              state.continueVotes = {};
+              appendBattleLog(
+                state,
+                `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
+                'system'
+              );
+            } else if (shouldTriggerPreBossEvent(state)) {
+              enterPreBossEvent(state);
+            } else {
+              setupFloorBattle(state, state.floor + 1);
+            }
+          }
+        }
+      }
+    } else if (state.phase === 'pre_boss_event' && state.preBossEvent) {
+      for (const cid of targetIds) {
+        if (state.phase !== 'pre_boss_event' || !state.preBossEvent) break;
+        const inParty = getHumanPlayers(state).some((p) => p.clientId === cid);
+        if (!inParty || state.preBossEvent.completedPlayers?.[cid]) continue;
+
+        if (
+          state.preBossEvent.kind === 'chest' &&
+          !state.preBossEvent.resultsByPlayer?.[cid]
+        ) {
+          const chests = state.preBossEvent.chests || [];
+          let freeIdx = chests.findIndex(
+            (c) => Number(c.cost) === 0 && c.category === 'free_random'
+          );
+          if (freeIdx < 0) freeIdx = chests.findIndex((c) => Number(c.cost) === 0);
+          if (freeIdx >= 0) {
+            openPreBossChest(state, cid, freeIdx);
+          }
+        }
+        const res = finishPreBossEvent(state, cid);
+        if (res.ok) {
+          resolvedCount += 1;
+          resolvedSet.add(cid);
+          progressedThisPass = true;
+        }
+      }
+    } else if (state.phase === 'continue_choice') {
+      const hostVote = hostClientId ? state.continueVotes?.[hostClientId] : null;
+      if (hostVote) {
+        for (const cid of targetIds) {
+          if (state.phase !== 'continue_choice') break;
+          const inParty = getHumanPlayers(state).some((p) => p.clientId === cid);
+          if (!inParty || state.continueVotes?.[cid]) continue;
+          const res = chooseContinueOrClear(state, cid, hostVote, false);
+          if (res.ok) {
+            resolvedCount += 1;
+            resolvedSet.add(cid);
+            progressedThisPass = true;
+          }
+        }
+      }
+    }
+
+    if (!progressedThisPass) break;
+  }
+
+  return { resolvedCount, resolvedClientIds: [...resolvedSet] };
 }

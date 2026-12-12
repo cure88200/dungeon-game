@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.35', 'APP_VERSION が 1.0.35 であること');
-assert.ok(html.includes('v1.0.35'), 'index.html に v1.0.35 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.0.35'), 'CSSキャッシュバスターが v1.0.35 であること');
-assert.ok(html.includes('./js/app.js?v=1.0.35'), 'JSキャッシュバスターが v1.0.35 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.36', 'APP_VERSION が 1.0.36 であること');
+assert.ok(html.includes('v1.0.36'), 'index.html に v1.0.36 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.0.36'), 'CSSキャッシュバスターが v1.0.36 であること');
+assert.ok(html.includes('./js/app.js?v=1.0.36'), 'JSキャッシュバスターが v1.0.36 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,16 +324,16 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.35)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.36)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.0.35', `${file} のモジュールインポートバージョンが 1.0.35 であること (${m[0]})`);
+    assert.equal(m[1], '1.0.36', `${file} のモジュールインポートバージョンが 1.0.36 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.35・1.0.33は非収録維持)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.35 据え置き・1.0.36バグ修正は非収録)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 16, 'RELEASE_NOTES が定義されていること');
 assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.35', '最新リリースノートが 1.0.35 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
@@ -3821,11 +3821,108 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   const assetRes = await assetResPromise;
   assert.equal(await assetRes.text(), `CACHED:./js/app.js?v=${dataMod.GAME_CONFIG.APP_VERSION}`);
 
+  const note1035 = dataMod.RELEASE_NOTES.find((r) => r.version === '1.0.35');
   assert.ok(
-    dataMod.RELEASE_NOTES[0].version === '1.0.35' &&
-      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('PWA')),
+    note1035 && note1035.items.some((t) => t.includes('PWA')),
     'v1.0.35のRELEASE_NOTESにPWA対応が記載されていること'
   );
 }
 
-console.log('✅ v1.0.35 PWA対応（マニフェスト・アイコン・SWオフライン動作）を含む全検証に完全合格しました！');
+// 48. v1.0.36 マルチプレイ時のリザルト／報酬／ボス部屋前イベント／続行選択の代理進行修正検証
+{
+  const hostP = { clientId: 'H-PX', name: 'ホスト剣士', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } };
+  const guestP = { clientId: 'G-PX', name: '代理ゲスト', jobId: 'archer', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } };
+
+  // 48-1. 戦闘終了後の報酬リザルト画面 (reward) で既に代理中のゲストが自動代行され、ホスト選択後に即次階へ進むこと
+  const run1 = battleMod.createRunState([hostP, guestP], dataMod.getInitialUnlockedIds(), {}, 'normal');
+  // 敵を全滅させて reward フェーズへ遷移
+  run1.enemies.forEach((e, idx) => {
+    if (idx === 0) {
+      e.hp = 1;
+      e.baseEvadeRate = 0;
+    } else {
+      e.hp = 0;
+      e.alive = false;
+    }
+  });
+  run1.phase = 'battle';
+  run1.activeUnitId = 'H-PX';
+  battleMod.executePlayerAction(run1, 'H-PX', 'issen', run1.enemies[0].id);
+  assert.equal(run1.phase, 'reward', '敵全滅後に報酬選択画面(reward)へ入ること');
+  assert.equal(run1.rewardSelections['G-PX'], undefined);
+
+  const pxRes1 = battleMod.resolveProxyPendingPhases(run1, ['G-PX'], 'H-PX');
+  assert.equal(pxRes1.resolvedCount, 1, '代理中ゲストの報酬選択が自動代行されること');
+  assert.ok(run1.rewardSelections['G-PX'], '代理中ゲストの報酬が確定していること');
+  assert.equal(run1.rewardSelections['H-PX'], undefined, 'ホスト自身の報酬選択は勝手に進まないこと');
+  assert.equal(run1.phase, 'reward', 'ホスト未選択のうちは reward に留まること');
+
+  const hostPick1 = battleMod.selectPlayerReward(run1, 'H-PX', 0);
+  assert.equal(hostPick1.ok, true);
+  assert.equal(hostPick1.allSelected, true);
+  assert.equal(run1.phase, 'battle', 'ホストが選択した瞬間に次階層へ進むこと');
+  assert.equal(run1.floor, 2);
+
+  // 48-2. Floor 4 報酬→ボス部屋前イベント(pre_boss_event) への連鎖遷移でも代理中ゲストが自動代行されること
+  battleMod.setupFloorBattle(run1, 4);
+  run1.enemies.forEach((e, idx) => {
+    if (idx === 0) {
+      e.hp = 1;
+      e.baseEvadeRate = 0;
+    } else {
+      e.hp = 0;
+      e.alive = false;
+    }
+  });
+  run1.phase = 'battle';
+  run1.activeUnitId = 'H-PX';
+  run1.players.find((p) => p.clientId === 'H-PX').cooldowns = {};
+  battleMod.executePlayerAction(run1, 'H-PX', 'issen', run1.enemies[0].id);
+  assert.equal(run1.phase, 'reward');
+
+  // ホストが先に報酬選択した後に代理進行を実行 → reward解決→pre_boss_eventへ遷移→pre_boss_eventの代理完了まで連鎖解決
+  battleMod.selectPlayerReward(run1, 'H-PX', 0);
+  const pxRes4 = battleMod.resolveProxyPendingPhases(run1, ['G-PX'], 'H-PX');
+  assert.equal(pxRes4.resolvedCount, 2, 'reward と pre_boss_event の2段階を連鎖で代行進行すること');
+  assert.equal(run1.phase, 'pre_boss_event', 'ボス部屋前イベントへ遷移しホストの操作を待つこと');
+  assert.equal(run1.preBossEvent.completedPlayers['G-PX'], true, '代理中ゲストがボス部屋前イベントで完了済みになること');
+  assert.equal(Boolean(run1.preBossEvent.completedPlayers['H-PX']), false, 'ホストは自由に商人／宝箱を操作できること');
+
+  const hostProceed4 = battleMod.finishPreBossEvent(run1, 'H-PX');
+  assert.equal(hostProceed4.ok, true);
+  assert.equal(hostProceed4.allDone, true);
+  assert.equal(run1.phase, 'battle', 'ホスト準備完了で即5Fボス戦へ進むこと');
+  assert.equal(run1.floor, 5);
+
+  // 48-3. 選択肢が空のエッジケースでも代理進行がデッドロックせずスキップ完了すること
+  run1.phase = 'reward';
+  run1.lastBossReward = true;
+  run1.rewardChoices = { 'H-PX': [{ kind: 'relic', id: 'relic_power_ring', icon: '💍', name: '力の指輪' }], 'G-PX': [] };
+  run1.rewardSelections = {};
+  const emptyPick = battleMod.resolveProxyPendingPhases(run1, ['G-PX'], 'H-PX');
+  assert.equal(emptyPick.resolvedCount, 1, '空候補でもスキップで代行進行できること');
+  assert.equal(run1.rewardSelections['G-PX']?.id, 'skip');
+  battleMod.selectPlayerReward(run1, 'H-PX', 0);
+  assert.equal(run1.phase, 'continue_choice', 'ボス報酬後に続行選択へ進むこと');
+
+  // 48-4. continue_choice でホスト未投票のうちは勝手に遷移せず、ホスト選択で即座にリザルトへ進めること
+  const contRes = battleMod.resolveProxyPendingPhases(run1, ['G-PX'], 'H-PX');
+  assert.equal(contRes.resolvedCount, 0, 'ホスト未選択の continue_choice を勝手に確定させないこと');
+  assert.equal(run1.phase, 'continue_choice');
+  battleMod.chooseContinueOrClear(run1, 'H-PX', 'clear', true);
+  assert.equal(run1.phase, 'result', 'ホストの帰還クリア選択で即リザルト画面へ遷移すること');
+
+  // 48-5. app.js 側の修正箇所（既存代理中への再クリック許可・ホスト更新時自動代行・続行画面ボタン・ゲスト帰還前清算）検証
+  assert.ok(appJs.includes('resolvePendingPhasesForAllProxyMembers'), 'onHostGameStateUpdated で代理中メンバーを一括自動進行すること');
+  assert.ok(appJs.includes('if (wasSame && !resolvedNow) return;'), '既に代理操作ONでも未解決フェーズがあれば代理進行を実行すること');
+  assert.ok(
+    appJs.includes('appendOverlayMemberHostActions(wrap, p)'),
+    '続行選択画面にも代理進行・退出ボタンを配置していること'
+  );
+  assert.ok(
+    appJs.includes("if (appState.gameState?.phase === 'result' && !appState.resultProcessedForRun)"),
+    'ゲストがリザルト演出中にホスト帰還を受信しても魔石清算してからロビーへ戻ること'
+  );
+}
+
+console.log('✅ v1.0.36 マルチプレイ時のリザルト／報酬画面代理進行修正を含む全検証に完全合格しました！');
