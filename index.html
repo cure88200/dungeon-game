@@ -2,24 +2,36 @@
 <html lang="ja" data-theme="dark-hc">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
+  <meta id="meta-theme-color" name="theme-color" content="#0a0c10" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Dungeon" />
   <title>Dungeon</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <script>
     (function () {
       try {
         var saved = localStorage.getItem('yuru_rogue_hc_theme_v1');
         var theme = saved === 'light-hc' ? 'light-hc' : 'dark-hc';
+        var bg = theme === 'light-hc' ? '#ffffff' : '#0a0c10';
         var root = document.documentElement;
         root.dataset.theme = theme;
         root.style.colorScheme = theme === 'light-hc' ? 'light' : 'dark';
-        root.style.backgroundColor = theme === 'light-hc' ? '#ffffff' : '#0a0c10';
+        root.style.backgroundColor = bg;
+        var metaTheme = document.getElementById('meta-theme-color');
+        if (metaTheme) metaTheme.setAttribute('content', bg);
       } catch (_) {
         document.documentElement.dataset.theme = 'dark-hc';
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.34" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.35" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -745,7 +757,16 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.34</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.35</span>
+    </button>
+    <button
+      id="btn-pwa-install"
+      class="app-pwa-install-btn hidden"
+      type="button"
+      title="ホーム画面・アプリとして追加"
+      aria-label="このゲームをアプリとしてインストール"
+    >
+      📲 アプリ追加
     </button>
   </footer>
 
@@ -1023,6 +1044,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.34"></script>
+  <script type="module" src="./js/app.js?v=1.0.35"></script>
 </body>
 </html>

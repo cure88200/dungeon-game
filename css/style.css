@@ -171,7 +171,7 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem 0.8rem;
-  padding: 0.48rem 1.2rem;
+  padding: calc(0.48rem + env(safe-area-inset-top, 0px)) 1.2rem 0.48rem;
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
   position: sticky;
@@ -312,7 +312,12 @@ code {
 .app-footer {
   width: 100%;
   margin-top: auto;
-  padding: 0.45rem 1rem 0.65rem;
+  padding: 0.45rem 1rem calc(0.65rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   text-align: center;
   font-family: var(--font-mono);
   font-size: 0.72rem;
@@ -370,6 +375,28 @@ code {
 .app-version-btn:hover::after,
 .app-version-btn:focus-visible::after {
   color: var(--fg-emphasis);
+}
+
+.app-pwa-install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.24rem 0.72rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-emphasis);
+  background: var(--bg-overlay);
+  color: var(--fg-emphasis);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.app-pwa-install-btn:hover,
+.app-pwa-install-btn:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--fg-emphasis);
 }
 
 .stage-column {

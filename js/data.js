@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.34',
+  APP_VERSION: '1.0.35',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -2471,6 +2471,14 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.35',
+    title: 'PWA（ホーム画面追加 ＆ オフラインソロプレイ）対応',
+    items: [
+      'PWA（Progressive Web App）に対応し、スマートフォンやPCのホーム画面へアプリとして追加できるようになりました（専用アイコン・マニフェスト・テーマ連動ステータスバー色対応）。',
+      'Service Worker によるコア資産のキャッシュに対応し、オフライン環境でもソロプレイが可能になりました（更新時は最新バージョンへ自動切り替え）。',
+    ],
+  },
   {
     version: '1.0.34',
     title: '剣士の差別化・専用スキル「🗡️ 一閃」＆ 固有特性を追加',

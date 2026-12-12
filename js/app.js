@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.34';
+} from './data.js?v=1.0.35';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.34';
+} from './emojis.js?v=1.0.35';
 import {
   getSessionClientId,
   loadSaveData,
@@ -46,7 +46,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.34';
+} from './storage.js?v=1.0.35';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -77,9 +77,9 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.34';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.34';
-import { sound } from './audio.js?v=1.0.34';
+} from './battle.js?v=1.0.35';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.35';
+import { sound } from './audio.js?v=1.0.35';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -204,10 +204,107 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = currentTheme;
   document.documentElement.style.colorScheme = currentTheme === 'light-hc' ? 'light' : 'dark';
   document.documentElement.style.backgroundColor = '';
+  const metaTheme = $('meta-theme-color');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', currentTheme === 'light-hc' ? '#ffffff' : '#0a0c10');
+  }
   localStorage.setItem(THEME_STORAGE_KEY, currentTheme);
   const btn = $('btn-theme-toggle');
   if (btn) {
     btn.textContent = currentTheme === 'dark-hc' ? 'Dark' : 'Light';
+  }
+}
+
+// ==================== PWA（Service Worker 登録 ＆ インストール導線） ====================
+let deferredPwaInstallPrompt = null;
+
+function isPwaStandaloneMode() {
+  try {
+    return Boolean(
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        window.navigator?.standalone === true
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function updatePwaInstallButtonVisibility() {
+  const btn = $('btn-pwa-install');
+  if (!btn) return;
+  const canShow = Boolean(deferredPwaInstallPrompt) && !isPwaStandaloneMode();
+  btn.classList.toggle('hidden', !canShow);
+}
+
+function initPwaSupport() {
+  const installBtn = $('btn-pwa-install');
+  if (installBtn) {
+    installBtn.addEventListener('click', async () => {
+      if (!deferredPwaInstallPrompt) return;
+      sound.play('click');
+      const promptEvt = deferredPwaInstallPrompt;
+      deferredPwaInstallPrompt = null;
+      updatePwaInstallButtonVisibility();
+      try {
+        await promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          showToast('📲 アプリ追加', 'ホーム画面への追加を開始しました！', false, 3200);
+        }
+      } catch (err) {
+        console.warn('PWAインストールプロンプト実行エラー:', err);
+      }
+    });
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPwaInstallPrompt = e;
+    updatePwaInstallButtonVisibility();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPwaInstallPrompt = null;
+    updatePwaInstallButtonVisibility();
+    showToast('📲 インストール完了', 'アプリとして追加されました！', false, 3500);
+  });
+
+  updatePwaInstallButtonVisibility();
+
+  // Service Worker 登録（HTTPS または localhost 環境で有効化）
+  const isLocalHost =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname === '[::1]';
+  if ('serviceWorker' in navigator && (window.isSecureContext || isLocalHost)) {
+    const registerSw = () => {
+      navigator.serviceWorker
+        .register('./sw.js', { scope: './' })
+        .then((reg) => {
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                showToast(
+                  '✨ 最新版が利用可能です',
+                  '次回起動または再読み込みで最新バージョンが反映されます。',
+                  false,
+                  4800
+                );
+              }
+            });
+          });
+        })
+        .catch((err) => {
+          console.warn('Service Worker の登録をスキップしました:', err);
+        });
+    };
+    if (document.readyState === 'complete') {
+      registerSw();
+    } else {
+      window.addEventListener('load', registerSw, { once: true });
+    }
   }
 }
 
@@ -316,6 +413,7 @@ window.addEventListener('DOMContentLoaded', () => {
   updateMuteButtonUI();
   updateVibrateButtonUI();
   updateBattlePrefButtonsUI();
+  initPwaSupport();
 
   const verEl = $('app-version-label');
   if (verEl && GAME_CONFIG.APP_VERSION) {

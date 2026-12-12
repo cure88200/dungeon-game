@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.34', 'APP_VERSION が 1.0.34 であること');
-assert.ok(html.includes('v1.0.34'), 'index.html に v1.0.34 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.0.34'), 'CSSキャッシュバスターが v1.0.34 であること');
-assert.ok(html.includes('./js/app.js?v=1.0.34'), 'JSキャッシュバスターが v1.0.34 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.35', 'APP_VERSION が 1.0.35 であること');
+assert.ok(html.includes('v1.0.35'), 'index.html に v1.0.35 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.0.35'), 'CSSキャッシュバスターが v1.0.35 であること');
+assert.ok(html.includes('./js/app.js?v=1.0.35'), 'JSキャッシュバスターが v1.0.35 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.34)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.35)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.0.34', `${file} のモジュールインポートバージョンが 1.0.34 であること (${m[0]})`);
+    assert.equal(m[1], '1.0.35', `${file} のモジュールインポートバージョンが 1.0.35 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.34・1.0.33は非収録維持)
-assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 15, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.34', '最新リリースノートが 1.0.34 であること');
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.35・1.0.33は非収録維持)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 16, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.35', '最新リリースノートが 1.0.35 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -3636,12 +3636,196 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(appJs.includes('getJobUpgradeCostMul'), 'app.js が強化割引倍率UI表示に対応していること');
   assert.ok(appJs.includes('killGrowthStacks'), 'app.js が討伐成長チップ＆詳細表示に対応していること');
   assert.ok(appJs.includes('imp.bossSlayer'), 'app.js がボス特攻ポップアップ表示に対応していること');
+  const note1034 = dataMod.RELEASE_NOTES.find((r) => r.version === '1.0.34');
   assert.ok(
-    dataMod.RELEASE_NOTES[0].version === '1.0.34' &&
-      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('一閃')) &&
-      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('20%')),
+    note1034 &&
+      note1034.items.some((t) => t.includes('一閃')) &&
+      note1034.items.some((t) => t.includes('20%')),
     'v1.0.34のRELEASE_NOTESに一閃と剣士特性が記録されていること'
   );
 }
 
-console.log('✅ v1.0.34 剣士の差別化・専用スキル「一閃」を含む全検証に完全合格しました！');
+// 47. v1.0.35 PWA対応（manifest.webmanifest / アイコンPNG検証 / Service Worker ライフサイクル＆オフラインフォールバック）検証
+{
+  const manifestPath = path.join(ROOT, 'manifest.webmanifest');
+  assert.ok(fs.existsSync(manifestPath), 'manifest.webmanifest が存在すること');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(manifest.name, 'Dungeon', 'manifest.name が Dungeon であること');
+  assert.equal(manifest.short_name, 'Dungeon', 'manifest.short_name が Dungeon であること');
+  assert.equal(manifest.start_url, './', 'GitHub Pagesサブパス互換のため start_url が相対パス ./ であること');
+  assert.equal(manifest.scope, './', 'scope が相対パス ./ であること');
+  assert.equal(manifest.display, 'standalone', 'display が standalone であること');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3, 'PWAアイコンが定義されていること');
+
+  const checkPngDimensions = (relFile, expectedW, expectedH) => {
+    const abs = path.join(ROOT, relFile);
+    assert.ok(fs.existsSync(abs), `${relFile} が存在すること`);
+    const buf = fs.readFileSync(abs);
+    assert.ok(buf.length > 24, `${relFile} が有効なファイルサイズであること`);
+    // PNG magic bytes: 89 50 4E 47 0D 0A 1A 0A
+    assert.equal(buf[0], 0x89);
+    assert.equal(buf[1], 0x50);
+    assert.equal(buf[2], 0x4e);
+    assert.equal(buf[3], 0x47);
+    const w = buf.readUInt32BE(16);
+    const h = buf.readUInt32BE(20);
+    assert.equal(w, expectedW, `${relFile} の幅が ${expectedW}px であること (got ${w})`);
+    assert.equal(h, expectedH, `${relFile} の高さが ${expectedH}px であること (got ${h})`);
+  };
+
+  for (const ic of manifest.icons) {
+    assert.ok(ic.src.startsWith('./icons/'), `アイコンパスが相対 ./icons/ であること (${ic.src})`);
+    assert.ok(fs.existsSync(path.join(ROOT, ic.src)), `アイコン実ファイルが存在すること (${ic.src})`);
+    assert.notEqual(ic.purpose, 'any maskable', 'purpose に any と maskable を混在させないこと');
+  }
+  assert.ok(manifest.icons.some((ic) => ic.purpose === 'any' && ic.sizes === '192x192'));
+  assert.ok(manifest.icons.some((ic) => ic.purpose === 'any' && ic.sizes === '512x512'));
+  assert.ok(manifest.icons.some((ic) => ic.purpose === 'maskable' && ic.sizes === '512x512'));
+
+  checkPngDimensions('icons/icon-192.png', 192, 192);
+  checkPngDimensions('icons/icon-512.png', 512, 512);
+  checkPngDimensions('icons/icon-maskable-512.png', 512, 512);
+  checkPngDimensions('icons/apple-touch-icon.png', 180, 180);
+
+  // HTML / CSS / app.js の PWA メタタグ・テーマカラー同期・SW登録チェック
+  assert.ok(html.includes('href="./manifest.webmanifest"'), 'index.html に manifest リンクがあること');
+  assert.ok(html.includes('id="meta-theme-color"'), 'index.html に動的 theme-color メタタグがあること');
+  assert.ok(html.includes('href="./icons/apple-touch-icon.png"'), 'index.html に apple-touch-icon があること');
+  assert.ok(html.includes('id="btn-pwa-install"'), 'index.html に PWA インストールボタンがあること');
+  assert.ok(appJs.includes("navigator.serviceWorker") && appJs.includes("register('./sw.js'"), 'app.js が ./sw.js を登録すること');
+  assert.ok(appJs.includes('beforeinstallprompt') && appJs.includes('appinstalled'), 'app.js が PWA インストールイベントを処理すること');
+  assert.ok(appJs.includes("$('meta-theme-color')"), 'app.js がテーマ切替時に meta-theme-color を同期すること');
+  assert.ok(css.includes('.app-pwa-install-btn') && css.includes('safe-area-inset-bottom'), 'style.css に PWA スタイルと safe-area 対応があること');
+
+  // sw.js のバージョン同期・プリキャッシュ資産実在・ライフサイクル＆オフライン動作シミュレーション検証
+  const swPath = path.join(ROOT, 'sw.js');
+  assert.ok(fs.existsSync(swPath), 'sw.js が存在すること');
+  const swSrc = fs.readFileSync(swPath, 'utf8');
+  const swVerMatch = swSrc.match(/const SW_VERSION\s*=\s*['"]([^'"]+)['"]/);
+  assert.ok(swVerMatch, 'sw.js に SW_VERSION 定数があること');
+  assert.equal(swVerMatch[1], dataMod.GAME_CONFIG.APP_VERSION, 'sw.js の SW_VERSION が APP_VERSION と一致していること');
+
+  // モック ServiceWorkerGlobalScope で sw.js を実行して install / activate / fetch を動作検証
+  const swListeners = {};
+  const cacheStore = new Map();
+  // 古いキャッシュと別アプリのキャッシュを仕込んでおき、activate で古い dungeon-pwa-* のみ消えることを検証
+  cacheStore.set('dungeon-pwa-v1.0.34', new Map([['./index.html', new Response('OLD')]]));
+  cacheStore.set('unrelated-cache-v1', new Map([['./other', new Response('KEEP')]]));
+
+  let skipWaitingCalled = false;
+  let clientsClaimed = false;
+  const mockCaches = {
+    async open(name) {
+      if (!cacheStore.has(name)) cacheStore.set(name, new Map());
+      const bucket = cacheStore.get(name);
+      return {
+        async addAll(urls) {
+          for (const u of urls) {
+            const relClean = u.replace(/^\.\//, '').split('?')[0];
+            if (relClean) {
+              assert.ok(
+                fs.existsSync(path.join(ROOT, relClean)),
+                `sw.js PRECACHE_URLS の実ファイルが存在すること (${u} -> ${relClean})`
+              );
+            }
+            bucket.set(u, new Response(`CACHED:${u}`, { status: 200 }));
+          }
+        },
+        async put(req, res) {
+          const key = typeof req === 'string' ? req : new URL(req.url).pathname.replace(/^\/dungeon-game\//, './') + new URL(req.url).search;
+          bucket.set(key, res);
+        },
+        async match(req) {
+          const key = typeof req === 'string' ? req : new URL(req.url).pathname.replace(/^\/dungeon-game\//, './') + new URL(req.url).search;
+          return bucket.get(key);
+        },
+      };
+    },
+    async keys() {
+      return [...cacheStore.keys()];
+    },
+    async delete(name) {
+      return cacheStore.delete(name);
+    },
+    async match(req) {
+      const key = typeof req === 'string' ? req : new URL(req.url).pathname.replace(/^\/dungeon-game\//, './') + new URL(req.url).search;
+      for (const bucket of cacheStore.values()) {
+        if (bucket.has(key)) return bucket.get(key);
+      }
+      return undefined;
+    },
+  };
+
+  let mockFetchImpl = async () => new Response('ONLINE', { status: 200 });
+  const mockSelf = {
+    location: { origin: 'https://cure88200.github.io' },
+    addEventListener(type, fn) {
+      swListeners[type] = fn;
+    },
+    skipWaiting() {
+      skipWaitingCalled = true;
+      return Promise.resolve();
+    },
+    clients: {
+      claim() {
+        clientsClaimed = true;
+        return Promise.resolve();
+      },
+    },
+  };
+
+  const swRunner = new Function('self', 'caches', 'fetch', swSrc);
+  swRunner(mockSelf, mockCaches, (...args) => mockFetchImpl(...args));
+
+  // install 実行
+  let installPromise;
+  swListeners.install({ waitUntil(p) { installPromise = p; } });
+  await installPromise;
+  assert.equal(skipWaitingCalled, true, 'install で skipWaiting() が呼ばれること');
+  assert.ok(cacheStore.has(`dungeon-pwa-v${dataMod.GAME_CONFIG.APP_VERSION}`), '現行バージョン名のキャッシュが作成されること');
+
+  // activate 実行
+  let activatePromise;
+  swListeners.activate({ waitUntil(p) { activatePromise = p; } });
+  await activatePromise;
+  assert.equal(clientsClaimed, true, 'activate で clients.claim() が呼ばれること');
+  assert.equal(cacheStore.has('dungeon-pwa-v1.0.34'), false, '古い dungeon-pwa-* キャッシュが自動削除されること');
+  assert.equal(cacheStore.has('unrelated-cache-v1'), true, '無関係なキャッシュは削除されないこと');
+
+  // クロスオリジン（PeerJS CDN等）は SW が横取りしないこと
+  let responded = false;
+  swListeners.fetch({
+    request: { method: 'GET', mode: 'cors', url: 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js' },
+    respondWith() { responded = true; },
+  });
+  assert.equal(responded, false, 'クロスオリジン通信は Service Worker で横取りしないこと');
+
+  // オフライン時の招待URLアクセス（?room=ABCDEF）でもキャッシュ済み index.html へフォールバックすること
+  mockFetchImpl = async () => { throw new Error('Network offline'); };
+  let navResPromise = null;
+  swListeners.fetch({
+    request: { method: 'GET', mode: 'navigate', url: 'https://cure88200.github.io/dungeon-game/?room=ABCDEF' },
+    respondWith(p) { navResPromise = p; },
+  });
+  assert.ok(navResPromise, 'ナビゲーション要求を SW が処理すること');
+  const navRes = await navResPromise;
+  assert.equal(await navRes.text(), 'CACHED:./index.html', 'オフライン時は ./index.html キャッシュを返すこと');
+
+  // オフライン時でも現バージョン固定クエリ付きJS資産がキャッシュから即座に返ること
+  let assetResPromise = null;
+  swListeners.fetch({
+    request: { method: 'GET', mode: 'cors', url: `https://cure88200.github.io/dungeon-game/js/app.js?v=${dataMod.GAME_CONFIG.APP_VERSION}` },
+    respondWith(p) { assetResPromise = p; },
+  });
+  assert.ok(assetResPromise, 'バージョン付きJS資産を SW が処理すること');
+  const assetRes = await assetResPromise;
+  assert.equal(await assetRes.text(), `CACHED:./js/app.js?v=${dataMod.GAME_CONFIG.APP_VERSION}`);
+
+  assert.ok(
+    dataMod.RELEASE_NOTES[0].version === '1.0.35' &&
+      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('PWA')),
+    'v1.0.35のRELEASE_NOTESにPWA対応が記載されていること'
+  );
+}
+
+console.log('✅ v1.0.35 PWA対応（マニフェスト・アイコン・SWオフライン動作）を含む全検証に完全合格しました！');

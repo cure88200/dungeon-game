@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Dungeon">
+  <rect width="512" height="512" rx="96" fill="#0a0c10" />
+  <rect x="28" y="28" width="456" height="456" rx="74" fill="none" stroke="#f0f3f6" stroke-width="14" />
+  <rect x="52" y="52" width="408" height="408" rx="56" fill="none" stroke="#7a828e" stroke-width="5" stroke-dasharray="14 10" />
+  <!-- Hourglass + Sword Crest (GitHub High Contrast Monochrome) -->
+  <!-- Top & bottom hourglass caps -->
+  <rect x="132" y="102" width="248" height="22" rx="11" fill="#f0f3f6" />
+  <rect x="132" y="388" width="248" height="22" rx="11" fill="#f0f3f6" />
+  <!-- Hourglass frame -->
+  <path d="M162 124 L350 124 L276 244 L276 268 L350 388 L162 388 L236 268 L236 244 Z" fill="none" stroke="#f0f3f6" stroke-width="16" stroke-linejoin="round" />
+  <!-- Hourglass sand accents -->
+  <polygon points="198,150 314,150 256,226" fill="#7a828e" />
+  <polygon points="256,292 318,370 194,370" fill="#f0f3f6" />
+  <!-- Vertical sword blade piercing center -->
+  <polygon points="256,64 276,104 272,334 256,360 240,334 236,104" fill="#f0f3f6" stroke="#0a0c10" stroke-width="8" stroke-linejoin="round" />
+  <!-- Sword fuller -->
+  <line x1="256" y1="112" x2="256" y2="306" stroke="#0a0c10" stroke-width="6" stroke-linecap="round" />
+  <!-- Crossguard -->
+  <rect x="196" y="322" width="120" height="20" rx="10" fill="#f0f3f6" stroke="#0a0c10" stroke-width="6" />
+  <!-- Grip & pommel -->
+  <rect x="245" y="342" width="22" height="62" rx="6" fill="#f0f3f6" stroke="#0a0c10" stroke-width="5" />
+  <circle cx="256" cy="420" r="18" fill="#f0f3f6" stroke="#0a0c10" stroke-width="6" />
+</svg>
