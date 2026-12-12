@@ -2802,7 +2802,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     } else if (skill.id === 'smoke_guard') {
       appendBattleLog(
         state,
-        `💨 ${actor.name}は『${skill.name}』で煙幕を展開！（回避+50%・1Tごとに30%→10%へ減衰）`,
+        `💨 ${actor.name}は『${skill.name}』を展開！（回避+50%・1Tごとに30%→10%へ減衰）`,
         'buff'
       );
     } else if (skill.id === 'guard') {

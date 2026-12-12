@@ -328,7 +328,7 @@ export const SKILLS = {
   },
   smoke_guard: {
     id: 'smoke_guard',
-    name: '煙幕ステップ',
+    name: '煙幕',
     icon: '💨',
     category: '回避強化',
     targetType: 'self',
@@ -2464,9 +2464,9 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
 export const RELEASE_NOTES = [
   {
     version: '1.0.32',
-    title: 'スキル調整（暗殺者「煙幕ステップ」仕様変更）',
+    title: 'スキル調整（暗殺者「煙幕」仕様変更）',
     items: [
-      '「💨 煙幕ステップ」について、行動ゲージ残し・被ダメージ軽減を撤廃し、回避率強化（1T目 +50% → 2T目 +30% → 3T目 +10% へとターン経過で段階減少）の回避特化スキルへ変更しました。',
+      '「💨 煙幕」（旧：煙幕ステップ）について、行動ゲージ残し・被ダメージ軽減を撤廃し、回避率強化（1T目 +50% → 2T目 +30% → 3T目 +10% へとターン経過で段階減少）の回避特化スキルへ変更しました。',
     ],
   },
   {
