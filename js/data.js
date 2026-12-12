@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.31',
+  APP_VERSION: '1.0.32',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -330,13 +330,20 @@ export const SKILLS = {
     id: 'smoke_guard',
     name: '煙幕ステップ',
     icon: '💨',
-    category: '回避・超早回し',
+    category: '回避強化',
     targetType: 'self',
     power: 0,
     cooldown: 1,
-    gaugeCost: 50,
-    selfBuff: { type: 'guard', name: '煙幕(回避+30%・軽減)', value: 0.5, evadeBonus: 0.30, turns: 1 },
-    description: '次の手番まで回避率+30%＆被ダメ50%軽減し、行動ゲージを 50 残して高速で次ターンへ回る！',
+    gaugeCost: 100,
+    selfBuff: {
+      type: 'evade_up',
+      name: '煙幕(回避+50% 残3T)',
+      value: 0.50,
+      evadeSteps: [0.50, 0.30, 0.10],
+      turnStartDecay: true,
+      turns: 3,
+    },
+    description: '煙幕を展開し回避率を強化する（1T目+50%、以降1ターンごとに+30%→+10%と減少し3T継続）。',
     sfx: 'evade',
     starter: true,
   },
@@ -2455,6 +2462,13 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.32',
+    title: 'スキル調整（暗殺者「煙幕ステップ」仕様変更）',
+    items: [
+      '「💨 煙幕ステップ」について、行動ゲージ残し・被ダメージ軽減を撤廃し、回避率強化（1T目 +50% → 2T目 +30% → 3T目 +10% へとターン経過で段階減少）の回避特化スキルへ変更しました。',
+    ],
+  },
   {
     version: '1.0.31',
     title: 'ジョブ名称を漢字表記へ統一',

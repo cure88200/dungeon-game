@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.31';
-import { computePlayerBaseStats } from './storage.js?v=1.0.31';
-import { extractSingleEmoji } from './emojis.js?v=1.0.31';
+} from './data.js?v=1.0.32';
+import { computePlayerBaseStats } from './storage.js?v=1.0.32';
+import { extractSingleEmoji } from './emojis.js?v=1.0.32';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -1424,10 +1424,25 @@ function onUnitTurnStart(state, unit) {
   if (unit.buffs && unit.buffs.length > 0) {
     unit.buffs = unit.buffs.flatMap((b) => {
       if (b.type === 'invincible_taunt') return [];
-      if (b.type === 'guard') {
+      if (b.type === 'guard' || b.turnStartDecay) {
         const rem = Math.floor(Number(b.turns) || 1);
         if (rem <= 1) return [];
         const nextTurns = rem - 1;
+        if (Array.isArray(b.evadeSteps) && b.evadeSteps.length > 0) {
+          const totalSteps = b.evadeSteps.length;
+          const stepIdx = Math.min(totalSteps - 1, Math.max(0, totalSteps - nextTurns));
+          const nextEvade = Number(b.evadeSteps[stepIdx]) || 0;
+          const nextPct = Math.round(nextEvade * 100);
+          const prefix = b.stepLabelPrefix || '煙幕';
+          return [
+            {
+              ...b,
+              value: nextEvade,
+              turns: nextTurns,
+              name: `${prefix}(回避+${nextPct}% 残${nextTurns}T)`,
+            },
+          ];
+        }
         const nextName = b.baseLabel ? `${b.baseLabel} 残${nextTurns}T` : b.name;
         return [{ ...b, turns: nextTurns, name: nextName }];
       }
@@ -2784,9 +2799,15 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         }を張った！`,
         'buff'
       );
-    } else if (skill.id === 'guard' || skill.id === 'smoke_guard') {
+    } else if (skill.id === 'smoke_guard') {
+      appendBattleLog(
+        state,
+        `💨 ${actor.name}は『${skill.name}』で煙幕を展開！（回避+50%・1Tごとに30%→10%へ減衰）`,
+        'buff'
+      );
+    } else if (skill.id === 'guard') {
       const guardSuffix =
-        skill.id === 'guard' && actor.jobId === 'aegisknight'
+        actor.jobId === 'aegisknight'
           ? '（被ダメ-50% 4T継続＆次ターン早回し）'
           : '（被ダメ軽減＆次ターン早回し）';
       appendBattleLog(state, `🛡️ ${actor.name}は『${skill.name}』で身構えた！${guardSuffix}`, 'buff');
@@ -2853,6 +2874,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       if (
         b.persistentFloor ||
         b.type === 'guard' ||
+        b.turnStartDecay ||
         b.type === 'invincible_taunt' ||
         b.type === 'mimic_copied' ||
         justAppliedBuffs.has(b)
