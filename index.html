@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.37" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.38" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -290,6 +290,25 @@
                 </div>
               </div>
             </details>
+
+            <!-- 保存済みランデータ再開バナー（中断データがある場合のみ表示） -->
+            <div id="lobby-resume-banner" class="resume-run-banner hidden" role="region" aria-label="保存済みの進行中ラン">
+              <div class="resume-run-banner-head">
+                <span id="lobby-resume-badge" class="entry-badge">RESUME</span>
+                <strong id="lobby-resume-title" class="resume-run-banner-title">💾 中断中のランデータがあります</strong>
+              </div>
+              <p id="lobby-resume-meta" class="resume-run-meta">
+                <!-- JSで階層・難易度・キャラ・保存時刻を描画 -->
+              </p>
+              <div class="resume-run-actions">
+                <button id="btn-lobby-resume-run" class="btn btn-primary btn-sm" type="button">
+                  ▶ 続きから再開する
+                </button>
+                <button id="btn-lobby-discard-run" class="btn btn-danger btn-sm" type="button">
+                  🗑️ 破棄する
+                </button>
+              </div>
+            </div>
 
             <!-- A. 未入室モード（ソロ出撃 / 部屋作成 / ルーム参加） -->
             <div id="lobby-entry-panel" class="entry-grid">
@@ -757,7 +776,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.37</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.38</span>
     </button>
     <button
       id="btn-pwa-install"
@@ -1009,9 +1028,49 @@
     </div>
   </div>
 
+  <!-- 保存済みランデータ再開選択モーダル -->
+  <div
+    id="modal-resume-run"
+    class="emoji-modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="resume-modal-title"
+  >
+    <div class="emoji-modal-box invite-modal-box retreat-modal-box">
+      <div class="emoji-modal-header">
+        <h2 id="resume-modal-title">💾 前回の探索データがあります</h2>
+        <button id="btn-close-resume-modal" class="btn btn-secondary btn-sm" type="button" aria-label="閉じる">
+          ✕
+        </button>
+      </div>
+      <div class="invite-modal-body">
+        <p id="resume-modal-main" class="invite-modal-main">
+          中断されたランデータを続きから再開しますか？
+        </p>
+        <div id="resume-modal-summary" class="resume-summary-box" aria-live="polite">
+          <!-- JSで保存済みランの詳細を描画 -->
+        </div>
+        <p id="resume-modal-desc" class="invite-modal-sub" role="status" aria-live="polite">
+          「あとで選ぶ」で閉じた場合も、ロビーのバナーからいつでも再開・破棄できます。
+        </p>
+      </div>
+      <div class="invite-modal-actions">
+        <button id="btn-resume-run-confirm" class="btn btn-primary btn-sm" type="button">
+          ▶ 続きから再開する
+        </button>
+        <button id="btn-resume-run-discard" class="btn btn-danger btn-sm" type="button">
+          🗑️ 破棄する
+        </button>
+        <button id="btn-resume-run-later" class="btn btn-secondary btn-sm" type="button">
+          あとで選ぶ
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.37"></script>
+  <script type="module" src="./js/app.js?v=1.0.38"></script>
 </body>
 </html>

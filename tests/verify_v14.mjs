@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.37', 'APP_VERSION が 1.0.37 であること');
-assert.ok(html.includes('v1.0.37'), 'index.html に v1.0.37 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.0.37'), 'CSSキャッシュバスターが v1.0.37 であること');
-assert.ok(html.includes('./js/app.js?v=1.0.37'), 'JSキャッシュバスターが v1.0.37 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.38', 'APP_VERSION が 1.0.38 であること');
+assert.ok(html.includes('v1.0.38'), 'index.html に v1.0.38 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.0.38'), 'CSSキャッシュバスターが v1.0.38 であること');
+assert.ok(html.includes('./js/app.js?v=1.0.38'), 'JSキャッシュバスターが v1.0.38 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.37)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.38)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.0.37', `${file} のモジュールインポートバージョンが 1.0.37 であること (${m[0]})`);
+    assert.equal(m[1], '1.0.38', `${file} のモジュールインポートバージョンが 1.0.38 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.37)
-assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 17, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.37', '最新リリースノートが 1.0.37 であること');
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.38)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 18, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.38', '最新リリースノートが 1.0.38 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4006,13 +4006,200 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 49-6. Service Worker バージョンとリリースノート検証
   const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc.includes("const SW_VERSION = '1.0.37';"), 'sw.js の SW_VERSION が 1.0.37 であること');
-  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.37');
+  assert.ok(swSrc.includes(`const SW_VERSION = '${dataMod.GAME_CONFIG.APP_VERSION}';`), 'sw.js の SW_VERSION が APP_VERSION と一致すること');
+  const note1037 = dataMod.RELEASE_NOTES.find((r) => r.version === '1.0.37');
   assert.ok(
-    dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('ポップアップ')) &&
-      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('launchQueue')),
+    note1037 &&
+      note1037.items.some((t) => t.includes('ポップアップ')) &&
+      note1037.items.some((t) => t.includes('launchQueue')),
     '1.0.37 の更新履歴に招待リンクとPWA対応内容が記載されていること'
   );
 }
 
-console.log('✅ v1.0.37 招待リンク確認ポップアップ撤廃・PWAインストール時?room=削除・PWAリンク起動対応を含む全検証に完全合格しました！');
+// 50. v1.0.38 ラン中進行度の自動保存・再開選択・clientId付け替え・未使用アイテム返却検証
+{
+  // 50-1. saveActiveRunSnapshot / loadActiveRunSnapshot / clearActiveRunSnapshot / hasActiveRunSnapshot 動作検証
+  storageMod.clearActiveRunSnapshot();
+  assert.equal(storageMod.hasActiveRunSnapshot(), false, '初期状態では保存済みランが無いこと');
+  assert.equal(storageMod.loadActiveRunSnapshot(), null);
+
+  const soloProf = {
+    clientId: 'OLD-CID-01',
+    name: '中断検証者',
+    avatar: '🗡️',
+    jobId: 'summoner',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 3, atk: 2, spd: 1, luck: 0 },
+    plannedItems: { potion: 3, hawk_feather: 1, curse_charm: 0 },
+  };
+  const run = battleMod.createRunState([soloProf], soloProf.unlockedIds, {}, 'hard');
+  assert.ok(typeof run.runId === 'string' && run.runId.startsWith('RUN-'), 'createRunState が固有 runId を付与すること');
+  run.floor = 4;
+  run.maxClearedFloor = 3;
+  run.runStats.kills = 9;
+
+  const savedSolo = storageMod.saveActiveRunSnapshot({
+    mode: 'solo',
+    roomCode: '',
+    runId: run.runId,
+    hostClientId: 'OLD-CID-01',
+    selectedDifficulty: 'hard',
+    roomParticipants: [soloProf],
+    unionUnlockedIds: soloProf.unlockedIds,
+    unlockOwnersMap: {},
+    localRunPotionsConsumed: true,
+    runNewUnlocks: [],
+    gameState: run,
+  });
+  assert.ok(savedSolo, 'ソロ進行中ランを localStorage へ保存できること');
+  assert.equal(storageMod.hasActiveRunSnapshot(), true);
+
+  const loadedSolo = storageMod.loadActiveRunSnapshot();
+  assert.ok(loadedSolo, '保存済みソロランを正常に読み込めること');
+  assert.equal(loadedSolo.mode, 'solo');
+  assert.equal(loadedSolo.summary.floor, 4);
+  assert.equal(loadedSolo.summary.difficultyId, 'hard');
+  assert.equal(loadedSolo.summary.kills, 9);
+  assert.equal(loadedSolo.localRunPotionsConsumed, true);
+  assert.equal(loadedSolo.gameState.runId, run.runId);
+
+  // 破損JSONが紛れ込んでも落ちずに自動破棄して null を返すこと
+  localStorage.setItem('yuru_rogue_active_run_v1', '{broken json!!!');
+  assert.equal(storageMod.loadActiveRunSnapshot(), null, '破損JSONは安全に null として処理されること');
+  assert.equal(localStorage.getItem('yuru_rogue_active_run_v1'), null, '破損スナップショットは自動掃除されること');
+
+  // 恒久セーブのリセット／インポート時に古い進行中ランもクリアされること
+  storageMod.saveActiveRunSnapshot({
+    mode: 'solo',
+    hostClientId: 'OLD-CID-01',
+    selectedDifficulty: 'normal',
+    gameState: run,
+  });
+  assert.equal(storageMod.hasActiveRunSnapshot(), true);
+  storageMod.resetSaveData();
+  assert.equal(storageMod.hasActiveRunSnapshot(), false, 'resetSaveData 実行時に進行中ランもクリアされること');
+
+  const exportCode = storageMod.exportSaveString('code');
+  storageMod.saveActiveRunSnapshot({
+    mode: 'solo',
+    hostClientId: 'OLD-CID-01',
+    selectedDifficulty: 'normal',
+    gameState: run,
+  });
+  storageMod.importSaveString(exportCode);
+  assert.equal(storageMod.hasActiveRunSnapshot(), false, 'importSaveString 実行時に進行中ランもクリアされること');
+
+  // ゲスト再合流スナップショットの保存・読込検証
+  const savedGuest = storageMod.saveActiveRunSnapshot({
+    mode: 'guest',
+    roomCode: 'AB12CD34',
+    runId: 'RUN-GUEST-1',
+    hostClientId: 'GUEST-CID-9',
+    selectedDifficulty: 'normal',
+    localRunPotionsConsumed: true,
+    broughtItems: { potion: 2, hawk_feather: 1, curse_charm: 0 },
+    summary: { difficultyId: 'normal', difficultyLabel: 'NORMAL', floor: 6, phase: 'battle', playerName: 'ゲスト', playerJobId: 'archer', playerHp: 80, playerMaxHp: 110, humanCount: 3, kills: 15 },
+  });
+  assert.ok(savedGuest && savedGuest.mode === 'guest' && savedGuest.roomCode === 'AB12CD34');
+  assert.equal(storageMod.loadActiveRunSnapshot()?.roomCode, 'AB12CD34');
+  storageMod.clearActiveRunSnapshot();
+
+  // 50-2. ブラウザ終了後の clientId 変化に対する remapClientIdInRunState 網羅検証
+  const remapRun = battleMod.createRunState([soloProf], soloProf.unlockedIds, {}, 'normal');
+  const summonerUnit = remapRun.players.find((p) => !p.isSummon);
+  const summonUnit = remapRun.players.find((p) => p.isSummon);
+  assert.ok(summonerUnit && summonUnit, '召喚士と初期召喚獣カーバンクルが生成されていること');
+  assert.equal(summonUnit.ownerId, 'OLD-CID-01');
+
+  remapRun.activeUnitId = 'OLD-CID-01';
+  summonerUnit.pendingCast = { skillId: 'summon_ifrit', targetId: 'OLD-CID-01', remainingTurns: 1 };
+  remapRun.rewardChoices = { 'OLD-CID-01': [{ kind: 'relic', id: 'relic_power_ring' }] };
+  remapRun.rewardSelections = { 'OLD-CID-01': { kind: 'relic', id: 'relic_power_ring' } };
+  remapRun.continueVotes = { 'OLD-CID-01': 'continue' };
+  remapRun.playerRunGemsSpent = { 'OLD-CID-01': 10 };
+  remapRun.playerRunGemsBonus = { 'OLD-CID-01': 5 };
+  remapRun.preBossEvent = {
+    kind: 'merchant',
+    completedPlayers: { 'OLD-CID-01': false },
+    purchasesByPlayer: { 'OLD-CID-01': [{ itemId: 'potion', price: 3 }] },
+    openedByPlayer: { 'OLD-CID-01': 0 },
+    resultsByPlayer: { 'OLD-CID-01': { ok: true } },
+    offers: [{ itemId: 'potion', stockByPlayer: { 'OLD-CID-01': 2 }, boughtByPlayer: { 'OLD-CID-01': 1 } }],
+  };
+  remapRun.lastActionEvent = {
+    seq: 12,
+    actorId: 'OLD-CID-01',
+    statsDelta: { actorClientId: 'OLD-CID-01', damage: 50 },
+    impacts: [{ targetId: 'OLD-CID-01', heal: 20 }],
+  };
+  remapRun.floorTransitionHeals = { seq: 5, floor: 2, heals: [{ id: 'OLD-CID-01', name: '中断検証者', heal: 30 }] };
+
+  battleMod.remapClientIdInRunState(remapRun, 'OLD-CID-01', 'NEW-CID-99');
+  assert.equal(summonerUnit.id, 'NEW-CID-99', '人間ユニット id が新 clientId へ付け替わること');
+  assert.equal(summonerUnit.clientId, 'NEW-CID-99', '人間ユニット clientId が新 clientId へ付け替わること');
+  assert.equal(summonUnit.ownerId, 'NEW-CID-99', '召喚獣の ownerId が新 clientId へ付け替わること');
+  assert.equal(summonerUnit.pendingCast.targetId, 'NEW-CID-99', '詠唱中 targetId が新 clientId へ付け替わること');
+  assert.equal(remapRun.activeUnitId, 'NEW-CID-99', 'activeUnitId が新 clientId へ付け替わること');
+  assert.ok(remapRun.rewardChoices['NEW-CID-99'] && !remapRun.rewardChoices['OLD-CID-01']);
+  assert.ok(remapRun.rewardSelections['NEW-CID-99'] && !remapRun.rewardSelections['OLD-CID-01']);
+  assert.equal(remapRun.continueVotes['NEW-CID-99'], 'continue');
+  assert.equal(remapRun.playerRunGemsSpent['NEW-CID-99'], 10);
+  assert.equal(remapRun.playerRunGemsBonus['NEW-CID-99'], 5);
+  assert.equal(remapRun.preBossEvent.completedPlayers['NEW-CID-99'], false);
+  assert.equal(remapRun.preBossEvent.offers[0].stockByPlayer['NEW-CID-99'], 2);
+  assert.equal(remapRun.preBossEvent.offers[0].boughtByPlayer['NEW-CID-99'], 1);
+  assert.equal(remapRun.lastActionEvent.actorId, 'NEW-CID-99');
+  assert.equal(remapRun.lastActionEvent.statsDelta.actorClientId, 'NEW-CID-99');
+  assert.equal(remapRun.lastActionEvent.impacts[0].targetId, 'NEW-CID-99');
+  assert.equal(remapRun.floorTransitionHeals.heals[0].id, 'NEW-CID-99');
+  assert.ok(
+    remapRun.timeline.every((s) => s.unitId !== 'OLD-CID-01'),
+    '再計算されたタイムラインに旧 clientId が残っていないこと'
+  );
+
+  // 50-3. ensureBattleStateResumable が手番欠損状態を安全に復旧すること
+  const stalledRun = battleMod.createRunState([soloProf], soloProf.unlockedIds, {}, 'normal');
+  stalledRun.activeUnitId = 'MISSING-DEAD-UNIT';
+  battleMod.ensureBattleStateResumable(stalledRun);
+  assert.notEqual(stalledRun.activeUnitId, 'MISSING-DEAD-UNIT', '欠損手番から自動で生存ユニットへ復旧すること');
+  assert.ok(stalledRun.timeline.length > 0, '復旧後のタイムラインが再構築されていること');
+
+  // 50-4. HTML/CSS/JS の再開選択UI・自動保存フック・二重カウント防止の整合性検証
+  for (const id of [
+    'modal-resume-run',
+    'resume-modal-title',
+    'btn-close-resume-modal',
+    'resume-modal-main',
+    'resume-modal-summary',
+    'resume-modal-desc',
+    'btn-resume-run-confirm',
+    'btn-resume-run-discard',
+    'btn-resume-run-later',
+    'lobby-resume-banner',
+    'lobby-resume-badge',
+    'lobby-resume-title',
+    'lobby-resume-meta',
+    'btn-lobby-resume-run',
+    'btn-lobby-discard-run',
+  ]) {
+    assert.ok(htmlIds.has(id), `再開選択UIのID ${id} が index.html に存在すること`);
+  }
+  assert.ok(css.includes('.resume-run-banner') && css.includes('.resume-summary-box'), '再開バナー・要約CSSが定義されていること');
+  assert.ok(appJs.includes('persistCurrentActiveRunIfNeeded()'), '状態更新時に自動保存が呼ばれること');
+  assert.ok(appJs.includes("window.addEventListener('beforeunload'"), 'beforeunload で退避保存すること');
+  assert.ok(appJs.includes("window.addEventListener('pagehide'"), 'pagehide で退避保存すること');
+  assert.ok(appJs.includes("document.addEventListener('visibilitychange'"), 'visibilitychange(hidden) で退避保存すること');
+  assert.ok(appJs.includes('openResumeRunModal(savedActiveRun)'), '起動時に保存済みランがあれば再開モーダルを開くこと');
+  assert.ok(appJs.includes('appState.lastProcessedActionSeq = Math.max('), '再開時に既処理アクションの二重統計カウントを防ぐこと');
+  assert.ok(appJs.includes('returnUnusedItemsToStock(returnableMap)'), '破棄時に未使用の持込アイテムを拠点ストックへ戻すこと');
+  assert.ok(appJs.includes('pendingGuestResumeRoomCode'), 'ゲスト再合流時のアイテム二重消費を防止すること');
+
+  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.38');
+  assert.ok(
+    dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('自動')) &&
+      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('続きから再開')),
+    '1.0.38 の更新履歴にラン中自動保存と再開選択が記載されていること'
+  );
+}
+
+console.log('✅ v1.0.38 ラン中進行度の自動保存・再開選択機能を含む全検証に完全合格しました！');

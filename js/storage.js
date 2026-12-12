@@ -11,11 +11,12 @@ import {
   SHOP_ITEMS,
   CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.37';
-import { extractSingleEmoji } from './emojis.js?v=1.0.37';
+} from './data.js?v=1.0.38';
+import { extractSingleEmoji } from './emojis.js?v=1.0.38';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
+const ACTIVE_RUN_STORAGE_KEY = 'yuru_rogue_active_run_v1';
 
 /** ランダムな短いIDを生成 */
 function randomId(len = 8) {
@@ -233,6 +234,7 @@ export function saveDataToStorage(saveObj) {
 export function resetSaveData() {
   const fresh = createDefaultSave();
   localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(fresh));
+  clearActiveRunSnapshot();
   return fresh;
 }
 
@@ -570,5 +572,177 @@ export function importSaveString(inputText, options = {}) {
     throw new Error('不正なデータ形式です。');
   }
 
+  clearActiveRunSnapshot();
   return saveDataToStorage(parsed);
+}
+
+// ==================== 進行中ランの自動保存・復元（誤リロード／ブラウザ終了対策） ====================
+const VALID_ACTIVE_RUN_PHASES = new Set([
+  'battle',
+  'reward',
+  'pre_boss_event',
+  'continue_choice',
+  'result',
+]);
+
+function buildActiveRunSummary(mode, gameState, hostClientId, fallbackSummary = {}) {
+  if (gameState && typeof gameState === 'object') {
+    const players = Array.isArray(gameState.players) ? gameState.players : [];
+    const humans = players.filter((p) => p && !p.isSummon);
+    const mainPlayer =
+      humans.find((p) => p.clientId === hostClientId) || humans[0] || fallbackSummary;
+    const diffId = DIFFICULTIES[gameState.difficultyId]
+      ? gameState.difficultyId
+      : DIFFICULTIES[fallbackSummary.difficultyId]
+        ? fallbackSummary.difficultyId
+        : 'normal';
+    const diffDef = DIFFICULTIES[diffId] || DIFFICULTIES.normal;
+    return {
+      difficultyId: diffId,
+      difficultyLabel: gameState.difficultyLabel || diffDef.label || 'NORMAL',
+      floor: Math.max(1, Math.floor(Number(gameState.floor) || 1)),
+      phase: VALID_ACTIVE_RUN_PHASES.has(gameState.phase) ? gameState.phase : 'battle',
+      playerName: String(mainPlayer?.name || fallbackSummary.playerName || '冒険者').slice(0, 14),
+      playerAvatar: String(mainPlayer?.avatar || mainPlayer?.icon || fallbackSummary.playerAvatar || '🗡️'),
+      playerJobId: JOBS[mainPlayer?.jobId]
+        ? mainPlayer.jobId
+        : JOBS[fallbackSummary.playerJobId]
+          ? fallbackSummary.playerJobId
+          : 'swordmaster',
+      playerHp: Math.max(0, Math.round(Number(mainPlayer?.hp) || 0)),
+      playerMaxHp: Math.max(1, Math.round(Number(mainPlayer?.maxHp) || 1)),
+      humanCount: Math.max(1, humans.length),
+      kills: Math.max(0, Math.floor(Number(gameState.runStats?.kills) || 0)),
+    };
+  }
+  const diffId = DIFFICULTIES[fallbackSummary.difficultyId]
+    ? fallbackSummary.difficultyId
+    : 'normal';
+  const diffDef = DIFFICULTIES[diffId] || DIFFICULTIES.normal;
+  return {
+    difficultyId: diffId,
+    difficultyLabel: fallbackSummary.difficultyLabel || diffDef.label || 'NORMAL',
+    floor: Math.max(1, Math.floor(Number(fallbackSummary.floor) || 1)),
+    phase: VALID_ACTIVE_RUN_PHASES.has(fallbackSummary.phase) ? fallbackSummary.phase : 'battle',
+    playerName: String(fallbackSummary.playerName || '冒険者').slice(0, 14),
+    playerAvatar: String(fallbackSummary.playerAvatar || '🗡️'),
+    playerJobId: JOBS[fallbackSummary.playerJobId] ? fallbackSummary.playerJobId : 'swordmaster',
+    playerHp: Math.max(0, Math.round(Number(fallbackSummary.playerHp) || 0)),
+    playerMaxHp: Math.max(1, Math.round(Number(fallbackSummary.playerMaxHp) || 1)),
+    humanCount: Math.max(1, Math.floor(Number(fallbackSummary.humanCount) || 1)),
+    kills: Math.max(0, Math.floor(Number(fallbackSummary.kills) || 0)),
+  };
+}
+
+function validateActiveRunSnapshot(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const mode = raw.mode;
+  if (mode !== 'solo' && mode !== 'host' && mode !== 'guest') return null;
+  const hostClientId = typeof raw.hostClientId === 'string' ? raw.hostClientId.trim() : '';
+  if (!hostClientId) return null;
+
+  if (mode === 'solo' || mode === 'host') {
+    const gs = raw.gameState;
+    if (!gs || typeof gs !== 'object') return null;
+    if (!VALID_ACTIVE_RUN_PHASES.has(gs.phase)) return null;
+    if (!Array.isArray(gs.players) || gs.players.length === 0) return null;
+    const humans = gs.players.filter((p) => p && !p.isSummon);
+    if (humans.length === 0) return null;
+    if (!Number.isFinite(Number(gs.floor)) || Number(gs.floor) < 1) return null;
+    const diffId = DIFFICULTIES[raw.selectedDifficulty]
+      ? raw.selectedDifficulty
+      : DIFFICULTIES[gs.difficultyId]
+        ? gs.difficultyId
+        : 'normal';
+    return {
+      version: 1,
+      savedAt: Number.isFinite(Number(raw.savedAt)) ? Number(raw.savedAt) : Date.now(),
+      appVersion: String(raw.appVersion || GAME_CONFIG.APP_VERSION || ''),
+      mode,
+      roomCode: mode === 'host' ? String(raw.roomCode || '').trim() : '',
+      runId: String(raw.runId || gs.runId || ''),
+      hostClientId,
+      selectedDifficulty: diffId,
+      roomParticipants: Array.isArray(raw.roomParticipants) ? raw.roomParticipants : [],
+      unionUnlockedIds: Array.isArray(raw.unionUnlockedIds) ? raw.unionUnlockedIds : [],
+      unlockOwnersMap:
+        raw.unlockOwnersMap && typeof raw.unlockOwnersMap === 'object' ? raw.unlockOwnersMap : {},
+      localRunPotionsConsumed: Boolean(raw.localRunPotionsConsumed),
+      runNewUnlocks: Array.isArray(raw.runNewUnlocks) ? raw.runNewUnlocks : [],
+      summary: buildActiveRunSummary(mode, gs, hostClientId, raw.summary || {}),
+      gameState: gs,
+    };
+  }
+
+  // guest モード（再合流用メタデータ）
+  const roomCode = typeof raw.roomCode === 'string' ? raw.roomCode.trim() : '';
+  if (!roomCode) return null;
+  const diffId = DIFFICULTIES[raw.selectedDifficulty]
+    ? raw.selectedDifficulty
+    : DIFFICULTIES[raw.summary?.difficultyId]
+      ? raw.summary.difficultyId
+      : 'normal';
+  return {
+    version: 1,
+    savedAt: Number.isFinite(Number(raw.savedAt)) ? Number(raw.savedAt) : Date.now(),
+    appVersion: String(raw.appVersion || GAME_CONFIG.APP_VERSION || ''),
+    mode: 'guest',
+    roomCode,
+    runId: String(raw.runId || ''),
+    hostClientId,
+    selectedDifficulty: diffId,
+    localRunPotionsConsumed: Boolean(raw.localRunPotionsConsumed),
+    broughtItems:
+      raw.broughtItems && typeof raw.broughtItems === 'object' ? raw.broughtItems : null,
+    summary: buildActiveRunSummary('guest', null, hostClientId, raw.summary || {}),
+    gameState: null,
+  };
+}
+
+/** 進行中ランのスナップショットを localStorage へ保存する */
+export function saveActiveRunSnapshot(snapshot) {
+  const validated = validateActiveRunSnapshot({
+    ...snapshot,
+    savedAt: Date.now(),
+    appVersion: GAME_CONFIG.APP_VERSION,
+  });
+  if (!validated) return null;
+  try {
+    localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(validated));
+    return validated;
+  } catch (err) {
+    console.warn('進行中ランの自動保存をスキップしました:', err);
+    return null;
+  }
+}
+
+/** localStorage に保存済みの進行中ランスナップショットを読み込む（破損時は自動破棄） */
+export function loadActiveRunSnapshot() {
+  try {
+    const rawStr = localStorage.getItem(ACTIVE_RUN_STORAGE_KEY);
+    if (!rawStr) return null;
+    const parsed = JSON.parse(rawStr);
+    const validated = validateActiveRunSnapshot(parsed);
+    if (!validated) {
+      clearActiveRunSnapshot();
+      return null;
+    }
+    return validated;
+  } catch (err) {
+    console.warn('保存済みランデータの読み込みに失敗したため破棄します:', err);
+    clearActiveRunSnapshot();
+    return null;
+  }
+}
+
+/** localStorage の進行中ランスナップショットを削除する */
+export function clearActiveRunSnapshot() {
+  try {
+    localStorage.removeItem(ACTIVE_RUN_STORAGE_KEY);
+  } catch (_) {}
+}
+
+/** 保存済みの進行中ランデータが存在するか判定する */
+export function hasActiveRunSnapshot() {
+  return Boolean(loadActiveRunSnapshot());
 }

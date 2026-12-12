@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.37',
+  APP_VERSION: '1.0.38',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -2471,6 +2471,14 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.38',
+    title: 'ラン中の進行度自動保存 ＆ 再開選択機能を追加',
+    items: [
+      'ダンジョン探索中（戦闘・報酬選択・ボス部屋前イベント・続行選択）の進行度を毎行動・画面離脱時に自動でブラウザへ保存するようにしました。',
+      '誤ってページ更新やブラウザ終了をしてしまった場合でも、開き直した際に「続きから再開する／破棄する／あとで選ぶ」を選べるモーダルとロビー再開バナーを表示します（破棄時は未使用の持込アイテムを拠点ストックへ返却・マルチ時のホスト再作成／ゲスト再合流にも対応）。',
+    ],
+  },
   {
     version: '1.0.37',
     title: '招待リンクの入力欄自動セット化 ＆ PWAリンク起動・URL整理に対応',

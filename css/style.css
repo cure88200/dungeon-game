@@ -4573,3 +4573,75 @@ body.reward-chat-open .command-card {
 .btn-pre-boss-proceed.is-done {
   opacity: 0.82;
 }
+
+/* =========================================================
+   v1.0.38 進行中ランの自動保存・再開選択バナー ＆ モーダル要約
+   ========================================================= */
+.resume-run-banner {
+  margin-bottom: 0.9rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--border-emphasis);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.resume-run-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.resume-run-banner-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--fg-emphasis);
+}
+
+.resume-run-meta {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+
+.resume-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.resume-summary-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.84rem;
+  color: var(--fg-default);
+}
+
+.resume-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.resume-summary-label {
+  color: var(--fg-muted);
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.resume-summary-value {
+  font-weight: 700;
+  color: var(--fg-emphasis);
+  text-align: right;
+  font-family: var(--font-mono);
+}

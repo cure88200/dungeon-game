@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.37';
+} from './data.js?v=1.0.38';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.37';
+} from './emojis.js?v=1.0.38';
 import {
   getSessionClientId,
   loadSaveData,
@@ -46,7 +46,10 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.37';
+  saveActiveRunSnapshot,
+  loadActiveRunSnapshot,
+  clearActiveRunSnapshot,
+} from './storage.js?v=1.0.38';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -78,9 +81,11 @@ import {
   openPreBossChest,
   finishPreBossEvent,
   resolveProxyPendingPhases,
-} from './battle.js?v=1.0.37';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.37';
-import { sound } from './audio.js?v=1.0.37';
+  remapClientIdInRunState,
+  ensureBattleStateResumable,
+} from './battle.js?v=1.0.38';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.38';
+import { sound } from './audio.js?v=1.0.38';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -166,6 +171,7 @@ const appState = {
   unitPanelExpandOverrides: new Map(), // ユニットカード手動開閉状態 (unitId -> boolean)
   activeEmojiCatId: EMOJI_CATEGORIES[0].id,
   lastAppliedInviteRoom: '',
+  pendingGuestResumeRoomCode: '',
   isJoiningRoom: false,
   kickTargetClientId: '',
   upgradeResetTarget: null,
@@ -492,6 +498,443 @@ function toggleActionDisplayPref() {
 // ==================== DOM要素参照ヘルパー ====================
 const $ = (id) => document.getElementById(id);
 
+// ==================== 進行中ランの自動保存・再開選択（誤リロード／ブラウザ終了対策） ====================
+const ACTIVE_RUN_PHASE_LABELS = {
+  battle: '戦闘中',
+  reward: '報酬選択中',
+  pre_boss_event: 'ボス部屋前イベント',
+  continue_choice: '続行／帰還選択中',
+  result: 'リザルト清算待ち',
+};
+
+function formatSavedRunTimestamp(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  if (Number.isNaN(d.getTime())) return '---';
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const da = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}/${mo}/${da} ${hh}:${mm}`;
+}
+
+function getSavedRunDisplayMeta(saved) {
+  const sum = saved?.summary || {};
+  const diffDef = DIFFICULTIES[sum.difficultyId] || DIFFICULTIES.normal;
+  const jobDef = JOBS[sum.playerJobId] || JOBS.swordmaster;
+  const phaseLabel = ACTIVE_RUN_PHASE_LABELS[sum.phase] || '探索中';
+  const modeLabel =
+    saved?.mode === 'host'
+      ? `MULTI (ホスト${saved.roomCode ? ` / ${saved.roomCode}` : ''})`
+      : saved?.mode === 'guest'
+        ? `MULTI (ゲスト / ${saved.roomCode || '---'})`
+        : 'SOLO';
+  const partyLabel =
+    saved?.mode === 'solo'
+      ? `${sum.playerAvatar || jobDef.icon} ${sum.playerName || '冒険者'}（${jobDef.name}）`
+      : `${sum.playerAvatar || jobDef.icon} ${sum.playerName || '冒険者'}（${jobDef.name}）ほか計${Math.max(
+          1,
+          Number(sum.humanCount) || 1
+        )}名`;
+  return {
+    diffLabel: sum.difficultyLabel || diffDef.label || 'NORMAL',
+    floor: Math.max(1, Number(sum.floor) || 1),
+    phaseLabel,
+    modeLabel,
+    jobName: jobDef.name,
+    partyLabel,
+    hpText: `${Math.max(0, Number(sum.playerHp) || 0)} / ${Math.max(1, Number(sum.playerMaxHp) || 1)}`,
+    kills: Math.max(0, Number(sum.kills) || 0),
+    savedAtText: formatSavedRunTimestamp(saved?.savedAt),
+  };
+}
+
+function persistCurrentActiveRunIfNeeded() {
+  if (isGuestTestTab) return null;
+  if (appState.screen !== 'battle' || !appState.gameState) return null;
+
+  const state = appState.gameState;
+  if (appState.resultProcessedForRun) {
+    clearActiveRunSnapshot();
+    return null;
+  }
+
+  if (net.role === 'solo' || net.role === 'host') {
+    return saveActiveRunSnapshot({
+      mode: net.role,
+      roomCode: net.role === 'host' ? net.roomCode : '',
+      runId: state.runId || '',
+      hostClientId: clientId,
+      selectedDifficulty: appState.selectedDifficulty || state.difficultyId || 'normal',
+      roomParticipants: appState.roomParticipants,
+      unionUnlockedIds: appState.unionUnlockedIds,
+      unlockOwnersMap: appState.unlockOwnersMap,
+      localRunPotionsConsumed: appState.localRunPotionsConsumed,
+      runNewUnlocks: appState.runNewUnlocks,
+      gameState: state,
+    });
+  }
+
+  if (net.role === 'guest' && state.phase !== 'result' && net.roomCode) {
+    const existing = loadActiveRunSnapshot();
+    // 未消化のソロ／ホスト中断ランがある場合は、ゲスト参加で上書きしない
+    if (existing && existing.mode !== 'guest') return null;
+    const myUnit = (state.players || []).find((p) => !p.isSummon && p.clientId === clientId);
+    const humans = (state.players || []).filter((p) => p && !p.isSummon);
+    return saveActiveRunSnapshot({
+      mode: 'guest',
+      roomCode: net.roomCode,
+      runId: state.runId || '',
+      hostClientId: clientId,
+      selectedDifficulty: state.difficultyId || appState.selectedDifficulty || 'normal',
+      localRunPotionsConsumed: appState.localRunPotionsConsumed,
+      broughtItems: myUnit ? getReturnableItemCounts(myUnit) : null,
+      summary: {
+        difficultyId: state.difficultyId || 'normal',
+        difficultyLabel: state.difficultyLabel || 'NORMAL',
+        floor: state.floor || 1,
+        phase: state.phase || 'battle',
+        playerName: myUnit?.name || sessionDisplayName,
+        playerAvatar: myUnit?.avatar || myUnit?.icon || sessionAvatar,
+        playerJobId: myUnit?.jobId || sessionJobId,
+        playerHp: myUnit?.hp ?? 0,
+        playerMaxHp: myUnit?.maxHp ?? 100,
+        humanCount: humans.length || 1,
+        kills: state.runStats?.kills || 0,
+      },
+    });
+  }
+
+  return null;
+}
+
+function clearSavedGuestRunIfMatching() {
+  const existing = loadActiveRunSnapshot();
+  if (existing && existing.mode === 'guest') {
+    clearActiveRunSnapshot();
+  }
+}
+
+function renderLobbyResumeBanner() {
+  const banner = $('lobby-resume-banner');
+  if (!banner) return;
+  const saved = !isGuestTestTab ? loadActiveRunSnapshot() : null;
+  if (!saved || appState.inWaitingRoom) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const meta = getSavedRunDisplayMeta(saved);
+  const badgeEl = $('lobby-resume-badge');
+  const titleEl = $('lobby-resume-title');
+  const metaEl = $('lobby-resume-meta');
+  const resumeBtn = $('btn-lobby-resume-run');
+
+  if (badgeEl) badgeEl.textContent = meta.modeLabel;
+  if (titleEl) {
+    titleEl.textContent = `💾 中断中のランデータ（Floor ${meta.floor} ・ ${meta.diffLabel} ・ ${meta.phaseLabel}）`;
+  }
+  if (metaEl) {
+    metaEl.textContent = `${meta.partyLabel} ／ HP ${meta.hpText} ／ 撃破 ${meta.kills}体 ／ 保存: ${meta.savedAtText}`;
+  }
+  if (resumeBtn) {
+    resumeBtn.textContent =
+      saved.mode === 'guest' ? '🤝 ルームへ再合流する' : '▶ 続きから再開する';
+  }
+  banner.classList.remove('hidden');
+}
+
+function openResumeRunModal(saved) {
+  const modal = $('modal-resume-run');
+  if (!modal || !saved) return;
+  const meta = getSavedRunDisplayMeta(saved);
+
+  const mainEl = $('resume-modal-main');
+  const summaryEl = $('resume-modal-summary');
+  const descEl = $('resume-modal-desc');
+  const confirmBtn = $('btn-resume-run-confirm');
+
+  if (mainEl) {
+    mainEl.textContent =
+      saved.mode === 'guest'
+        ? `前回のマルチ探索（ルーム [${saved.roomCode}] / Floor ${meta.floor}）へ再合流しますか？`
+        : `保存済みのラン（Floor ${meta.floor} ・ ${meta.diffLabel}）を続きから再開しますか？`;
+  }
+
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div class="resume-summary-row">
+        <span class="resume-summary-label">モード</span>
+        <span class="resume-summary-value">${escapeHtml(meta.modeLabel)}</span>
+      </div>
+      <div class="resume-summary-row">
+        <span class="resume-summary-label">進行状況</span>
+        <span class="resume-summary-value">Floor ${meta.floor} / ${escapeHtml(meta.diffLabel)}（${escapeHtml(meta.phaseLabel)}）</span>
+      </div>
+      <div class="resume-summary-row">
+        <span class="resume-summary-label">パーティ</span>
+        <span class="resume-summary-value">${escapeHtml(meta.partyLabel)}</span>
+      </div>
+      <div class="resume-summary-row">
+        <span class="resume-summary-label">HP / 撃破数</span>
+        <span class="resume-summary-value">HP ${escapeHtml(meta.hpText)} / ${meta.kills}体</span>
+      </div>
+      <div class="resume-summary-row">
+        <span class="resume-summary-label">保存日時</span>
+        <span class="resume-summary-value">${escapeHtml(meta.savedAtText)}</span>
+      </div>
+    `;
+  }
+
+  if (descEl) {
+    if (saved.mode === 'host') {
+      descEl.textContent =
+        '再開時はルームを再作成します（他メンバーは同じルームIDで再合流でき、未復帰なら代理操作も選べます）。「破棄する」を選ぶと未使用の持込アイテムは拠点ストックへ戻ります。';
+    } else if (saved.mode === 'guest') {
+      descEl.textContent =
+        'ホストのルームが継続中であれば元のキャラへ復帰できます。「破棄する」を選ぶと未使用の持込アイテムは拠点ストックへ戻ります。';
+    } else {
+      descEl.textContent =
+        '「あとで選ぶ」で閉じた場合も、ロビーからいつでも再開・破棄できます。「破棄する」を選ぶと未使用の持込アイテムは拠点ストックへ戻ります。';
+    }
+  }
+
+  if (confirmBtn) {
+    confirmBtn.textContent =
+      saved.mode === 'guest' ? '🤝 ルームへ再合流する' : '▶ 続きから再開する';
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeResumeRunModal() {
+  const modal = $('modal-resume-run');
+  if (modal) modal.classList.add('hidden');
+}
+
+function discardSavedActiveRun({ silent = false } = {}) {
+  const saved = loadActiveRunSnapshot();
+  // 二重返還を防ぐため、最初にスナップショットを削除する
+  clearActiveRunSnapshot();
+  appState.pendingGuestResumeRoomCode = '';
+
+  const returnedLabels = [];
+  if (saved && saved.localRunPotionsConsumed) {
+    let returnableMap = null;
+    if (saved.gameState?.players) {
+      const myUnit = saved.gameState.players.find(
+        (p) => !p.isSummon && p.clientId === saved.hostClientId
+      );
+      if (myUnit) {
+        returnableMap = getReturnableItemCounts(myUnit);
+      }
+    } else if (saved.broughtItems && typeof saved.broughtItems === 'object') {
+      returnableMap = saved.broughtItems;
+    }
+
+    if (returnableMap) {
+      for (const [itemId, itemDef] of Object.entries(CONSUMABLE_ITEMS)) {
+        const cnt = Math.max(0, Math.floor(Number(returnableMap[itemId]) || 0));
+        if (cnt > 0) returnedLabels.push(`${itemDef.icon}${itemDef.name}×${cnt}`);
+      }
+      if (returnedLabels.length > 0) {
+        saveData = returnUnusedItemsToStock(returnableMap);
+      }
+    }
+  }
+
+  closeResumeRunModal();
+  if (!silent) {
+    refreshAllLobbyUI();
+    updateHeaderGems();
+    if (returnedLabels.length > 0) {
+      appendFeedItem(
+        `🗑️ 保存されていたランデータを破棄し、未使用持込アイテム（${returnedLabels.join(' / ')}）を拠点ストックへ返却しました。`,
+        'system'
+      );
+      showToast('データ破棄', '中断ランを破棄し、未使用アイテムを拠点へ戻しました。');
+    } else {
+      appendFeedItem('🗑️ 保存されていたランデータを破棄しました。', 'system');
+      showToast('データ破棄', '中断ランデータを破棄しました。');
+    }
+  }
+}
+
+function insertResumeRunLogSeparator(state) {
+  const feed = $('comm-feed');
+  if (!feed || !state) return;
+  const diff = DIFFICULTIES[state.difficultyId || state.difficulty] || DIFFICULTIES.normal;
+  const divider = document.createElement('div');
+  divider.className = 'feed-run-divider';
+  divider.textContent = `━━ 中断ラン再開 [${diff?.label || 'NORMAL'}] Floor ${Number(state.floor) || 1} ━━`;
+  feed.appendChild(divider);
+  trimAndScrollFeed(feed);
+}
+
+async function resumeSavedActiveRun() {
+  const saved = loadActiveRunSnapshot();
+  if (!saved) {
+    closeResumeRunModal();
+    renderLobbyResumeBanner();
+    showToast('再開不可', '保存済みのランデータが見つかりませんでした。');
+    return false;
+  }
+
+  const confirmBtn = $('btn-resume-run-confirm');
+  const lobbyResumeBtn = $('btn-lobby-resume-run');
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (lobbyResumeBtn) lobbyResumeBtn.disabled = true;
+
+  try {
+    // ゲスト中断ラン：ルームへ再合流を試行
+    if (saved.mode === 'guest') {
+      const roomInput = $('input-room-code');
+      if (roomInput) roomInput.value = saved.roomCode;
+      if (saved.localRunPotionsConsumed && saved.hostClientId === clientId) {
+        appState.pendingGuestResumeRoomCode = saved.roomCode;
+      }
+      const joined = await joinRoomFlow(saved.roomCode);
+      if (joined) {
+        closeResumeRunModal();
+        renderLobbyResumeBanner();
+        return true;
+      }
+      appState.pendingGuestResumeRoomCode = '';
+      return false;
+    }
+
+    // ソロ／ホスト中断ラン：gameState を完全復元
+    const restoredState = JSON.parse(JSON.stringify(saved.gameState));
+    const oldCid = saved.hostClientId;
+    if (oldCid && oldCid !== clientId) {
+      remapClientIdInRunState(restoredState, oldCid, clientId);
+    }
+    ensureBattleStateResumable(restoredState);
+
+    let participants = Array.isArray(saved.roomParticipants)
+      ? JSON.parse(JSON.stringify(saved.roomParticipants))
+      : [];
+    if (participants.length === 0) {
+      participants = (restoredState.players || [])
+        .filter((p) => p && !p.isSummon)
+        .map((p, idx) => ({
+          clientId: p.clientId,
+          name: p.name,
+          avatar: p.avatar || p.icon || '🗡️',
+          jobId: p.jobId || 'swordmaster',
+          unlockedIds: [...(saveData.unlockedIds || [])],
+          upgrades: getJobUpgrades(saveData, p.jobId || 'swordmaster'),
+          prefSpeed: appState.prefSpeed,
+          prefDisplayMode: appState.prefDisplayMode,
+          isHost: p.clientId === clientId || idx === 0,
+          proxyControlled: false,
+          disconnected: false,
+        }));
+    } else if (oldCid && oldCid !== clientId) {
+      participants = participants.map((p) =>
+        p && p.clientId === oldCid ? { ...p, clientId } : p
+      );
+    }
+
+    let resumedRoomCode = '';
+    let roomCodeChanged = false;
+    if (saved.mode === 'host') {
+      try {
+        const res = await net.createRoom(clientId, saved.roomCode || '');
+        resumedRoomCode = res.roomCode;
+      } catch (_) {
+        const res = await net.createRoom(clientId);
+        resumedRoomCode = res.roomCode;
+        roomCodeChanged = Boolean(saved.roomCode && saved.roomCode !== resumedRoomCode);
+      }
+      participants = participants.map((p) => {
+        if (!p) return p;
+        const isHostMember = p.clientId === clientId || p.isHost;
+        return {
+          ...p,
+          isHost: isHostMember,
+          disconnected: !isHostMember,
+          proxyControlled: isHostMember ? false : Boolean(p.proxyControlled),
+        };
+      });
+      appState.inWaitingRoom = true;
+    } else {
+      net.startSolo(clientId);
+      appState.inWaitingRoom = false;
+    }
+
+    resetPerRunTracking();
+    appState.selectedDifficulty = DIFFICULTIES[saved.selectedDifficulty]
+      ? saved.selectedDifficulty
+      : DIFFICULTIES[restoredState.difficultyId]
+        ? restoredState.difficultyId
+        : 'normal';
+    appState.roomParticipants = participants;
+    appState.unionUnlockedIds =
+      Array.isArray(saved.unionUnlockedIds) && saved.unionUnlockedIds.length > 0
+        ? [...saved.unionUnlockedIds]
+        : [...(saveData.unlockedIds || [])];
+    appState.unlockOwnersMap =
+      saved.unlockOwnersMap && typeof saved.unlockOwnersMap === 'object'
+        ? JSON.parse(JSON.stringify(saved.unlockOwnersMap))
+        : {};
+    appState.localRunPotionsConsumed = Boolean(saved.localRunPotionsConsumed);
+    appState.runNewUnlocks = Array.isArray(saved.runNewUnlocks) ? [...saved.runNewUnlocks] : [];
+
+    // 既処理アクション・階層・演出・統計の二重カウントを防止するためトラッカーを復元済み状態へ合わせる
+    appState.lastProcessedActionSeq = Math.max(
+      Number(restoredState.actionSeq) || 0,
+      Number(restoredState.lastActionEvent?.seq) || 0
+    );
+    appState.lastObservedFloor = Number(restoredState.floor) || 1;
+    appState.lastObservedClearedFloor = Number(restoredState.maxClearedFloor) || 0;
+    appState.lastFloorTransitionSeq = Number(restoredState.floorTransitionHeals?.seq) || 0;
+    appState.lastBossCutinFloor = Number(restoredState.floor) || 0;
+    appState.lastDividerRunId = String(restoredState.runId || '');
+    appState.lastSnapshotUnits = captureUnitSnapshot(restoredState);
+
+    for (const logItem of restoredState.logs || []) {
+      if (logItem?.id && !appState.renderedLogIds.has(logItem.id)) {
+        appState.renderedLogIds.add(logItem.id);
+        appendFeedItem(logItem.text, logItem.logType);
+      }
+    }
+    insertResumeRunLogSeparator(restoredState);
+    if (saved.mode === 'host') {
+      const codeNotice = roomCodeChanged
+        ? `（新ルームID [${resumedRoomCode}] で再作成しました）`
+        : `（ルームID [${resumedRoomCode}]）`;
+      appendFeedItem(
+        `🔄 中断されていたマルチ探索を再開しました${codeNotice}。他メンバーが未復帰の場合は代理操作も利用できます。`,
+        'system'
+      );
+    }
+
+    appState.gameState = restoredState;
+    appState.screen = 'battle';
+    closeResumeRunModal();
+    renderScreenVisibility();
+    if (saved.mode === 'host') {
+      broadcastRoomState();
+    }
+    onHostGameStateUpdated();
+    showToast(
+      '💾 ラン再開',
+      `Floor ${restoredState.floor}（${restoredState.difficultyLabel || 'NORMAL'}）から再開しました！`,
+      false,
+      3200
+    );
+    return true;
+  } catch (err) {
+    console.warn('ラン再開エラー:', err);
+    showToast('再開エラー', err?.message || '保存済みランの復元に失敗しました。');
+    return false;
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false;
+    if (lobbyResumeBtn) lobbyResumeBtn.disabled = false;
+  }
+}
+
 // ==================== 初期化処理 ====================
 window.addEventListener('DOMContentLoaded', () => {
   applyTheme(currentTheme);
@@ -514,7 +957,8 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   // URLクエリ ?room=XXXX が指定されていればルームID入力欄を開いてセットし、URLから ?room= を削除（確認ポップアップ・自動接続は行わない）
-  if (urlParams.has('room')) {
+  const hasInviteRoomParam = urlParams.has('room');
+  if (hasInviteRoomParam) {
     const roomParam = normalizeRoomCode(urlParams.get('room') || '');
     if (roomParam) {
       applyInviteRoomCode(roomParam);
@@ -523,11 +967,68 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // 保存済みの進行中ランデータがあれば再開するか選べるモーダルを表示（招待リンク経由時はバナーのみ表示）
+  const savedActiveRun = !isGuestTestTab ? loadActiveRunSnapshot() : null;
+  renderLobbyResumeBanner();
+  if (savedActiveRun && !hasInviteRoomParam) {
+    openResumeRunModal(savedActiveRun);
+  }
+
+  // ブラウザ終了・リロード・バックグラウンド遷移時の進行度退避
+  window.addEventListener('beforeunload', () => {
+    persistCurrentActiveRunIfNeeded();
+  });
+  window.addEventListener('pagehide', () => {
+    persistCurrentActiveRunIfNeeded();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      persistCurrentActiveRunIfNeeded();
+    }
+  });
+
   initPwaSupport();
 });
 
 // ==================== UIイベントバインド ====================
 function bindUIEvents() {
+  // 保存済みラン再開・破棄UI操作（モーダル ＆ ロビーバナー）
+  $('btn-resume-run-confirm')?.addEventListener('click', async () => {
+    sound.play('click');
+    await resumeSavedActiveRun();
+  });
+
+  $('btn-resume-run-discard')?.addEventListener('click', () => {
+    sound.play('click');
+    discardSavedActiveRun();
+  });
+
+  $('btn-resume-run-later')?.addEventListener('click', () => {
+    sound.play('click');
+    closeResumeRunModal();
+  });
+
+  $('btn-close-resume-modal')?.addEventListener('click', () => {
+    sound.play('click');
+    closeResumeRunModal();
+  });
+
+  $('modal-resume-run')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-resume-run')) {
+      closeResumeRunModal();
+    }
+  });
+
+  $('btn-lobby-resume-run')?.addEventListener('click', async () => {
+    sound.play('click');
+    await resumeSavedActiveRun();
+  });
+
+  $('btn-lobby-discard-run')?.addEventListener('click', () => {
+    sound.play('click');
+    discardSavedActiveRun();
+  });
+
   // ハイコントラストテーマ（Dark HC / Light HC）切替
   $('btn-theme-toggle').addEventListener('click', () => {
     sound.play('click');
@@ -619,6 +1120,10 @@ function bindUIEvents() {
       const changelogModal = $('modal-changelog');
       if (changelogModal && !changelogModal.classList.contains('hidden')) {
         closeChangelogModal();
+      }
+      const resumeModal = $('modal-resume-run');
+      if (resumeModal && !resumeModal.classList.contains('hidden')) {
+        closeResumeRunModal();
       }
       const retreatModal = $('modal-retreat-confirm');
       if (retreatModal && !retreatModal.classList.contains('hidden')) {
@@ -2100,6 +2605,7 @@ function handleGuestReceiveMessage(msg) {
         appState.lastSnapshotUnits = null;
         appState.potionGlowAlert = false;
         document.body.classList.remove('reward-chat-open');
+        clearSavedGuestRunIfMatching();
         renderScreenVisibility();
       }
       refreshAllLobbyUI();
@@ -2116,6 +2622,13 @@ function handleGuestReceiveMessage(msg) {
       if (isFreshEntry) {
         resetPerRunTracking();
         insertNewRunLogSeparator(payload);
+      }
+      if (
+        appState.pendingGuestResumeRoomCode &&
+        appState.pendingGuestResumeRoomCode === net.roomCode
+      ) {
+        appState.localRunPotionsConsumed = true;
+        appState.pendingGuestResumeRoomCode = '';
       }
       if (payload.roomPreferences) {
         appState.roomPreferences = payload.roomPreferences;
@@ -2142,6 +2655,7 @@ function handleGuestReceiveMessage(msg) {
         renderScreenVisibility();
       }
       processIncomingGameState(payload);
+      persistCurrentActiveRunIfNeeded();
       break;
     }
 
@@ -2175,6 +2689,7 @@ function handleGuestReceiveMessage(msg) {
       const reason = String(payload?.reason || 'ホストによりルームから退出されました。');
       showToast('退出通知', reason);
       appendFeedItem(`🚪 ${reason}`, 'system');
+      clearSavedGuestRunIfMatching();
       leaveToTitleLobby();
       break;
     }
@@ -2182,6 +2697,7 @@ function handleGuestReceiveMessage(msg) {
     case 'ROOM_CLOSED': {
       showToast('ルーム解散', 'ホストがルームを閉じました。');
       appendFeedItem('🏠 ホストがルームを閉じました。ソロプレイ画面へ戻ります。', 'system');
+      clearSavedGuestRunIfMatching();
       leaveToTitleLobby();
       break;
     }
@@ -2251,6 +2767,9 @@ function resetPerRunTracking() {
 }
 
 function startSoloRun() {
+  if (!isGuestTestTab && loadActiveRunSnapshot()) {
+    discardSavedActiveRun({ silent: true });
+  }
   net.startSolo(clientId);
   resetPerRunTracking();
   const { brought, save } = consumeRunEntryItems();
@@ -2278,6 +2797,9 @@ function startSoloRun() {
 
 function launchDungeonFromHost() {
   if (net.role !== 'host') return;
+  if (!isGuestTestTab && loadActiveRunSnapshot()) {
+    discardSavedActiveRun({ silent: true });
+  }
   resetPerRunTracking();
   const { brought, save } = consumeRunEntryItems();
   saveData = save;
@@ -2312,6 +2834,9 @@ function launchDungeonFromHost() {
 function returnPartyToWaitingRoom() {
   clearEnemyTurnTimer();
   clearSequencePlayback();
+  if (net.role === 'host' || net.role === 'solo') {
+    clearActiveRunSnapshot();
+  }
   appState.screen = 'lobby';
   appState.gameState = null;
   appState.lastSnapshotUnits = null;
@@ -2340,6 +2865,7 @@ function onHostGameStateUpdated() {
   }
   broadcastGameState();
   processIncomingGameState(appState.gameState);
+  persistCurrentActiveRunIfNeeded();
   scheduleEnemyTurnIfNeeded();
 }
 
@@ -2575,6 +3101,15 @@ function finalizeBattleResultIfNeeded(state) {
 
   if (appState.runNewUnlocks.length > 0) {
     appendResultUnlocksLogAccordion(appState.runNewUnlocks);
+  }
+
+  // リザルト精算（魔石・未使用アイテム・統計）完了時点で進行中ランデータを破棄する
+  if (!isGuestTestTab) {
+    if (net.role === 'solo' || net.role === 'host') {
+      clearActiveRunSnapshot();
+    } else if (net.role === 'guest') {
+      clearSavedGuestRunIfMatching();
+    }
   }
 
   renderScreenVisibility();
@@ -3479,6 +4014,7 @@ function refreshAllLobbyUI() {
   $('lobby-entry-panel').classList.toggle('hidden', appState.inWaitingRoom);
   $('lobby-room-panel').classList.toggle('hidden', !appState.inWaitingRoom);
   $('lobby-room-launch-bar').classList.toggle('hidden', !appState.inWaitingRoom);
+  renderLobbyResumeBanner();
 
   if (appState.inWaitingRoom) {
     renderWaitingRoomPanel();

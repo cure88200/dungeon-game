@@ -16,9 +16,9 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.37';
-import { computePlayerBaseStats } from './storage.js?v=1.0.37';
-import { extractSingleEmoji } from './emojis.js?v=1.0.37';
+} from './data.js?v=1.0.38';
+import { computePlayerBaseStats } from './storage.js?v=1.0.38';
+import { extractSingleEmoji } from './emojis.js?v=1.0.38';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -867,6 +867,7 @@ export function createRunState(
   const players = participants.map((p, idx) => createHumanPlayerObject(p, idx));
 
   const state = {
+    runId: `RUN-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     phase: 'battle', // 'battle' | 'reward' | 'pre_boss_event' | 'continue_choice' | 'result'
     difficultyId: diff.id,
     difficultyLabel: diff.label,
@@ -5070,4 +5071,120 @@ export function resolveProxyPendingPhases(state, proxyClientIds = [], hostClient
   }
 
   return { resolvedCount, resolvedClientIds: [...resolvedSet] };
+}
+
+function remapObjectKey(obj, oldKey, newKey) {
+  if (!obj || typeof obj !== 'object' || oldKey === newKey) return;
+  if (Object.prototype.hasOwnProperty.call(obj, oldKey)) {
+    obj[newKey] = obj[oldKey];
+    delete obj[oldKey];
+  }
+}
+
+/**
+ * ブラウザ終了後の再開時などに clientId が新規採番された場合、
+ * 進行中 gameState 内の対象 clientId / unitId 参照を一括で新しい ID へ付け替える
+ */
+export function remapClientIdInRunState(state, oldClientId, newClientId) {
+  if (!state || typeof state !== 'object') return state;
+  if (!oldClientId || !newClientId || oldClientId === newClientId) return state;
+
+  if (Array.isArray(state.players)) {
+    for (const p of state.players) {
+      if (!p) continue;
+      if (!p.isSummon) {
+        if (p.clientId === oldClientId) p.clientId = newClientId;
+        if (p.id === oldClientId) p.id = newClientId;
+      } else if (p.ownerId === oldClientId) {
+        p.ownerId = newClientId;
+      }
+      if (p.pendingCast && p.pendingCast.targetId === oldClientId) {
+        p.pendingCast.targetId = newClientId;
+      }
+    }
+  }
+
+  if (state.activeUnitId === oldClientId) {
+    state.activeUnitId = newClientId;
+  }
+
+  if (Array.isArray(state.proxyClientIds)) {
+    state.proxyClientIds = state.proxyClientIds.map((cid) =>
+      cid === oldClientId ? newClientId : cid
+    );
+  }
+
+  remapObjectKey(state.rewardChoices, oldClientId, newClientId);
+  remapObjectKey(state.rewardSelections, oldClientId, newClientId);
+  remapObjectKey(state.continueVotes, oldClientId, newClientId);
+  remapObjectKey(state.playerRunGemsSpent, oldClientId, newClientId);
+  remapObjectKey(state.playerRunGemsBonus, oldClientId, newClientId);
+
+  if (state.preBossEvent && typeof state.preBossEvent === 'object') {
+    remapObjectKey(state.preBossEvent.completedPlayers, oldClientId, newClientId);
+    remapObjectKey(state.preBossEvent.purchasesByPlayer, oldClientId, newClientId);
+    remapObjectKey(state.preBossEvent.openedByPlayer, oldClientId, newClientId);
+    remapObjectKey(state.preBossEvent.resultsByPlayer, oldClientId, newClientId);
+    for (const offer of state.preBossEvent.offers || []) {
+      if (!offer || typeof offer !== 'object') continue;
+      remapObjectKey(offer.stockByPlayer, oldClientId, newClientId);
+      remapObjectKey(offer.boughtByPlayer, oldClientId, newClientId);
+    }
+  }
+
+  if (state.resultSummary && typeof state.resultSummary === 'object') {
+    remapObjectKey(state.resultSummary.playerSpentGems, oldClientId, newClientId);
+    remapObjectKey(state.resultSummary.playerBonusGems, oldClientId, newClientId);
+  }
+
+  if (state.lastActionEvent && typeof state.lastActionEvent === 'object') {
+    if (state.lastActionEvent.actorId === oldClientId) {
+      state.lastActionEvent.actorId = newClientId;
+    }
+    if (state.lastActionEvent.statsDelta?.actorClientId === oldClientId) {
+      state.lastActionEvent.statsDelta.actorClientId = newClientId;
+    }
+    for (const imp of state.lastActionEvent.impacts || []) {
+      if (imp && imp.targetId === oldClientId) {
+        imp.targetId = newClientId;
+      }
+    }
+  }
+
+  if (Array.isArray(state.floorTransitionHeals?.heals)) {
+    for (const h of state.floorTransitionHeals.heals) {
+      if (h && h.id === oldClientId) h.id = newClientId;
+    }
+  }
+
+  if (Array.isArray(state.timeline)) {
+    for (const slot of state.timeline) {
+      if (slot && slot.unitId === oldClientId) slot.unitId = newClientId;
+    }
+  }
+
+  if (state.phase === 'battle') {
+    state.timeline = predictTimeline(state);
+  }
+
+  return state;
+}
+
+/**
+ * 復元直後のバトル状態で手番ユニットが欠損・行動不能になっている場合に安全に次手番へ復旧する
+ */
+export function ensureBattleStateResumable(state) {
+  if (!state || typeof state !== 'object') return state;
+  if (state.phase !== 'battle') return state;
+
+  const activeUnit = findUnitById(state, state.activeUnitId);
+  if (!canUnitTakeTurn(activeUnit)) {
+    const aliveHumans = getHumanPlayers(state).filter((p) => p && p.alive && p.hp > 0);
+    const aliveEnemies = (state.enemies || []).filter((e) => e && e.alive && e.hp > 0);
+    if (aliveHumans.length > 0 && aliveEnemies.length > 0) {
+      advanceToNextTurn(state);
+    }
+  }
+  state.timeline = predictTimeline(state);
+  return state;
 }
