@@ -377,7 +377,7 @@ code {
   min-width: 0;
 }
 
-/* ロビー表示時は stage-column / #screen-lobby をフラット化し、全カードを app-layout 内で任意に並び替え可能にする */
+/* ロビー表示時は stage-column / #screen-lobby をフラット化し、全カードを app-layout 内で1列表示する */
 body:not(.in-battle) .stage-column,
 body:not(.in-battle) #screen-lobby.active {
   display: contents;
@@ -387,51 +387,8 @@ body.in-battle .stage-column {
   order: 1;
 }
 
-body.in-battle .lobby-only-card,
-body.in-battle .lobby-only-handle {
+body.in-battle .lobby-only-card {
   display: none !important;
-}
-
-/* カード並び替えハンドル ＆ ドラッグ中フィードバック */
-.drag-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-size: 0.92rem;
-  font-weight: 800;
-  line-height: 1;
-  padding: 0.22rem 0.42rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-muted);
-  background: var(--bg-subtle);
-  color: var(--fg-muted);
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-  letter-spacing: -0.08em;
-}
-
-.drag-handle:hover,
-.drag-handle:focus-visible {
-  color: var(--fg-emphasis);
-  border-color: var(--border-emphasis);
-  background: var(--bg-overlay);
-}
-
-.drag-handle:active,
-.sortable-card.is-dragging .drag-handle {
-  cursor: grabbing;
-  background: var(--fg-emphasis);
-  color: var(--fg-on-emphasis);
-  border-color: var(--fg-emphasis);
-}
-
-.sortable-card.is-dragging {
-  outline: 2px solid var(--border-emphasis);
-  outline-offset: 2px;
-  opacity: 0.9;
-  background: var(--bg-overlay);
 }
 
 .screen {
@@ -3013,7 +2970,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   opacity: 0.9;
 }
 
-/* ---------- 常設チャット＆ログ（アコーディオン＆カード並び替え対応） ---------- */
+/* ---------- 常設チャット＆ログ（アコーディオン対応） ---------- */
 .comm-column {
   position: relative;
   height: auto;

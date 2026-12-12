@@ -19,7 +19,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.32" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.33" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -121,13 +121,13 @@
 
   <!-- メイン2カラムレイアウト（左：ゲーム画面 / 右：常設チャット＆リアルタイムログ） -->
   <main id="app-layout" class="app-layout">
-    <!-- ロビー各カード（display: contents 経由でチャット・実績・セーブと自由に並び替え可能） -->
+    <!-- ロビー各カード（display: contents 経由でチャット・実績・セーブと1列表示） -->
     <section id="main-stage" class="stage-column" aria-label="メインゲーム領域">
 
       <!-- ==================== 1. ロビー＆拠点画面 ==================== -->
       <div id="screen-lobby" class="screen active">
         <!-- 枠1: プロフィール設定（初期折りたたみ・最小サマリー表示） -->
-        <details id="acc-profile" class="card lobby-acc-card sortable-card" data-card-id="profile">
+        <details id="acc-profile" class="card lobby-acc-card">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">プロフィール</span>
@@ -136,7 +136,6 @@
             <span class="acc-right-group">
               <span id="acc-profile-summary-sub" class="acc-summary-sub">名前・絵文字</span>
               <span class="accordion-chevron" aria-hidden="true">▸</span>
-              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="プロフィールカードの並び順を変更">⋮⋮</span>
             </span>
           </summary>
           <div class="lobby-acc-body">
@@ -172,7 +171,7 @@
         </details>
 
         <!-- 枠2: ジョブ選択（初期折りたたみ・最小サマリー表示） -->
-        <details id="acc-job" class="card lobby-acc-card sortable-card" data-card-id="job">
+        <details id="acc-job" class="card lobby-acc-card">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">ジョブ</span>
@@ -181,7 +180,6 @@
             <span class="acc-right-group">
               <span id="acc-job-summary-sub" class="acc-summary-sub">変更・詳細</span>
               <span class="accordion-chevron" aria-hidden="true">▸</span>
-              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="ジョブカードの並び順を変更">⋮⋮</span>
             </span>
           </summary>
           <div class="lobby-acc-body">
@@ -201,7 +199,7 @@
         </details>
 
         <!-- 枠3: ルーム待機室（入室中のみ表示・アコーディオン折りたたみ対応） -->
-        <details id="lobby-room-panel" class="card lobby-acc-card room-waiting-panel sortable-card hidden" data-card-id="room" open aria-label="ルーム情報">
+        <details id="lobby-room-panel" class="card lobby-acc-card room-waiting-panel hidden" open aria-label="ルーム情報">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">MULTI</span>
@@ -210,7 +208,6 @@
             <span class="acc-right-group">
               <span id="acc-room-summary-sub" class="acc-summary-sub">1 / 4人</span>
               <span class="accordion-chevron" aria-hidden="true">▸</span>
-              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="ルームカードの並び順を変更">⋮⋮</span>
             </span>
           </summary>
           <div class="lobby-acc-body">
@@ -245,7 +242,7 @@
         </details>
 
         <!-- 枠4: 難易度アコーディオン ＋ 出撃・ルーム合流操作枠（カード全体も折りたたみ可能） -->
-        <details id="lobby-sortie-card" class="card lobby-acc-card sortie-card sortable-card" data-card-id="sortie" open aria-label="ダンジョン出撃設定">
+        <details id="lobby-sortie-card" class="card lobby-acc-card sortie-card" open aria-label="ダンジョン出撃設定">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">出撃</span>
@@ -254,7 +251,6 @@
             <span class="acc-right-group">
               <span id="acc-sortie-summary-sub" class="acc-summary-sub">難易度: NORMAL</span>
               <span class="accordion-chevron" aria-hidden="true">▸</span>
-              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="出撃カードの並び順を変更">⋮⋮</span>
             </span>
           </summary>
           <div class="lobby-acc-body">
@@ -337,7 +333,7 @@
         </details>
 
         <!-- 枠5: 拠点ショップ（育成カードの上に配置） -->
-        <details id="acc-shop" class="card lobby-acc-card sortable-card" data-card-id="shop">
+        <details id="acc-shop" class="card lobby-acc-card">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">🛒 ショップ</span>
@@ -346,7 +342,6 @@
             <span class="acc-right-group">
               <span class="acc-summary-sub">購入する</span>
               <span class="accordion-chevron" aria-hidden="true">▸</span>
-              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="ショップカードの並び順を変更">⋮⋮</span>
             </span>
           </summary>
           <div class="lobby-acc-body">
@@ -360,7 +355,7 @@
         </details>
 
         <!-- 枠6: ジョブ別恒久育成（独立カード＆アコーディオン・初期折りたたみ） -->
-        <details id="acc-upgrades" class="card lobby-acc-card sortable-card" data-card-id="upgrades">
+        <details id="acc-upgrades" class="card lobby-acc-card">
           <summary class="lobby-acc-summary">
             <span class="acc-title-group">
               <span class="acc-label">◆ ジョブ別育成</span>
@@ -369,7 +364,6 @@
             <span class="acc-right-group">
               <span class="acc-summary-sub">強化する</span>
               <span class="accordion-chevron" aria-hidden="true">▸</span>
-              <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="育成カードの並び順を変更">⋮⋮</span>
             </span>
           </summary>
           <div class="lobby-acc-body">
@@ -609,8 +603,7 @@
     <!-- 作戦チャット ＆ 戦闘ログ（アコーディオン化＆自由配置可能） -->
     <details
       id="acc-comm"
-      class="card comm-column lobby-acc-card sortable-card"
-      data-card-id="comm"
+      class="card comm-column lobby-acc-card"
       open
       aria-label="作戦チャットおよび戦闘ログ"
     >
@@ -622,7 +615,6 @@
         <span class="acc-right-group">
           <span id="acc-comm-summary-sub" class="acc-summary-sub">準備完了</span>
           <span class="accordion-chevron" aria-hidden="true">▸</span>
-          <span class="drag-handle lobby-only-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="チャットカードの並び順を変更">⋮⋮</span>
         </span>
       </summary>
       <div class="lobby-acc-body comm-acc-body">
@@ -657,8 +649,7 @@
     <!-- チャットより下：★ 実績＆アンロック図鑑（独立カード＆アコーディオン） -->
     <details
       id="acc-achievements"
-      class="card lobby-acc-card sortable-card lobby-only-card"
-      data-card-id="achievements"
+      class="card lobby-acc-card lobby-only-card"
     >
       <summary class="lobby-acc-summary">
         <span class="acc-title-group">
@@ -668,7 +659,6 @@
         <span class="acc-right-group">
           <span class="acc-summary-sub">一覧を見る</span>
           <span class="accordion-chevron" aria-hidden="true">▸</span>
-          <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="実績カードの並び順を変更">⋮⋮</span>
         </span>
       </summary>
       <div class="lobby-acc-body">
@@ -689,8 +679,7 @@
     <!-- チャットより下：💾 セーブ入出力・保険（独立カード＆アコーディオン） -->
     <details
       id="acc-savedata"
-      class="card lobby-acc-card sortable-card lobby-only-card"
-      data-card-id="savedata"
+      class="card lobby-acc-card lobby-only-card"
     >
       <summary class="lobby-acc-summary">
         <span class="acc-title-group">
@@ -700,7 +689,6 @@
         <span class="acc-right-group">
           <span class="acc-summary-sub">展開する</span>
           <span class="accordion-chevron" aria-hidden="true">▸</span>
-          <span class="drag-handle" role="button" tabindex="0" title="ドラッグまたは↑↓キーでカードの並び替え" aria-label="セーブカードの並び順を変更">⋮⋮</span>
         </span>
       </summary>
       <div class="lobby-acc-body">
@@ -710,9 +698,6 @@
         <div class="save-actions-row">
           <button id="btn-export-code" class="btn btn-primary btn-sm" type="button">
             引き継ぎコード(圧縮)をコピー
-          </button>
-          <button id="btn-reset-card-order" class="btn btn-secondary btn-sm" type="button">
-            カード配置順を初期に戻す
           </button>
         </div>
         <label for="textarea-save-io" class="sr-only">セーブデータ入出力テキスト</label>
@@ -760,7 +745,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.32</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.33</span>
     </button>
   </footer>
 
@@ -1038,6 +1023,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.32"></script>
+  <script type="module" src="./js/app.js?v=1.0.33"></script>
 </body>
 </html>

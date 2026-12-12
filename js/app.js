@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.32';
+} from './data.js?v=1.0.33';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.32';
+} from './emojis.js?v=1.0.33';
 import {
   getSessionClientId,
   loadSaveData,
@@ -45,7 +45,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.32';
+} from './storage.js?v=1.0.33';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -76,11 +76,11 @@ import {
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
-} from './battle.js?v=1.0.32';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.32';
-import { sound } from './audio.js?v=1.0.32';
+} from './battle.js?v=1.0.33';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.33';
+import { sound } from './audio.js?v=1.0.33';
 
-// ==================== アプリケーション状態 ＆ カード並び順管理 ====================
+// ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
 let saveData = loadSaveData();
 
@@ -96,7 +96,6 @@ let sessionJobId = isGuestTestTab ? 'chronomancer' : saveData.selectedJobId || '
 const FIXED_TIMELINE_SLOTS = 9;
 const BATTLE_SPEED_STORAGE_KEY = 'yuru_rogue_speed_v1';
 const DISPLAY_MODE_STORAGE_KEY = 'yuru_rogue_display_mode_v1';
-const CARD_ORDER_STORAGE_KEY = 'yuru_rogue_card_order_v1';
 
 function loadBattleSpeedPref() {
   try {
@@ -115,47 +114,12 @@ function loadDisplayModePref() {
     return 'sequential';
   }
 }
-const DEFAULT_CARD_ORDER = [
-  'profile',
-  'job',
-  'room',
-  'sortie',
-  'shop',
-  'upgrades',
-  'comm',
-  'achievements',
-  'savedata',
-];
 const RARITY_LABELS = {
   common: 'COMMON',
   uncommon: 'UNCOMMON',
   rare: 'RARE',
   legendary: 'LEGENDARY',
 };
-
-function loadCardOrder() {
-  try {
-    const raw = localStorage.getItem(CARD_ORDER_STORAGE_KEY);
-    if (!raw) return [...DEFAULT_CARD_ORDER];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_CARD_ORDER];
-    const valid = parsed.filter((id) => DEFAULT_CARD_ORDER.includes(id));
-    for (const defId of DEFAULT_CARD_ORDER) {
-      if (!valid.includes(defId)) valid.push(defId);
-    }
-    return valid;
-  } catch (_) {
-    return [...DEFAULT_CARD_ORDER];
-  }
-}
-
-function saveCardOrder(order) {
-  try {
-    localStorage.setItem(CARD_ORDER_STORAGE_KEY, JSON.stringify(order));
-  } catch (_) {
-    // ストレージ制限時は無視
-  }
-}
 
 const appState = {
   screen: 'lobby', // 'lobby' | 'battle'
@@ -165,7 +129,6 @@ const appState = {
   prefSpeed: loadBattleSpeedPref(), // 'normal' | 'fast'
   prefDisplayMode: loadDisplayModePref(), // 'sequential' | 'simultaneous'
   roomPreferences: null,
-  cardOrder: loadCardOrder(),
   roomParticipants: [], // [{ clientId, name, avatar, jobId, unlockedIds, upgrades, isHost, disconnected }]
   unionUnlockedIds: [...saveData.unlockedIds],
   unlockOwnersMap: {},
@@ -346,7 +309,6 @@ const $ = (id) => document.getElementById(id);
 // ==================== 初期化処理 ====================
 window.addEventListener('DOMContentLoaded', () => {
   applyTheme(currentTheme);
-  applyCardOrder();
   bindUIEvents();
   renderQuickReactions();
   refreshAllLobbyUI();
@@ -674,16 +636,6 @@ function bindUIEvents() {
     if (net.role !== 'host') return;
     sound.play('click');
     launchDungeonFromHost();
-  });
-
-  // ロビーカードのドラッグ＆キーボード任意並び替え ＆ 並び順リセット
-  initCardSorting();
-  $('btn-reset-card-order')?.addEventListener('click', () => {
-    sound.play('click');
-    appState.cardOrder = [...DEFAULT_CARD_ORDER];
-    saveCardOrder(appState.cardOrder);
-    applyCardOrder();
-    showToast('配置リセット', 'カードの並び順を初期状態に戻しました。');
   });
 
   // セーブデータ入出力（通常は圧縮コード専用）＆ 管理者隠しJSONモード
@@ -3321,147 +3273,6 @@ function updateExitRoomButtonAppearance(btn) {
   btn.classList.toggle('btn-secondary', !isHost);
 }
 
-function applyCardOrder() {
-  appState.cardOrder.forEach((id, idx) => {
-    const el = document.querySelector(`.sortable-card[data-card-id="${escapeSelector(id)}"]`);
-    if (el) {
-      el.style.order = String(idx + 1);
-    }
-  });
-}
-
-function swapCardOrderById(idA, idB) {
-  const idxA = appState.cardOrder.indexOf(idA);
-  const idxB = appState.cardOrder.indexOf(idB);
-  if (idxA < 0 || idxB < 0 || idxA === idxB) return false;
-  const next = [...appState.cardOrder];
-  [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
-  appState.cardOrder = next;
-  applyCardOrder();
-  return true;
-}
-
-function getVisibleSortableCards() {
-  return appState.cardOrder
-    .map((id) => document.querySelector(`.sortable-card[data-card-id="${escapeSelector(id)}"]`))
-    .filter((el) => el && !el.classList.contains('hidden') && el.getBoundingClientRect().height > 0);
-}
-
-function initCardSorting() {
-  const handles = Array.from(document.querySelectorAll('.sortable-card .drag-handle'));
-  let draggingCard = null;
-  let activePointerId = null;
-  let movedDuringDrag = false;
-  let lastSwapAt = 0;
-
-  handles.forEach((handle) => {
-    const card = handle.closest('.sortable-card');
-    if (!card) return;
-    const cardId = card.dataset.cardId;
-
-    // details > summary の開閉誤爆を防ぐ
-    handle.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    });
-
-    handle.addEventListener('keydown', (e) => {
-      if (document.body.classList.contains('in-battle')) return;
-      if (
-        e.key !== 'ArrowUp' &&
-        e.key !== 'ArrowDown' &&
-        e.key !== 'ArrowLeft' &&
-        e.key !== 'ArrowRight'
-      ) {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      const visible = getVisibleSortableCards();
-      const curIdx = visible.indexOf(card);
-      if (curIdx < 0) return;
-      const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
-      const targetEl = visible[curIdx + step];
-      if (!targetEl) return;
-      if (swapCardOrderById(cardId, targetEl.dataset.cardId)) {
-        saveCardOrder(appState.cardOrder);
-        sound.play('click');
-        sound.haptic('tap');
-        handle.focus();
-      }
-    });
-
-    handle.addEventListener('pointerdown', (e) => {
-      if (document.body.classList.contains('in-battle')) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      draggingCard = card;
-      activePointerId = e.pointerId;
-      movedDuringDrag = false;
-      lastSwapAt = 0;
-      handle.setPointerCapture?.(e.pointerId);
-      card.classList.add('is-dragging');
-    });
-
-    handle.addEventListener('pointermove', (e) => {
-      if (!draggingCard || draggingCard !== card || e.pointerId !== activePointerId) return;
-      const now = Date.now();
-      if (now - lastSwapAt < 55) return;
-
-      const visible = getVisibleSortableCards();
-      const curIdx = visible.indexOf(card);
-      if (curIdx < 0) return;
-
-      if (curIdx > 0) {
-        const prev = visible[curIdx - 1];
-        const prevRect = prev.getBoundingClientRect();
-        if (e.clientY < prevRect.top + prevRect.height * 0.55) {
-          if (swapCardOrderById(cardId, prev.dataset.cardId)) {
-            movedDuringDrag = true;
-            lastSwapAt = now;
-            return;
-          }
-        }
-      }
-      if (curIdx < visible.length - 1) {
-        const next = visible[curIdx + 1];
-        const nextRect = next.getBoundingClientRect();
-        if (e.clientY > nextRect.bottom - nextRect.height * 0.55) {
-          if (swapCardOrderById(cardId, next.dataset.cardId)) {
-            movedDuringDrag = true;
-            lastSwapAt = now;
-          }
-        }
-      }
-    });
-
-    const finishDrag = (e) => {
-      if (!draggingCard || draggingCard !== card) return;
-      if (
-        activePointerId !== null &&
-        e.pointerId !== undefined &&
-        e.pointerId !== activePointerId
-      ) {
-        return;
-      }
-      handle.releasePointerCapture?.(e.pointerId);
-      card.classList.remove('is-dragging');
-      if (movedDuringDrag) {
-        saveCardOrder(appState.cardOrder);
-        sound.play('click');
-        sound.haptic('tap');
-      }
-      draggingCard = null;
-      activePointerId = null;
-      movedDuringDrag = false;
-    };
-
-    handle.addEventListener('pointerup', finishDrag);
-    handle.addEventListener('pointercancel', finishDrag);
-  });
-}
-
 function renderScreenVisibility() {
   const isBattle = appState.screen === 'battle';
   document.body.classList.toggle('in-battle', isBattle);
@@ -3585,7 +3396,6 @@ function refreshAllLobbyUI() {
   if (achMain) {
     achMain.textContent = `達成 ${saveData.completedAchievements.length} / ${ACHIEVEMENTS.length}`;
   }
-  applyCardOrder();
 
   renderJobSelector();
   renderDifficultySelector();
