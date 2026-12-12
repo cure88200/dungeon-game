@@ -1,0 +1,3376 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+
+localStorage.clear();
+sessionStorage.clear();
+if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+window.addEventListener = () => {};
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+const appJs = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+
+const dataMod = await import(pathToFileURL(path.join(ROOT, 'js/data.js')).href);
+const storageMod = await import(pathToFileURL(path.join(ROOT, 'js/storage.js')).href);
+const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).href);
+const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
+
+// 0. バージョン & HTML/JS ID 完全整合性
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.33', 'APP_VERSION が 1.0.33 であること');
+assert.ok(html.includes('v1.0.33'), 'index.html に v1.0.33 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.0.33'), 'CSSキャッシュバスターが v1.0.33 であること');
+assert.ok(html.includes('./js/app.js?v=1.0.33'), 'JSキャッシュバスターが v1.0.33 であること');
+
+const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+const missingIds = jsReferencedIds.filter((id) => !htmlIds.has(id));
+assert.deepEqual(missingIds, [], `index.html に存在しないIDがあります: ${missingIds.join(', ')}`);
+
+// 1. 戦闘中の自主帰還カスタムモーダル（window.confirm不使用）
+const retreatFnMatch = appJs.match(/function triggerRetreatFromBattle[\s\S]*?\n\}/);
+assert.ok(retreatFnMatch, 'triggerRetreatFromBattle 関数が見つかること');
+assert.equal(retreatFnMatch[0].includes('window.confirm'), false, '自主帰還処理で window.confirm が使用されていないこと');
+const confirmRetreatFnMatch = appJs.match(/function executeConfirmedRetreat[\s\S]*?\n\}/);
+assert.ok(confirmRetreatFnMatch && !confirmRetreatFnMatch[0].includes('window.confirm'));
+for (const id of ['modal-retreat-confirm', 'btn-confirm-retreat', 'btn-cancel-retreat']) {
+  assert.ok(htmlIds.has(id), `自主帰還モーダル用ID ${id} が存在すること`);
+}
+assert.ok(appJs.includes('openRetreatConfirmModal') && appJs.includes('executeConfirmedRetreat'));
+
+// 2. 撃破時のターゲット自動遷移 & 敗北時HP/バー0同期
+assert.ok(appJs.includes('ensureValidEnemyTarget(simState)'), '順番再生中も撃破ターゲットが自動遷移すること');
+assert.ok(css.includes('.unit-card.dead .hp-fill'), '死亡カードのHPバーを強制0%・トランジションなしにするCSSがあること');
+assert.ok(appJs.includes('const isDead = !p.alive || rawHp <= 0'), 'プレイヤーカードの0HP厳密判定があること');
+
+// 3. ボス超必殺技ダメージログ数値表記
+{
+  const hostProf = {
+    clientId: 'P1',
+    name: 'テスト勇者',
+    avatar: '🗡️',
+    jobId: 'aegisknight',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 },
+  };
+  const run = battleMod.createRunState([hostProf], hostProf.unlockedIds, {}, 'normal');
+  run.floor = 5;
+  run.players[0].baseEvadeRate = 0;
+  run.enemies = [
+    {
+      id: 'E-BOSS',
+      enemyKey: 'boss_chronos',
+      side: 'enemy',
+      name: '時空竜クロノス',
+      icon: '🐉',
+      isBoss: true,
+      maxHp: 5000,
+      hp: 5000,
+      baseAtk: 100,
+      baseSpd: 120,
+      baseEvadeRate: 0,
+      baseAccuracy: 1.0,
+      gauge: 100,
+      alive: true,
+      isCharging: true,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  run.activeUnitId = 'E-BOSS';
+  run.turnOwnerSide = 'enemy';
+  const beforeLen = run.logs.length;
+  const origRandom = Math.random;
+  // 1回目: isCharging=true -> boss_breath (時空崩壊ブレス)
+  Math.random = () => 0.1;
+  try {
+    battleMod.executeEnemyTurn(run);
+  } finally {
+    Math.random = origRandom;
+  }
+  const breathLogs = run.logs.slice(beforeLen).map((l) => l.text).join('\n');
+  assert.ok(breathLogs.includes('時空崩壊ブレス'), `時空崩壊ブレスのログが出ること: ${breathLogs}`);
+  assert.ok(/\d+\s*(ダメージ|軽減)/.test(breathLogs), `時空崩壊ブレスログに具体的な与ダメージ数値が明記されること: ${breathLogs}`);
+
+  // 2回目: 非チャージ & aiTurnCount=2 (+1されて3 % 3 !== 2) & random=0.1 -> クロノテイル
+  const beforeLen2 = run.logs.length;
+  run.enemies[0].isCharging = false;
+  run.enemies[0].aiTurnCount = 2;
+  run.enemies[0].gauge = 100;
+  run.activeUnitId = 'E-BOSS';
+  run.turnOwnerSide = 'enemy';
+  Math.random = () => 0.1;
+  try {
+    battleMod.executeEnemyTurn(run);
+  } finally {
+    Math.random = origRandom;
+  }
+  const tailLogs = run.logs.slice(beforeLen2).map((l) => l.text).join('\n');
+  assert.ok(tailLogs.includes('クロノテイル'), `クロノテイルのログが出ること: ${tailLogs}`);
+  assert.ok(/\d+\s*(ダメージ|軽減)/.test(tailLogs), `クロノテイルログに具体的な与ダメージ数値が明記されること: ${tailLogs}`);
+}
+
+// 4 & 5. 浮動文字位置調整 & 狭幅847pxレイアウト緩和
+assert.ok(/\.floating-pop\s*\{[\s\S]*top:\s*-12px/.test(css), 'ポップアップ位置が上部にオフセットされていること');
+assert.ok(css.includes('@media (max-width: 960px)'), '847px帯を含む960px以下メディアクエリがあること');
+assert.ok(css.includes('word-break: keep-all'), 'スキル名等の不自然改行防止があること');
+
+// 6. 探索ごとの戦闘ログ区切り
+assert.ok(appJs.includes('insertNewRunLogSeparator') && css.includes('.feed-run-divider'));
+
+// 7 & 8. スキルCT/ゲージ表記 & ポーション発光演出
+assert.ok(appJs.includes('skill-meta-pill') && appJs.includes('残りCT') && appJs.includes('ゲージ消費'));
+assert.ok(css.includes('@keyframes potionGlowPulse') && appJs.includes('potionGlowAlert'));
+
+// 9 & 10. ボス戦カットイン & 階クリア回復ログ・視覚演出
+assert.ok(htmlIds.has('boss-cutin-banner') && css.includes('.boss-cutin-banner'));
+assert.ok(appJs.includes('triggerFloorHealPopups'));
+{
+  const p = {
+    clientId: 'P1',
+    name: 'テスト剣士',
+    avatar: '🗡️',
+    jobId: 'swordmaster',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+  };
+  const run = battleMod.createRunState([p], p.unlockedIds, {}, 'normal');
+  run.players[0].hp = Math.floor(run.players[0].maxHp * 0.5);
+  battleMod.setupFloorBattle(run, 2);
+  assert.ok(run.floorTransitionEvent && run.floorTransitionEvent.floor === 2, '2F遷移イベントが記録されること');
+  assert.ok(run.floorTransitionEvent.heals.length >= 1 && run.floorTransitionEvent.heals[0].heal > 0, '階クリア回復量が記録されること');
+  const healLogs = run.logs.filter((l) => l.text.includes('階層踏破回復') && l.text.includes('HP'));
+  assert.ok(healLogs.length >= 1, '階クリア回復量がログに出力されること');
+}
+
+// 11 & 12. 報酬選択中チャット開放 & 初回起動時プレイヤー名展開
+assert.ok(css.includes('.battle-overlay.battle-overlay-reward') && appJs.includes('reward-chat-open'));
+const freshSave = storageMod.createDefaultSave();
+assert.equal(freshSave.playerNameCustomized, false, '初回セーブでは playerNameCustomized が false であること');
+const migratedCustom = storageMod.normalizeSaveData({ playerName: '勇者テスト' });
+assert.equal(migratedCustom.playerNameCustomized, true, '既存カスタム名ありセーブは true とみなすこと');
+assert.ok(appJs.includes('!saveData.playerNameCustomized') && appJs.includes('profileAcc.open = true'));
+
+// 13 & 14. マルチルームReady制削除確認 & 手番通知（音/画面点滅/固有バイブ）
+for (const id of ['btn-guest-ready', 'btn-remind-ready', 'lobby-ready-summary', 'launch-ready-status']) {
+  assert.ok(!htmlIds.has(id), `Ready機能ID ${id} が削除されていること`);
+}
+assert.ok(!appJs.includes('GUEST_READY_UPDATE') && !appJs.includes('HOST_REMIND_READY'), 'Ready用P2Pメッセージが削除されていること');
+assert.ok(
+  !dataMod.RELEASE_NOTES.some((r) => r.items.some((s) => s.includes('Ready') || s.includes('Ready催促'))),
+  '更新履歴からReady関連記述が削除されていること'
+);
+assert.ok(appJs.includes("sound.play('turn')") && appJs.includes('turn-arrival-flash'));
+const patSet = new Set(Object.values(HAPTIC_PATTERNS).map((arr) => JSON.stringify(arr)));
+assert.equal(patSet.size, Object.keys(HAPTIC_PATTERNS).length, '全振動パターンが一意であること');
+
+// 15. 敵の耐性・補正バッジ表示
+assert.ok(appJs.includes('enemy-badge-btn') && appJs.includes('data-badge-title'));
+
+// 16. 序盤（1〜3階）緩和（敵構成＆序盤の加護バフ、4階解除）
+{
+  const p = {
+    clientId: 'P1',
+    name: 'テスト',
+    avatar: '🗡️',
+    jobId: 'swordmaster',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+  };
+  const run1 = battleMod.createRunState([p], p.unlockedIds, {}, 'normal');
+  assert.ok(
+    run1.players[0].buffs.some((b) => b.type === 'early_blessing'),
+    '1Fで序盤の加護が付与されること'
+  );
+  const f1Pool = new Set((dataMod.FLOOR_ENCOUNTERS[1] || []).flat());
+  assert.ok(
+    run1.enemies.every((e) => f1Pool.has(e.enemyKey)),
+    '1Fは序盤向け雑魚のみ出現すること'
+  );
+  battleMod.setupFloorBattle(run1, 3);
+  assert.ok(
+    run1.players[0].buffs.some((b) => b.type === 'early_blessing'),
+    '3Fでも序盤の加護が維持されること'
+  );
+  battleMod.setupFloorBattle(run1, 4);
+  assert.equal(
+    run1.players[0].buffs.some((b) => b.type === 'early_blessing'),
+    false,
+    '4F到達で序盤の加護は解除されること'
+  );
+}
+
+// 17. 命中率システム & アーチャー/アサシン調整
+assert.equal(battleMod.resolveHitChance(1.0, 0.0), 1.0);
+assert.equal(battleMod.resolveHitChance(0.7, 0.9), 0.15, '回避が上回っても最低15%の命中下限があること');
+assert.equal(battleMod.resolveHitChance(1.25, 0.55), 0.70, 'アーチャーの高命中(125%) vs 高回避(55%) = 70%');
+assert.equal(battleMod.resolveHitChance(1.55, 0.55), 1.0, 'スキル命中補正込みで100%へ到達すること');
+
+const archerStats = storageMod.computePlayerBaseStats({}, 'archer');
+const assassinStats = storageMod.computePlayerBaseStats({}, 'shadowrunner');
+assert.equal(archerStats.evadeRate, 0.75, 'アーチャー回避率75%');
+assert.equal(archerStats.accuracy, 1.25, 'アーチャー基礎命中率125%');
+assert.equal(assassinStats.evadeRate, 0.60, 'アサシン回避率60%');
+assert.equal(assassinStats.accuracy, 0.90, 'アサシン基礎命中率90%');
+assert.ok(Math.abs(assassinStats.critDmg - 2.15) < 1e-6, 'アサシン基礎会心威力215%');
+
+// 18. 新敵追加（回復する敵・高回避敵） & 実行動動作テスト
+assert.ok(dataMod.ENEMIES.lifesprout, '回復敵 lifesprout が定義されていること');
+assert.ok(dataMod.ENEMIES.mirage, '高回避敵 mirage が定義されていること');
+assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回避を持つこと');
+
+{
+  const p = {
+    clientId: 'P1',
+    name: '検証者',
+    avatar: '🏹',
+    jobId: 'archer',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 5, atk: 5, spd: 5, luck: 0 },
+  };
+  const run = battleMod.createRunState([p], p.unlockedIds, {}, 'normal');
+  run.floor = 4;
+  run.enemies = [
+    {
+      id: 'E-HEAL',
+      enemyKey: 'lifesprout',
+      side: 'enemy',
+      name: dataMod.ENEMIES.lifesprout.name,
+      icon: dataMod.ENEMIES.lifesprout.icon,
+      isBoss: false,
+      maxHp: 200,
+      hp: 200,
+      baseAtk: 18,
+      baseSpd: 100,
+      baseEvadeRate: 0.05,
+      baseAccuracy: 1.0,
+      gauge: 100,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+    {
+      id: 'E-MIRAGE',
+      enemyKey: 'mirage',
+      side: 'enemy',
+      name: dataMod.ENEMIES.mirage.name,
+      icon: dataMod.ENEMIES.mirage.icon,
+      isBoss: false,
+      maxHp: 200,
+      hp: 80, // 負傷済み
+      baseAtk: 24,
+      baseSpd: 130,
+      baseEvadeRate: 0.55,
+      baseAccuracy: 1.05,
+      gauge: 40,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  run.activeUnitId = 'E-HEAL';
+  run.turnOwnerSide = 'enemy';
+
+  const origRandom = Math.random;
+  Math.random = () => 0.1; // enemy_heal を確実にトリガー
+  try {
+    battleMod.executeEnemyTurn(run);
+  } finally {
+    Math.random = origRandom;
+  }
+  assert.ok(run.enemies[1].hp > 80, `癒やしの木霊が負傷した味方敵を回復すること (HP 80 -> ${run.enemies[1].hp})`);
+
+  // 次は蜃気楼の幻影の行動（陽炎の斬撃で自身に回避バフを付与するか検証）
+  run.activeUnitId = 'E-MIRAGE';
+  run.turnOwnerSide = 'enemy';
+  run.enemies[1].gauge = 100;
+  Math.random = () => 0.1;
+  try {
+    battleMod.executeEnemyTurn(run);
+  } finally {
+    Math.random = origRandom;
+  }
+  const mirageEff = battleMod.getEffectiveStats(run.enemies[1]);
+  assert.ok(mirageEff.evadeRate > 0.55, `蜃気楼の幻影の回避バフが反映されること (${mirageEff.evadeRate})`);
+
+  // アーチャーのエイムショットで高回避の蜃気楼を狙撃＆retreatRunで75%帰還テスト
+  run.phase = 'battle';
+  run.activeUnitId = run.players[0].id;
+  run.turnOwnerSide = 'player';
+  run.players[0].cooldowns = {};
+  const mHpBefore = run.enemies[1].hp;
+  const origRandom2 = Math.random;
+  Math.random = () => 0.1; // 命中かつ高威力側
+  try {
+    const res = battleMod.executePlayerAction(run, run.players[0].clientId, 'aimed_shot', run.enemies[1].id);
+    assert.equal(res.ok, true, 'アーチャーのエイムショットが実行できること');
+  } finally {
+    Math.random = origRandom2;
+  }
+  assert.ok(run.enemies[1].hp < mHpBefore, 'エイムショットが高回避敵に命中してHPを減らすこと');
+
+  const retreatRes = battleMod.retreatRun(run);
+  assert.equal(retreatRes.ok, true, 'retreatRun が正常に完了すること');
+  assert.equal(run.phase, 'result');
+  assert.equal(run.resultSummary.retreated, true);
+  assert.equal(run.resultSummary.returnRatePct, 75);
+}
+
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.33)
+for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
+  const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
+  for (const m of modRefs) {
+    assert.equal(m[1], '1.0.33', `${file} のモジュールインポートバージョンが 1.0.33 であること (${m[0]})`);
+  }
+}
+
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.32 据え置き・1.0.33追加なし)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 14, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.32', '最新リリースノートが 1.0.32 であること');
+assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加しないこと');
+assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
+assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
+assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.5' && r.items.some((s) => s.includes('魔石'))), '1.0.5 の更新内容に魔石調整が記載されていること');
+assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.2' && r.items.length >= 10), '1.0.2 の更新内容が掲載されていること');
+assert.ok(htmlIds.has('btn-open-changelog') && htmlIds.has('app-version-label'), 'フッターのバージョンボタンとラベルが存在すること');
+assert.ok(htmlIds.has('modal-changelog') && htmlIds.has('btn-close-changelog') && htmlIds.has('changelog-list-body'));
+assert.ok(appJs.includes('openChangelogModal') && appJs.includes('renderChangelogModal'));
+assert.ok(css.includes('.app-version-btn') && css.includes('.changelog-version-card'));
+
+// 21. UIコントラスト・重なり解消・コマンド枠撤退ボタン・スキル説明整理・見出し簡潔化検証
+const cssDefs = new Set([...css.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map((m) => m[1]));
+const cssUses = new Set([...css.matchAll(/var\((--[a-zA-Z0-9_-]+)\)/g)].map((m) => m[1]));
+const undefinedCssVars = [...cssUses].filter((u) => !cssDefs.has(u));
+assert.deepEqual(undefinedCssVars, [], `未定義のCSS変数が存在しないこと: ${undefinedCssVars.join(', ')}`);
+
+assert.ok(/\.floating-pop\.pop-delay\s*\{[\s\S]*bottom:\s*-10px/.test(css), '遅延ポップが下辺に分離されダメージと重ならないこと');
+for (const sk of Object.values(dataMod.SKILLS)) {
+  assert.equal(/ゲージ消費|CT:|硬直\d+/.test(sk.description), false, `スキル ${sk.id} の説明文に冗長なCT/ゲージ消費表記がないこと: ${sk.description}`);
+}
+assert.ok(appJs.includes('🔄 CT ') && appJs.includes('🔄 CTなし'), 'スキルボタンのラベルでCTが表示されること');
+
+const commandCardMatch = html.match(/<div class="card command-card">[\s\S]*?<\/div>\s*\n\s*<!-- 報酬選択パネル/);
+assert.ok(commandCardMatch && commandCardMatch[0].includes('id="btn-battle-retreat"'), '撤退ボタンがスキルと同じコマンド枠(.command-card)内にあること');
+
+assert.ok(html.includes('ENEMIES（クリックで攻撃対象を選択）'), 'ENEMIES見出しが簡潔であること');
+assert.ok(html.includes('PARTY（クリックで支援対象を選択）'), 'PARTY見出しが簡潔であること');
+
+// 22. v1.0.5 魔石大幅減額・0成果自主帰還0個・ノーマル1倍正規化・旧難易度文言削除検証
+assert.equal(dataMod.DIFFICULTIES.normal.enemyHpMul, 1.0, 'NORMALの敵HP倍率が1.0であること');
+assert.equal(dataMod.DIFFICULTIES.normal.enemyAtkMul, 1.0, 'NORMALの敵ATK倍率が1.0であること');
+assert.equal(dataMod.DIFFICULTIES.normal.enemySpdMul, 1.0, 'NORMALの敵SPD倍率が1.0であること');
+assert.equal(dataMod.DIFFICULTIES.normal.gemMul, 1.0, 'NORMALの獲得魔石倍率が1.0であること');
+assert.ok(
+  dataMod.DIFFICULTIES.casual.gemMul < dataMod.DIFFICULTIES.normal.gemMul &&
+    dataMod.DIFFICULTIES.normal.gemMul < dataMod.DIFFICULTIES.hard.gemMul &&
+    dataMod.DIFFICULTIES.hard.gemMul < dataMod.DIFFICULTIES.inferno.gemMul,
+  '獲得魔石倍率が難易度順に上昇すること'
+);
+
+const dataRaw = fs.readFileSync(path.join(ROOT, 'js/data.js'), 'utf8');
+for (const txt of [dataRaw, html, readme]) {
+  assert.equal(/旧インフェルノ|旧INFERNO|従来のINFERNO|従来の高難度/.test(txt), false, '旧難易度相当の記載が残っていないこと');
+}
+
+{
+  // 何もせず（1F・0キル・0クリア・0ボス）で自主帰還／全滅した場合は 0 個
+  const idleRun = battleMod.createRunState(
+    [
+      {
+        clientId: 'IDLE-1',
+        name: '即帰還',
+        avatar: '🗡️',
+        jobId: 'swordmaster',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  assert.equal(battleMod.previewCurrentBaseGems(idleRun, 'retreat'), 0, '何もせず自主帰還の見込み魔石は0であること');
+  assert.equal(battleMod.previewCurrentBaseGems(idleRun, 'defeat'), 0, '何もせず全滅の魔石は0であること');
+  const idleRet = battleMod.retreatRun(idleRun);
+  assert.equal(idleRet.ok, true);
+  assert.equal(idleRun.resultSummary.baseGems, 0, '何もせず自主帰還後の獲得魔石が0であること');
+
+  // 5Fクリア想定（5F踏破・ボス1・撃破12）で従来の約1/10（34個前後）へ絞られていること
+  const clearRun = battleMod.createRunState(
+    [
+      {
+        clientId: 'CLR-1',
+        name: '攻略者',
+        avatar: '🗡️',
+        jobId: 'swordmaster',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  clearRun.floor = 5;
+  clearRun.maxClearedFloor = 5;
+  clearRun.bossesDefeated = 1;
+  clearRun.runStats.kills = 12;
+  const gems5f = battleMod.previewCurrentBaseGems(clearRun, 'boss_clear');
+  assert.equal(gems5f, 34, `5Fクリア時(NORMAL 1.0x)の獲得基礎魔石が34個へ絞られていること (got: ${gems5f})`);
+}
+
+// 23. v1.0.6 招待URL合流の入力合流統一 & ホスト側同一clientId再接続差し替えテスト
+{
+  const inviteFnMatch = appJs.match(/async function startInviteUrlJoin[\s\S]*?\n\}/);
+  assert.ok(inviteFnMatch, 'startInviteUrlJoin が存在すること');
+  assert.ok(inviteFnMatch[0].includes('if (!appState.inviteStartAuthorized) return'), '接続開始押下前ブロックを維持していること');
+  assert.ok(inviteFnMatch[0].includes('joinRoomFlow('), '入力合流と同じ joinRoomFlow を直接呼び出していること');
+  assert.equal(inviteFnMatch[0].includes('maxAttempts'), false, '独自の自動リトライ分岐を持たず手入力と同等であること');
+  assert.ok(appJs.includes('isJoiningRoom'), '二重接続防止ロック isJoiningRoom があること');
+
+  const { NetworkManager } = await import(pathToFileURL(path.join(ROOT, 'js/network.js')).href);
+  let disconnectedCount = 0;
+  const receivedMsgs = [];
+  const host = new NetworkManager({
+    onMessageFromGuest: (cid, msg) => receivedMsgs.push({ cid, msg }),
+    onGuestDisconnected: () => {
+      disconnectedCount += 1;
+    },
+  });
+  host.role = 'host';
+  host.localClientId = 'HOST-01';
+
+  const makeMockConn = (peerId) => {
+    const handlers = {};
+    return {
+      peer: peerId,
+      open: true,
+      closed: false,
+      sent: [],
+      on(ev, fn) {
+        handlers[ev] = fn;
+      },
+      send(data) {
+        this.sent.push(data);
+      },
+      close() {
+        this.closed = true;
+        this.open = false;
+      },
+      emit(ev, arg) {
+        handlers[ev]?.(arg);
+      },
+    };
+  };
+
+  const oldConn = makeMockConn('peer-old');
+  host._handleIncomingPeerConnection(oldConn);
+  oldConn.emit('data', { type: 'JOIN_REQUEST', payload: { clientId: 'GUEST-RECONNECT', name: 'P1' } });
+  assert.equal(host.guestConns.size, 1);
+
+  // 古いコネクションが閉じる前に同一 clientId で新しいコネクションが着信（リロード・再合流ケース）
+  const newConn = makeMockConn('peer-new');
+  host._handleIncomingPeerConnection(newConn);
+  newConn.emit('data', { type: 'JOIN_REQUEST', payload: { clientId: 'GUEST-RECONNECT', name: 'P1' } });
+
+  assert.equal(oldConn.closed, true, '古いコネクションが安全にクローズされること');
+  assert.equal(host.guestConns.size, 1, '新コネクション1件のみ保持されること');
+  assert.equal(host.guestConns.get('GUEST-RECONNECT')?.rawConn, newConn, '新しいコネクションに差し替わること');
+
+  // 後から古いコネクションの close イベントが遅れて発火しても、新コネクションや切断通知を巻き添えにしないこと
+  oldConn.emit('close');
+  assert.equal(disconnectedCount, 0, '差し替え済み旧コネクションの遅延closeで誤切断通知されないこと');
+  assert.equal(host.guestConns.get('GUEST-RECONNECT')?.rawConn, newConn, '新コネクションが引き続き生存していること');
+
+  host.broadcastToGuests({ type: 'PING' });
+  assert.equal(newConn.sent.length, 1, '新コネクションへメッセージ送信できること');
+  assert.equal(oldConn.sent.length, 0, '旧コネクションへは送信されないこと');
+}
+
+// 24. v1.0.7 ホストによる寝落ちメンバー退出＆代理操作移行・復帰検証
+{
+  for (const id of [
+    'modal-kick-confirm',
+    'btn-close-kick-modal',
+    'kick-confirm-main',
+    'kick-confirm-desc',
+    'btn-confirm-kick',
+    'btn-switch-to-proxy',
+    'btn-cancel-kick',
+  ]) {
+    assert.ok(htmlIds.has(id), `退出/代理確認モーダルID ${id} が存在すること`);
+  }
+
+  for (const sym of [
+    'toggleMemberProxyControl',
+    'setMemberProxyControl',
+    'kickMemberFromRoom',
+    'resumeMyGuestControl',
+    'GUEST_RESUME_CONTROL',
+    'KICKED_FROM_ROOM',
+    'btn-resume-control-inline',
+  ]) {
+    assert.ok(appJs.includes(sym), `app.js に ${sym} が実装されていること`);
+  }
+
+  for (const cls of [
+    '.member-host-actions',
+    '.ally-host-actions',
+    '.btn-host-mini',
+    '.proxy-tag',
+    '.btn-resume-control',
+  ]) {
+    assert.ok(css.includes(cls), `style.css に ${cls} が定義されていること`);
+  }
+
+  const hostP = {
+    clientId: 'H1',
+    name: 'ホスト',
+    avatar: '🛡️',
+    jobId: 'swordmaster',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+  };
+  const guestP = {
+    clientId: 'G1',
+    name: '寝落ちゲスト',
+    avatar: '🔮',
+    jobId: 'mage',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+  };
+
+  // (a) 戦闘中に手番主（＆その召喚獣）を退出させても手番詰まりしないこと
+  const runCombat = battleMod.createRunState([hostP, guestP], hostP.unlockedIds, {}, 'normal');
+  const guestUnit = runCombat.players.find((p) => p.clientId === 'G1');
+  runCombat.players.push({
+    id: 'SUM-G1',
+    isSummon: true,
+    ownerId: guestUnit.id,
+    ownerClientId: 'G1',
+    side: 'player',
+    name: 'ゲストの召喚獣',
+    icon: '🐺',
+    maxHp: 60,
+    hp: 60,
+    baseAtk: 15,
+    baseSpd: 100,
+    gauge: 30,
+    alive: true,
+    buffs: [],
+  });
+  runCombat.phase = 'battle';
+  runCombat.activeUnitId = guestUnit.id;
+  runCombat.turnOwnerSide = 'player';
+  const r1 = battleMod.removePlayerFromRun(runCombat, 'G1');
+  assert.equal(r1.ok, true, '戦闘中のプレイヤー退出が成功すること');
+  assert.equal(
+    runCombat.players.some((p) => p.clientId === 'G1' || p.ownerClientId === 'G1'),
+    false,
+    '退出プレイヤーとその召喚獣がパーティから除外されること'
+  );
+  assert.equal(runCombat.phase, 'battle', '残存メンバーがいるため戦闘が継続すること');
+  assert.ok(
+    runCombat.activeUnitId && runCombat.activeUnitId !== guestUnit.id,
+    `手番が次の生存ユニットへ自動進行すること (activeUnitId=${runCombat.activeUnitId})`
+  );
+
+  // (b) 報酬選択中に未選択ゲストを退出させると次階へ自動進行すること
+  const runReward = battleMod.createRunState([hostP, guestP], hostP.unlockedIds, {}, 'normal');
+  runReward.phase = 'reward';
+  runReward.floor = 1;
+  runReward.lastBossReward = false;
+  runReward.rewardChoices = { H1: [], G1: [] };
+  runReward.rewardSelections = { H1: { type: 'heal' } };
+  const r2 = battleMod.removePlayerFromRun(runReward, 'G1');
+  assert.equal(r2.ok, true);
+  assert.equal(runReward.floor, 2, '残存ホストが選択済みなら即座に次階層へ進むこと');
+  assert.equal(runReward.phase, 'battle', '次階層で戦闘フェーズへ遷移すること');
+
+  // (c) ボス後続行選択中に未投票ゲストを退出させると続行判定が進むこと
+  const runContinue = battleMod.createRunState([hostP, guestP], hostP.unlockedIds, {}, 'normal');
+  runContinue.phase = 'continue_choice';
+  runContinue.floor = 5;
+  runContinue.continueVotes = { H1: 'continue' };
+  const r3 = battleMod.removePlayerFromRun(runContinue, 'G1');
+  assert.equal(r3.ok, true);
+  assert.equal(runContinue.floor, 6, '残存ホストのcontinue投票で6Fへ進行すること');
+  assert.equal(runContinue.phase, 'battle', '6Fで戦闘フェーズへ遷移すること');
+
+  // (d) NetworkManager.disconnectGuest の即時マップ削除＆遅延クローズ（重複切断通知なし）テスト
+  const { NetworkManager } = await import(pathToFileURL(path.join(ROOT, 'js/network.js')).href);
+  let kickedDiscCount = 0;
+  const hostNet = new NetworkManager({
+    onGuestDisconnected: () => {
+      kickedDiscCount += 1;
+    },
+  });
+  hostNet.role = 'host';
+  hostNet.localClientId = 'HOST-01';
+
+  const kickHandlers = {};
+  const kickConn = {
+    peer: 'peer-kick',
+    open: true,
+    closed: false,
+    sent: [],
+    on(ev, fn) {
+      kickHandlers[ev] = fn;
+    },
+    send(data) {
+      this.sent.push(data);
+    },
+    close() {
+      this.closed = true;
+      this.open = false;
+      kickHandlers.close?.();
+    },
+    emit(ev, arg) {
+      kickHandlers[ev]?.(arg);
+    },
+  };
+  hostNet._handleIncomingPeerConnection(kickConn);
+  kickConn.emit('data', { type: 'JOIN_REQUEST', payload: { clientId: 'GUEST-KICK', name: '寝落ち' } });
+  assert.equal(hostNet.guestConns.size, 1);
+
+  hostNet.disconnectGuest('GUEST-KICK');
+  assert.equal(hostNet.guestConns.size, 0, 'disconnectGuest 呼び出し直後に guestConns から削除されること');
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  assert.equal(kickConn.closed, true, '通知送信猶予後にコネクションがクローズされること');
+  assert.equal(kickedDiscCount, 0, 'ホスト強制切断で onGuestDisconnected が重複発火しないこと');
+}
+
+// 25. v1.0.8 ナイトのクロノブレイク廃止＆長CTヘイト＋無敵スキル（聖盾・絶対挑発）検証
+{
+  const knightJob = dataMod.JOBS.aegisknight;
+  assert.equal(
+    knightJob.starterSkills.includes('delay_strike'),
+    false,
+    'ナイトの初期スキルからクロノブレイク(delay_strike)が廃止されていること'
+  );
+  assert.ok(
+    knightJob.starterSkills.includes('aegis_taunt'),
+    'ナイトの初期スキルに聖盾・絶対挑発(aegis_taunt)が設定されていること'
+  );
+  assert.ok(
+    dataMod.JOBS.swordmaster.starterSkills.includes('delay_strike'),
+    '剣士など他ジョブのクロノブレイクは維持されていること'
+  );
+  assert.ok(
+    dataMod.JOBS.chronomancer.starterSkills.includes('chrono_wave'),
+    '魔術師は全体攻撃版のクロノウェーブ(chrono_wave)へ移行していること'
+  );
+
+  const tauntSkill = dataMod.SKILLS.aegis_taunt;
+  assert.ok(tauntSkill, 'SKILLS.aegis_taunt が定義されていること');
+  assert.ok(tauntSkill.cooldown >= 5, `CT長めであること (CT=${tauntSkill.cooldown})`);
+  assert.equal(tauntSkill.targetType, 'self');
+  assert.equal(tauntSkill.selfBuff?.taunt, true);
+  assert.equal(tauntSkill.selfBuff?.invincible, true);
+
+  assert.ok(css.includes('.unit-card.invincible-unit'), '無敵カード枠CSSが定義されていること');
+  assert.ok(css.includes('.floating-pop.pop-invincible'), '無敵ポップCSSが定義されていること');
+  assert.ok(appJs.includes('pop-invincible') && appJs.includes('invincible-unit'), 'app.js に無敵演出があること');
+
+  const mkProf = (cid, jobId, name) => ({
+    clientId: cid,
+    name,
+    avatar: '🛡️',
+    jobId,
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+  });
+  const run = battleMod.createRunState(
+    [mkProf('K1', 'aegisknight', 'ナイト'), mkProf('S1', 'swordmaster', '剣士'), mkProf('M1', 'chronomancer', '魔術師')],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  const knight = run.players.find((p) => p.clientId === 'K1');
+  const sword = run.players.find((p) => p.clientId === 'S1');
+  const mage = run.players.find((p) => p.clientId === 'M1');
+
+  // ナイトが聖盾・絶対挑発を発動
+  run.phase = 'battle';
+  run.activeUnitId = knight.id;
+  knight.gauge = 100;
+  sword.gauge = 0;
+  mage.gauge = 0;
+  const actRes = battleMod.executePlayerAction(run, 'K1', 'aegis_taunt', knight.id);
+  assert.equal(actRes.ok, true, '聖盾・絶対挑発が発動できること');
+  assert.equal(knight.cooldowns.aegis_taunt, 5, '発動後に長いクールダウン(CT 5)が設定されること');
+  assert.ok(
+    knight.buffs.some((b) => b.type === 'invincible_taunt' && b.taunt && b.invincible),
+    '挑発＆無敵バフが付与されていること'
+  );
+
+  // 敵を単体攻撃確定のゴーレム（HP十分）に置き換え、各種乱数で20回攻撃しても100%ナイトへ集中＆無敵で0ダメになるか検証
+  run.enemies = [
+    {
+      id: 'E-TEST-SLIME',
+      enemyKey: 'slime',
+      side: 'enemy',
+      name: 'テストスライム',
+      icon: '🟢',
+      isBoss: false,
+      maxHp: 9999,
+      hp: 9999,
+      baseAtk: 40,
+      baseSpd: 100,
+      baseEvadeRate: 0,
+      baseAccuracy: 2.0,
+      gauge: 100,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  const initKnightHp = knight.hp;
+  const initSwordHp = sword.hp;
+  const initMageHp = mage.hp;
+  const origRandom = Math.random;
+  try {
+    for (let i = 0; i < 20; i++) {
+      Math.random = () => (i + 0.05) / 21; // 0.002..0.95 まで広範囲を網羅し、ねばねば弾遅延も含めて検証
+      run.activeUnitId = 'E-TEST-SLIME';
+      run.enemies[0].gauge = 100;
+      knight.gauge = 50; // 途中でナイトの番に飛ばないよう少し低くしておく（最後の回を除く）
+      sword.gauge = 0;
+      mage.gauge = 0;
+      const ev = battleMod.executeEnemyTurn(run);
+      assert.ok(ev && ev.impacts.length === 1, '単体攻撃イベントが返ること');
+      assert.equal(ev.impacts[0].targetId, knight.id, `乱数パターン#${i}でも挑発により100%ナイトが狙われること`);
+      assert.equal(ev.impacts[0].damage, 0, '無敵によりダメージが0であること');
+      assert.equal(ev.impacts[0].invincible, true, 'invincibleフラグがtrueになること');
+      assert.equal(ev.impacts[0].delay, 0, 'ねばねば弾のゲージ遅延も無敵により無効化されること');
+    }
+  } finally {
+    Math.random = origRandom;
+  }
+  assert.equal(knight.hp, initKnightHp, '20回攻撃されてもナイトのHPが1も減らないこと');
+  assert.ok(knight.gauge >= 50, `ナイトの行動ゲージが遅延されずに増加していること (gauge=${knight.gauge})`);
+  assert.equal(sword.hp, initSwordHp, '剣士に一切被弾していないこと');
+  assert.equal(mage.hp, initMageHp, '魔術師に一切被弾していないこと');
+
+  // ボスの超全体攻撃（時空崩壊ブレス）でも無敵中のナイトは0ダメージ＆遅延無効
+  run.enemies = [
+    {
+      id: 'E-TEST-BOSS',
+      enemyKey: 'chrono_dragon',
+      side: 'enemy',
+      name: 'テストドラゴン',
+      icon: '🐉',
+      isBoss: true,
+      maxHp: 9999,
+      hp: 9999,
+      baseAtk: 60,
+      baseSpd: 100,
+      baseEvadeRate: 0,
+      baseAccuracy: 2.0,
+      gauge: 100,
+      alive: true,
+      isCharging: true,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 3,
+    },
+  ];
+  run.activeUnitId = 'E-TEST-BOSS';
+  knight.gauge = 96; // ブレス直後にナイトへ手番が回るよう設定
+  sword.gauge = 90;
+  mage.gauge = 0;
+  const breathEv = battleMod.executeEnemyTurn(run);
+  const knightBreathImp = breathEv.impacts.find((imp) => imp.targetId === knight.id);
+  const swordBreathImp = breathEv.impacts.find((imp) => imp.targetId === sword.id);
+  assert.equal(knightBreathImp.damage, 0, '時空崩壊ブレスでも無敵ナイトは0ダメージであること');
+  assert.equal(knightBreathImp.invincible, true);
+  assert.equal(knightBreathImp.delay, 0, '時空崩壊ブレスのゲージ遅延も無敵ナイトには無効であること');
+  assert.ok(swordBreathImp.damage > 0, '非無敵の味方には通常通り全体ダメージが入ること');
+
+  // ボス行動後、ナイトの手番へ進んだ時点で挑発＆無敵が自動解除され、CTが 5 -> 4 へ進むこと
+  assert.equal(run.activeUnitId, knight.id, 'タイムライン進行でナイトの次の手番が来ること');
+  assert.equal(
+    knight.buffs.some((b) => b.type === 'invincible_taunt'),
+    false,
+    '次の自分の手番到来時に挑発＆無敵バフが自動解除されること'
+  );
+  assert.equal(knight.cooldowns.aegis_taunt, 4, '自分の手番到来でCTが 5 -> 4 へ減ること');
+  // 同じ手番中はCTが残っているため再使用不可であること
+  const ctBlocked = battleMod.executePlayerAction(run, 'K1', 'aegis_taunt', knight.id);
+  assert.equal(ctBlocked.ok, false, 'クールダウン中は再発動できないこと');
+}
+
+// 26. v1.0.8統合: ナイト初期体力（剣士の2倍以上）＆ プリースト固有オーバーヒール（150%）検証
+{
+  const swordLv0 = storageMod.computePlayerBaseStats({}, 'swordmaster');
+  const knightLv0 = storageMod.computePlayerBaseStats({}, 'aegisknight');
+  assert.ok(
+    knightLv0.maxHp >= swordLv0.maxHp * 2,
+    `ナイト初期体力(${knightLv0.maxHp})が剣士(${swordLv0.maxHp})の2倍以上であること`
+  );
+  const swordLv10 = storageMod.computePlayerBaseStats({ hp: 10 }, 'swordmaster');
+  const knightLv10 = storageMod.computePlayerBaseStats({ hp: 10 }, 'aegisknight');
+  assert.ok(
+    knightLv10.maxHp >= swordLv10.maxHp * 2,
+    `HP強化Lv10でもナイト(${knightLv10.maxHp})が剣士(${swordLv10.maxHp})の2倍以上であること`
+  );
+
+  // 更新履歴1.0.8に統合されていること
+  const note108 = dataMod.RELEASE_NOTES.find((n) => n.version === '1.0.8');
+  assert.ok(note108, '1.0.8の更新履歴が存在すること');
+  const noteText = note108.items.join('\n');
+  assert.ok(noteText.includes('オーバーヒール') && noteText.includes('聖盾・絶対挑発') && noteText.includes('初期体力'));
+
+  // CSS / app.js オーバーヒール演出定義確認
+  assert.ok(css.includes('.hp-overheal-fill') && css.includes('.buff-chip.overheal-chip'));
+  assert.ok(appJs.includes('hp-overheal-fill') && appJs.includes('overheal-chip') && appJs.includes('overhealed-unit'));
+
+  const runOh = battleMod.createRunState(
+    [
+      {
+        clientId: 'P-PRIEST',
+        name: 'プリ子',
+        avatar: '🌿',
+        jobId: 'saintpriest',
+        potions: 3,
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+      {
+        clientId: 'P-SWORD',
+        name: '剣士太郎',
+        avatar: '🗡️',
+        jobId: 'swordmaster',
+        potions: 3,
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  const priest = runOh.players.find((p) => p.clientId === 'P-PRIEST');
+  const sword = runOh.players.find((p) => p.clientId === 'P-SWORD');
+  sword.skills.push('heal_pulse');
+
+  // (a) 剣士（非プリースト）が満タン時に heal_pulse を使ってもオーバーヒールしないこと
+  runOh.phase = 'battle';
+  runOh.activeUnitId = sword.id;
+  sword.gauge = 100;
+  priest.gauge = 50;
+  const swHeal = battleMod.executePlayerAction(runOh, 'P-SWORD', 'heal_pulse', sword.id);
+  assert.equal(swHeal.ok, true);
+  assert.equal(sword.hp, sword.maxHp, '非プリーストの回復では最大HPを超えないこと');
+  assert.equal(priest.hp, priest.maxHp, '非プリーストの回復で味方も最大HPを超えないこと');
+
+  // (b) 剣士（非プリースト）は満タン時にポーション不可
+  runOh.activeUnitId = sword.id;
+  const swPotionBlocked = battleMod.useBattlePotion(runOh, 'P-SWORD', sword.id);
+  assert.equal(swPotionBlocked.ok, false, '非プリーストは満タン時にポーションでオーバーヒールできないこと');
+
+  // (c) プリーストが heal_pulse を使うと最大HPの150%までオーバーヒールできること
+  runOh.activeUnitId = priest.id;
+  priest.cooldowns = {};
+  priest.gauge = 100;
+  sword.gauge = 0;
+  const prHeal = battleMod.executePlayerAction(runOh, 'P-PRIEST', 'heal_pulse', priest.id);
+  assert.equal(prHeal.ok, true);
+  assert.ok(priest.hp > priest.maxHp, `プリースト自身もオーバーヒールすること (${priest.hp}/${priest.maxHp})`);
+  assert.ok(sword.hp > sword.maxHp, `プリーストの回復で味方もオーバーヒールすること (${sword.hp}/${sword.maxHp})`);
+  assert.ok(sword.hp <= Math.round(sword.maxHp * 1.5), 'オーバーヒール上限(150%)以内であること');
+  assert.ok(prHeal.event.impacts.some((imp) => imp.overhealed === true), 'impactsにoverhealedフラグが立つこと');
+
+  // (d) すでにオーバーヒール中の剣士に対し、非プリーストが回復スキルを使っても超過HPが削られないこと
+  const overhealedSwordHpBefore = sword.hp;
+  runOh.activeUnitId = sword.id;
+  sword.cooldowns = {};
+  sword.gauge = 100;
+  battleMod.executePlayerAction(runOh, 'P-SWORD', 'heal_pulse', sword.id);
+  assert.equal(sword.hp, overhealedSwordHpBefore, '非プリーストの回復処理で既存のオーバーヒールHPが削られないこと');
+
+  // (e) プリーストは満タン超過中でもポーションで150%上限までオーバーヒールでき、上限到達後は拒否されること
+  runOh.activeUnitId = priest.id;
+  const prPot1 = battleMod.useBattlePotion(runOh, 'P-PRIEST', sword.id);
+  assert.equal(prPot1.ok, true, 'プリーストはHP100%以上でも150%未満ならポーションでオーバーヒールできること');
+  assert.ok(sword.hp > overhealedSwordHpBefore);
+  sword.hp = Math.round(sword.maxHp * 1.5);
+  const prPotMax = battleMod.useBattlePotion(runOh, 'P-PRIEST', sword.id);
+  assert.equal(prPotMax.ok, false, '150%上限到達後はプリーストでもポーション不可であること');
+
+  // (f) 聖なる祈りパッシブによるオーバーヒール発動確認（プリースト手番到来時）
+  sword.hp = sword.maxHp;
+  priest.hp = Math.round(priest.maxHp * 1.5); // プリーストは上限済みなので剣士が対象になる
+  runOh.enemies = [
+    {
+      id: 'E-OH-DUMMY',
+      enemyKey: 'slime',
+      side: 'enemy',
+      name: 'スライム',
+      icon: '🟢',
+      isBoss: false,
+      maxHp: 9999,
+      hp: 9999,
+      baseAtk: 1,
+      baseSpd: 100,
+      baseEvadeRate: 0,
+      baseAccuracy: 0.5,
+      gauge: 100,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  runOh.activeUnitId = 'E-OH-DUMMY';
+  priest.gauge = 99;
+  sword.gauge = 0;
+  // 敵攻撃が外れる乱数にして、次手番のプリーストで聖なる祈りが剣士をオーバーヒールすることを検証
+  const origRandOh = Math.random;
+  Math.random = () => 0.99;
+  try {
+    battleMod.executeEnemyTurn(runOh);
+  } finally {
+    Math.random = origRandOh;
+  }
+  assert.equal(runOh.activeUnitId, priest.id, 'プリーストに手番が回ること');
+  assert.ok(
+    sword.hp > sword.maxHp,
+    `全員HP100%以上でも聖なる祈りでプリーストが味方をオーバーヒールすること (${sword.hp}/${sword.maxHp})`
+  );
+}
+
+// 27. v1.0.9 魔法職（魔術師・プリースト・サモナー・アルカナ）のタクティカルガードを「マナバリア」へ置換・同性能検証
+{
+  const magicJobs = ['chronomancer', 'saintpriest', 'summoner', 'trickster'];
+  const meleeGuardJobs = ['swordmaster', 'aegisknight', 'berserker'];
+
+  for (const jId of magicJobs) {
+    const sk = dataMod.JOBS[jId].starterSkills;
+    assert.equal(sk.includes('guard'), false, `魔法職 ${jId} がタクティカルガードを持たないこと`);
+    assert.ok(sk.includes('mana_barrier'), `魔法職 ${jId} がマナバリアを持つこと`);
+  }
+  for (const jId of meleeGuardJobs) {
+    const sk = dataMod.JOBS[jId].starterSkills;
+    assert.ok(sk.includes('guard'), `前衛職 ${jId} はタクティカルガードを維持していること`);
+    assert.equal(sk.includes('mana_barrier'), false, `前衛職 ${jId} はマナバリアを持たないこと`);
+  }
+
+  const g = dataMod.SKILLS.guard;
+  const mb = dataMod.SKILLS.mana_barrier;
+  assert.ok(mb && mb.name === 'マナバリア', 'SKILLS.mana_barrier がマナバリアであること');
+  assert.notEqual(mb.name, g.name);
+  assert.equal(mb.targetType, g.targetType);
+  assert.equal(mb.power, g.power);
+  assert.equal(mb.cooldown, g.cooldown);
+  assert.equal(mb.gaugeCost, g.gaugeCost);
+  assert.equal(mb.sfx, g.sfx);
+  assert.equal(mb.selfBuff.type, g.selfBuff.type);
+  assert.equal(mb.selfBuff.value, g.selfBuff.value);
+  assert.equal(mb.selfBuff.turns, g.selfBuff.turns);
+
+  // 実戦動作：マナバリアで同じゲージ早回し(35残し)・被ダメ50%軽減バフ・基本行動(skillUsed=0)扱いになること
+  const runMb = battleMod.createRunState(
+    [
+      {
+        clientId: 'M-CHRONO',
+        name: '時魔',
+        avatar: '⏳',
+        jobId: 'chronomancer',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  const mageUnit = runMb.players[0];
+  runMb.phase = 'battle';
+  runMb.activeUnitId = mageUnit.id;
+  mageUnit.gauge = 100;
+  runMb.enemies.forEach((e, idx) => {
+    e.gauge = idx === 0 ? 95 : 0; // マナバリア後に敵が行動するようにしてガード効果残存を確認
+  });
+
+  const mbAct = battleMod.executePlayerAction(runMb, 'M-CHRONO', 'mana_barrier', mageUnit.id);
+  assert.equal(mbAct.ok, true, 'マナバリアが発動できること');
+  assert.equal(mbAct.event.skillName, 'マナバリア');
+  assert.equal(mbAct.event.statsDelta.skillUsed, 0, '基本防御アクションとして特殊スキル数に計上されないこと');
+  assert.ok(
+    mageUnit.buffs.some((b) => b.type === 'guard' && b.value === 0.5),
+    '魔法障壁(被ダメ-50%)効果が付与されること'
+  );
+  // さらに敵ターン実行で被ダメ軽減が実際に機能すること（回避されない乱数で確定検証）
+  const origRandMb = Math.random;
+  Math.random = () => 0.5;
+  let enemyHitEv;
+  try {
+    enemyHitEv = battleMod.executeEnemyTurn(runMb);
+  } finally {
+    Math.random = origRandMb;
+  }
+  assert.ok(enemyHitEv && enemyHitEv.impacts[0].guarded, 'マナバリアの被ダメ軽減が実際に機能すること');
+}
+
+// 28. v1.0.10 ステータス省略撤廃・タップ詳細ポップアップ＆ログ・遅延100%非表示・ボスカットイン固定配置検証
+{
+  // (a) 遅延100%時はバッジを出さず、100%未満時のみ耐性表示すること
+  assert.equal(appJs.includes('遅延有効100%'), false, '遅延有効100%バッジ文言が存在しないこと');
+  assert.equal(appJs.includes('ボス遅延100%'), false, 'ボス遅延100%バッジ文言が存在しないこと');
+  assert.ok(
+    appJs.includes('stacks > 0 && nextRes.decayPct < 100') && appJs.includes('遅延耐性 ${nextRes.decayPct}%'),
+    '遅延有効度100%未満のときのみ耐性バッジが出ること'
+  );
+
+  // (b) ステータス・ヒント等の不要な ellipsis 省略が撤廃されていること
+  const mobileBlock = css.slice(css.indexOf('@media (max-width: 720px)'));
+  assert.ok(
+    /\.unit-spd-meta\s*\{[^}]*white-space:\s*normal[^}]*text-overflow:\s*clip/s.test(mobileBlock),
+    'スマホ用 .unit-spd-meta で省略(ellipsis)が撤廃されていること'
+  );
+  assert.ok(
+    /\.arena-side-tag\s*\{[^}]*white-space:\s*normal[^}]*text-overflow:\s*clip/s.test(mobileBlock),
+    'スマホ用 .arena-side-tag で省略(ellipsis)が撤廃されていること'
+  );
+  assert.ok(
+    /\.potion-hint\s*\{[^}]*white-space:\s*normal[^}]*text-overflow:\s*clip/s.test(mobileBlock),
+    'スマホ用 .potion-hint で省略(ellipsis)が撤廃されていること'
+  );
+  assert.ok(
+    /\.preview-indicator\s*\{[^}]*white-space:\s*normal[^}]*text-overflow:\s*clip/s.test(css),
+    '.preview-indicator で省略(ellipsis)が撤廃されていること'
+  );
+
+  // (c) 詳細タップ時にポップアップ(showToast)＋ログ(appendFeedItem)へ出力されること
+  assert.ok(appJs.includes('function inspectUnitDetails('), 'inspectUnitDetails が定義されていること');
+  assert.ok(appJs.includes('unit-detail-btn') && css.includes('.unit-detail-btn'), 'ユニット詳細ボタンがあること');
+  assert.ok(appJs.includes('openTimelineUnitDetail'), 'タイムラインノードタップ詳細表示があること');
+  const badgeClickMatch = appJs.match(/badgesRow\.querySelectorAll\('button\[data-badge-title\]'\)[\s\S]*?\}\);/);
+  assert.ok(
+    badgeClickMatch && badgeClickMatch[0].includes('showToast(') && badgeClickMatch[0].includes('appendFeedItem('),
+    '敵特性バッジタップ時にポップアップ＋ログ両方に詳細が出ること'
+  );
+
+  // (d) ボス戦カットイン演出がレイアウト非占有（position: fixed）で画面ズレしないこと
+  const cutinRule = css.match(/\.boss-cutin-banner\s*\{[\s\S]*?\}/);
+  assert.ok(
+    cutinRule &&
+      /position:\s*fixed/.test(cutinRule[0]) &&
+      /pointer-events:\s*none/.test(cutinRule[0]),
+    '.boss-cutin-banner が position: fixed かつ pointer-events: none でレイアウトをずらさないこと'
+  );
+}
+
+// 29. v1.0.11 ファストステップ刷新(速度バフ+即時行動+ゲージ加速) ＆ アルカナ新スキル(ミミック2T複製・ルーレット)検証
+{
+  // (a) ファストステップのスキル仕様と実挙動
+  const fsSk = dataMod.SKILLS.double_act;
+  assert.equal(fsSk.freeTurn, true, 'ファストステップが即時行動(freeTurn)であること');
+  assert.equal(fsSk.selfBuff?.type, 'spd_up', 'ファストステップが速度バフ(spd_up)になったこと');
+  assert.ok(fsSk.selfHasteAmount >= 20, `ファストステップにゲージ加速があること (${fsSk.selfHasteAmount})`);
+
+  const runFs = battleMod.createRunState(
+    [
+      {
+        clientId: 'SW-FS',
+        name: '疾風剣士',
+        avatar: '⚔️',
+        jobId: 'swordmaster',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  const swUnit = runFs.players[0];
+  runFs.phase = 'battle';
+  runFs.activeUnitId = swUnit.id;
+  swUnit.gauge = 100;
+  runFs.enemies.forEach((e) => {
+    e.hp = 9999;
+    e.maxHp = 9999;
+    e.gauge = 0;
+  });
+
+  const beforeSpd = battleMod.getEffectiveStats(swUnit).spd;
+  const beforeAtk = battleMod.getEffectiveStats(swUnit).atk;
+  const fsRes = battleMod.executePlayerAction(runFs, 'SW-FS', 'double_act', swUnit.id);
+  assert.equal(fsRes.ok, true);
+  assert.equal(runFs.activeUnitId, swUnit.id, 'ファストステップ発動後に即時行動すること');
+  assert.equal(swUnit.gauge, 130, '行動ゲージが+30加速されていること (100 -> 130)');
+  const afterSpd = battleMod.getEffectiveStats(swUnit).spd;
+  const afterAtk = battleMod.getEffectiveStats(swUnit).atk;
+  assert.ok(afterSpd > beforeSpd, `SPDが上昇していること (${beforeSpd} -> ${afterSpd})`);
+  assert.equal(afterAtk, beforeAtk, 'ATKバフではないこと');
+
+  // 即時行動でスラッシュを発動しても速度バフが2T分(残1T)で次ターン待ちまで継続し、ゲージも+30リードが残ること
+  const slashAfter = battleMod.executePlayerAction(runFs, 'SW-FS', 'slash', runFs.enemies[0].id);
+  assert.equal(slashAfter.ok, true);
+  assert.ok(swUnit.gauge >= 30, `連続攻撃後も+30加速分のリードが残ること (gauge=${swUnit.gauge})`);
+  assert.ok(
+    swUnit.buffs.some((b) => b.type === 'spd_up' && b.turns === 1),
+    '連続行動後も次の手番までSPDバフ(残1T)が生きていること'
+  );
+
+  // (b) アルカナからファストステップ・クロノブレイク廃止＆新スキル2種設定確認
+  const arcanaSkills = dataMod.JOBS.trickster.starterSkills;
+  assert.equal(arcanaSkills.includes('double_act'), false, 'アルカナがファストステップを持たないこと');
+  assert.equal(arcanaSkills.includes('delay_strike'), false, 'アルカナがクロノブレイクを持たないこと');
+  assert.ok(arcanaSkills.includes('arcana_mimic'), 'アルカナがアルカナ・ミミックを持つこと');
+  assert.ok(arcanaSkills.includes('arcana_roulette'), 'アルカナがアルカナ・ルーレットを持つこと');
+  assert.ok(dataMod.JOBS.swordmaster.starterSkills.includes('double_act'), '剣士のファストステップは維持されていること');
+
+  // (c) アルカナ・ミミックの「次に受けた攻撃を2Tコピー」検証
+  const runAr = battleMod.createRunState(
+    [
+      {
+        clientId: 'ARC-1',
+        name: '幻影アルカナ',
+        avatar: '🃏',
+        jobId: 'trickster',
+        unlockedIds: ['trickster'],
+        upgrades: { hp: 10, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    ['trickster'],
+    {},
+    'normal'
+  );
+  const arcana = runAr.players[0];
+  runAr.phase = 'battle';
+  runAr.activeUnitId = arcana.id;
+  arcana.gauge = 100;
+  runAr.enemies = [
+    {
+      id: 'E-BOSS-M',
+      enemyKey: 'chrono_dragon',
+      side: 'enemy',
+      name: 'テスト古竜',
+      icon: '🐉',
+      isBoss: true,
+      maxHp: 9999,
+      hp: 9999,
+      baseAtk: 15,
+      baseSpd: 100,
+      baseEvadeRate: 0,
+      baseAccuracy: 2.0,
+      gauge: 100,
+      alive: true,
+      isCharging: true,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 3,
+    },
+    {
+      id: 'E-SUB-M',
+      enemyKey: 'slime',
+      side: 'enemy',
+      name: 'お供スライム',
+      icon: '🟢',
+      isBoss: false,
+      maxHp: 9999,
+      hp: 9999,
+      baseAtk: 10,
+      baseSpd: 50,
+      baseEvadeRate: 0,
+      baseAccuracy: 1.0,
+      gauge: 0,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+
+  // コピー構え
+  const waitRes = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_mimic', arcana.id);
+  assert.equal(waitRes.ok, true, 'アルカナ・ミミック待機構えが発動できること');
+  assert.ok(arcana.buffs.some((b) => b.type === 'mimic_wait'), 'mimic_waitバフが付与されること');
+  const dupWaitBlocked = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_mimic', arcana.id);
+  assert.equal(dupWaitBlocked.ok, false, 'コピー待機中に二重発動はできないこと');
+
+  // ボスの時空崩壊ブレスを受けるとコピー成立（2T複製）
+  runAr.activeUnitId = 'E-BOSS-M';
+  arcana.gauge = 99;
+  const breathHit = battleMod.executeEnemyTurn(runAr);
+  assert.ok(breathHit);
+  assert.ok(arcana.copiedSkill && arcana.copiedSkill.name === '時空崩壊ブレス', '受けた時空崩壊ブレスがコピーされること');
+  assert.equal(arcana.copiedSkill.remainingTurns, 2, 'コピー残ターンが2Tであること');
+  assert.equal(arcana.buffs.some((b) => b.type === 'mimic_wait'), false, 'コピー完了後に待機バフが消えること');
+  assert.ok(arcana.buffs.some((b) => b.type === 'mimic_copied'), 'コピー状態バフが表示用に付与されること');
+
+  const dynSkill = battleMod.getEffectiveSkillForActor(arcana, 'arcana_mimic');
+  assert.equal(dynSkill.isCopiedSkill, true);
+  assert.equal(dynSkill.targetType, 'enemy_all', '全体攻撃技をコピー時は対象がenemy_allになること');
+
+  // 1ターン目コピー発動：敵2体全体へダメージ＆遅延が入り、残1Tになる
+  runAr.activeUnitId = arcana.id;
+  arcana.gauge = 100;
+  runAr.enemies[0].gauge = 50;
+  runAr.enemies[1].gauge = 50;
+  const copyCast1 = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_mimic', arcana.id);
+  assert.equal(copyCast1.ok, true, 'コピー技1ターン目が発動できること');
+  assert.ok(runAr.enemies[0].hp < 9999 && runAr.enemies[1].hp < 9999, 'コピーした全体攻撃が敵全員に当たること');
+  assert.equal(arcana.copiedSkill?.remainingTurns, 1, '1回目使用後に残り1Tへ減ること');
+
+  // 2ターン目コピー発動：使い切った後にcopiedSkill解除＆CT3付与
+  runAr.activeUnitId = arcana.id;
+  arcana.gauge = 100;
+  runAr.enemies.forEach((e) => {
+    e.gauge = 0;
+  });
+  const copyCast2 = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_mimic', arcana.id);
+  assert.equal(copyCast2.ok, true, 'コピー技2ターン目が発動できること');
+  assert.equal(arcana.copiedSkill, null, '2T使い切った後はcopiedSkillが解除されること');
+  assert.equal(arcana.cooldowns.arcana_mimic, 3, 'コピー終了後にCT 3が設定されること');
+
+  // (d) アルカナ・ルーレットの3系統大アルカナ動作確認
+  const origRandAr = Math.random;
+  try {
+    // 0.1 -> 【愚者】回避+25%＆+35CT
+    Math.random = () => 0.1;
+    runAr.activeUnitId = arcana.id;
+    arcana.cooldowns = {};
+    arcana.gauge = 100;
+    const foolRes = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_roulette', 'E-BOSS-M');
+    assert.equal(foolRes.ok, true);
+    assert.ok(arcana.buffs.some((b) => b.type === 'evade_up' && b.value === 0.25), '愚者効果で回避+25%が付くこと');
+
+    // 0.5 -> 【魔術師】全体会心+20%＆追撃
+    Math.random = () => 0.5;
+    runAr.activeUnitId = arcana.id;
+    arcana.cooldowns = {};
+    arcana.gauge = 100;
+    const subHpBefore = runAr.enemies[1].hp;
+    const magRes = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_roulette', 'E-BOSS-M');
+    assert.equal(magRes.ok, true);
+    assert.ok(arcana.buffs.some((b) => b.type === 'crit_up' && b.value === 0.20), '魔術師効果で会心+20%が付くこと');
+    assert.ok(runAr.enemies[1].hp < subHpBefore, '魔術師効果で別敵にも全体追撃が入ること');
+
+    // 0.9 -> 【運命の輪】敵遅延＆味方回復12%
+    Math.random = () => 0.9;
+    runAr.activeUnitId = arcana.id;
+    arcana.cooldowns = {};
+    arcana.gauge = 100;
+    arcana.hp = Math.floor(arcana.maxHp * 0.5);
+    const arcHpBefore = arcana.hp;
+    runAr.enemies[0].gauge = 80;
+    runAr.enemies[0].delayStacks = 0;
+    runAr.enemies[1].gauge = 98; // 先にお供へ手番が移り、BOSSのゲージが進み切る前に遅延結果を確認する
+    const wheelRes = battleMod.executePlayerAction(runAr, 'ARC-1', 'arcana_roulette', 'E-BOSS-M');
+    assert.equal(wheelRes.ok, true);
+    assert.ok(arcana.hp > arcHpBefore, '運命の輪効果でHPが回復すること');
+    assert.ok(
+      wheelRes.event.impacts.some((imp) => imp.targetId === 'E-BOSS-M' && imp.delay === 35),
+      '運命の輪のimpactに-35遅延が記録されること'
+    );
+    assert.ok(runAr.enemies[0].gauge < 80, `運命の輪効果で敵ゲージが減少すること (gauge=${runAr.enemies[0].gauge})`);
+  } finally {
+    Math.random = origRandAr;
+  }
+}
+
+// 30. v1.0.12 恒久強化 +10 / +100 まとめ購入 ＆ 各カード右上の赤ゴミ箱リセット(半額返還・確認ダイアログ)検証
+{
+  for (const id of [
+    'modal-upgrade-reset-confirm',
+    'btn-close-upgrade-reset',
+    'upgrade-reset-main',
+    'upgrade-reset-desc',
+    'btn-confirm-upgrade-reset',
+    'btn-cancel-upgrade-reset',
+  ]) {
+    assert.ok(htmlIds.has(id), `強化リセット確認モーダルID ${id} が存在すること`);
+  }
+
+  const resetModalMatch = html.match(/id="modal-upgrade-reset-confirm"[\s\S]*?<\/div>\s*\n\s*<!-- アップデート更新履歴モーダル/);
+  assert.ok(resetModalMatch, '強化リセットモーダルHTMLが存在すること');
+  assert.ok(resetModalMatch[0].includes('はい') && resetModalMatch[0].includes('いいえ'), 'はい・いいえボタンがあること');
+
+  assert.ok(css.includes('.upgrade-reset-btn') && css.includes('#dc2626'), '赤いリセットボタンCSSが定義されていること');
+  assert.ok(css.includes('.upgrade-actions') && css.includes('.upgrade-bulk-btn'), 'まとめ強化ボタンCSSが定義されていること');
+  assert.ok(
+    /\.upgrade-actions\s*\{[^}]*flex-direction:\s*column/s.test(css),
+    '通常強化・+10・+100ボタンが縦積み(flex-direction: column)であること'
+  );
+  assert.ok(
+    appJs.includes('+10') &&
+      appJs.includes('+100') &&
+      appJs.includes('openUpgradeResetConfirmModal') &&
+      appJs.includes('executeConfirmedUpgradeReset'),
+    'app.js にまとめ強化UIとリセット確認処理が実装されていること'
+  );
+
+  // ストレージ操作の単体検証
+  localStorage.clear();
+  const initGems = storageMod.loadSaveData().gems;
+  storageMod.recordStatsAndCheckUnlocks({ gems: 200000 - initGems });
+  let sv = storageMod.loadSaveData();
+  assert.equal(sv.gems, 200000);
+
+  const hpDef = dataMod.PERMANENT_UPGRADES.find((u) => u.id === 'hp');
+  const atkDef = dataMod.PERMANENT_UPGRADES.find((u) => u.id === 'atk');
+  const cost10 = storageMod.getUpgradeBulkCost(hpDef, 0, 10);
+  // 15*10 + 10*(0..9合計=45) = 150 + 450 = 600
+  assert.equal(cost10, 600, `HP Lv0->10 の合計コストが600であること (got ${cost10})`);
+
+  const buy10Res = storageMod.purchaseUpgrade('swordmaster', 'hp', 10);
+  assert.equal(buy10Res.ok, true);
+  assert.equal(buy10Res.newLevel, 10);
+  assert.equal(buy10Res.save.gems, 200000 - 600);
+
+  const cost100 = storageMod.getUpgradeBulkCost(hpDef, 10, 100);
+  const buy100Res = storageMod.purchaseUpgrade('swordmaster', 'hp', 100);
+  assert.equal(buy100Res.ok, true);
+  assert.equal(buy100Res.newLevel, 110);
+  assert.equal(buy100Res.cost, cost100);
+  assert.equal(buy100Res.save.gems, 200000 - 600 - cost100);
+
+  // 別項目(atk Lv.5)は個別リセットに巻き込まれないこと
+  const buyAtk5 = storageMod.purchaseUpgrade('swordmaster', 'atk', 5);
+  assert.equal(buyAtk5.ok, true);
+
+  const expectedTotalSpentHp = storageMod.getUpgradeTotalSpentGems(hpDef, 110);
+  assert.equal(expectedTotalSpentHp, 600 + cost100, '累計投資額が +10 と +100 の合算と一致すること');
+  const expectedRefund = Math.floor(expectedTotalSpentHp * 0.5);
+  assert.equal(storageMod.getUpgradeRefundGems(hpDef, 110), expectedRefund);
+
+  const gemsBeforeReset = storageMod.loadSaveData().gems;
+  const resetRes = storageMod.resetJobUpgrade('swordmaster', 'hp');
+  assert.equal(resetRes.ok, true, '個別リセットが成功すること');
+  assert.equal(resetRes.prevLevel, 110);
+  assert.equal(resetRes.refundGems, expectedRefund);
+  assert.equal(resetRes.save.jobUpgrades.swordmaster.hp, 0, 'HPがLv.0へ戻ること');
+  assert.equal(resetRes.save.jobUpgrades.swordmaster.atk, 5, '他の項目(ATK Lv.5)はそのまま維持されること');
+  assert.equal(resetRes.save.gems, gemsBeforeReset + expectedRefund, '使用した魔石の半分が返還されること');
+
+  // Lv.0状態での二重リセット拒否 & maxLevel超過まとめ買い拒否
+  const dupReset = storageMod.resetJobUpgrade('swordmaster', 'hp');
+  assert.equal(dupReset.ok, false, 'Lv.0のリセットは拒否されること');
+  assert.equal(storageMod.getUpgradeBulkCost(atkDef, 995, 10), Infinity, '上限999超過のまとめコストはInfinityになること');
+  storageMod.recordStatsAndCheckUnlocks({ gems: 10000000 });
+  const up990 = storageMod.purchaseUpgrade('swordmaster', 'atk', 990); // atk: 5 -> 995
+  assert.equal(up990.ok, true, '十分な魔石があれば+990強化してLv995にできること');
+  const overMaxBuy = storageMod.purchaseUpgrade('swordmaster', 'atk', 10);
+  assert.equal(overMaxBuy.ok, false, '上限999を超えるまとめ購入は拒否されること');
+}
+
+// 31. v1.0.14 ナイトのタクティカルガード／イージスフォートレス 自身ダメージ軽減4T継続検証
+{
+  const mkUnitP = (cid, jobId, name) => ({
+    clientId: cid,
+    name,
+    avatar: '🛡️',
+    jobId,
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+  });
+  const runK = battleMod.createRunState(
+    [mkUnitP('K-TANK', 'aegisknight', '鉄壁ナイト'), mkUnitP('S-ALLY', 'swordmaster', '相棒剣士')],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  const knight = runK.players.find((p) => p.clientId === 'K-TANK');
+  const sword = runK.players.find((p) => p.clientId === 'S-ALLY');
+
+  // getEffectiveSkillForActor のジョブ別変化検証
+  assert.equal(battleMod.getEffectiveSkillForActor(knight, 'guard').selfBuff.turns, 4, 'ナイトのguardは4T');
+  assert.equal(battleMod.getEffectiveSkillForActor(sword, 'guard').selfBuff.turns, 1, '剣士のguardは1T');
+
+  runK.phase = 'battle';
+  runK.enemies = [
+    {
+      id: 'E-K-SLIME',
+      enemyKey: 'slime',
+      side: 'enemy',
+      name: 'テストスライム',
+      icon: '🟢',
+      isBoss: false,
+      maxHp: 9999,
+      hp: 9999,
+      baseAtk: 20,
+      baseSpd: 100,
+      baseEvadeRate: 0,
+      baseAccuracy: 2.0,
+      gauge: 0,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+
+  // (a) ナイトのタクティカルガードで自身に4T軽減が付与され、4手番目開始で消えること
+  runK.activeUnitId = knight.id;
+  knight.gauge = 100;
+  sword.gauge = 0;
+  const kgRes = battleMod.executePlayerAction(runK, 'K-TANK', 'guard', knight.id);
+  assert.equal(kgRes.ok, true);
+  assert.equal(
+    knight.buffs.find((b) => b.type === 'guard')?.turns,
+    4,
+    'ナイトがタクティカルガード発動で4T軽減が付くこと'
+  );
+
+  // 1巡目・2巡目・3巡目・4巡目を回して残ターン推移(4 -> 3 -> 2 -> 1 -> 消滅)と被ダメ軽減を確認
+  const origRandK = Math.random;
+  Math.random = () => 0.5;
+  try {
+    for (const expectedAfterTurn of [3, 2, 1]) {
+      runK.activeUnitId = 'E-K-SLIME';
+      runK.enemies[0].gauge = 100;
+      knight.gauge = 99;
+      sword.gauge = 0;
+      const eHit = battleMod.executeEnemyTurn(runK);
+      assert.ok(eHit.impacts[0].guarded, `残ターン遷移(${expectedAfterTurn + 1}T目)の敵攻撃で軽減が効いていること`);
+      assert.equal(runK.activeUnitId, knight.id, '敵攻撃後にナイトの手番へ進んでいること');
+      const gBuff = knight.buffs.find((b) => b.type === 'guard');
+      assert.equal(gBuff?.turns, expectedAfterTurn, `手番開始時にガード残ターンが ${expectedAfterTurn}T になること`);
+      assert.ok(gBuff?.name.includes(`残${expectedAfterTurn}T`), `バフ名に残${expectedAfterTurn}Tが含まれること`);
+    }
+    // 4巡目の敵攻撃（残1T中に受ける）はまだ軽減され、直後のナイト手番(4回目)開始で消滅する
+    runK.activeUnitId = 'E-K-SLIME';
+    runK.enemies[0].gauge = 100;
+    knight.gauge = 99;
+    sword.gauge = 0;
+    const fourthHit = battleMod.executeEnemyTurn(runK);
+    assert.ok(fourthHit.impacts[0].guarded, '4巡目の敵攻撃もまだ軽減されること');
+    assert.equal(runK.activeUnitId, knight.id);
+    assert.equal(
+      knight.buffs.some((b) => b.type === 'guard'),
+      false,
+      '4ターン経過後（次の手番開始）でガードが解除されること'
+    );
+  } finally {
+    Math.random = origRandK;
+  }
+
+  // (b) ナイトのイージスフォートレス：自身4T継続・味方は従来通り1T（次手番開始で即解除）
+  runK.activeUnitId = knight.id;
+  knight.cooldowns = {};
+  knight.gauge = 100;
+  sword.gauge = 0;
+  runK.enemies[0].gauge = 0;
+  const ftRes = battleMod.executePlayerAction(runK, 'K-TANK', 'fortress', knight.id);
+  assert.equal(ftRes.ok, true);
+  assert.equal(
+    knight.buffs.find((b) => b.type === 'guard')?.turns,
+    4,
+    'イージスフォートレスでナイト自身に4T軽減が付与されること'
+  );
+  assert.equal(
+    sword.buffs.find((b) => b.type === 'guard')?.turns,
+    1,
+    'イージスフォートレスで味方剣士は従来通り1T軽減であること'
+  );
+
+  // 剣士の手番が回ると剣士のguardは即消え、ナイトの手番が回るとナイトは3Tで残る（ねばねば弾遅延を避ける乱数固定）
+  Math.random = () => 0.5;
+  try {
+    runK.activeUnitId = 'E-K-SLIME';
+    runK.enemies[0].gauge = 100;
+    sword.gauge = 99;
+    knight.gauge = 0;
+    battleMod.executeEnemyTurn(runK);
+    assert.equal(runK.activeUnitId, sword.id);
+    assert.equal(sword.buffs.some((b) => b.type === 'guard'), false, '剣士の1T軽減は自分の手番開始で終了すること');
+
+    runK.activeUnitId = 'E-K-SLIME';
+    runK.enemies[0].gauge = 100;
+    knight.gauge = 99;
+    sword.gauge = 0;
+    battleMod.executeEnemyTurn(runK);
+    assert.equal(runK.activeUnitId, knight.id);
+    assert.equal(
+      knight.buffs.find((b) => b.type === 'guard')?.turns,
+      3,
+      'ナイト自身の守護障壁は残3Tで継続すること'
+    );
+  } finally {
+    Math.random = origRandK;
+  }
+
+  // (c) 他者の1Tガードバフを受けてもナイトの長い残3Tは短縮上書きされないこと
+  knight.buffs = [{ type: 'guard', name: '守護障壁(被ダメ-50%) 残3T', baseLabel: '守護障壁(被ダメ-50%)', value: 0.5, turns: 3 }];
+  const sFortMaker = mkUnitP('K2-HELPER', 'aegisknight', '相方ナイト');
+  runK.players.push({
+    ...runK.players[0],
+    id: 'P-HELPER',
+    clientId: sFortMaker.clientId,
+    name: '相方ナイト',
+    alive: true,
+    hp: 300,
+    maxHp: 300,
+    gauge: 100,
+    cooldowns: {},
+    buffs: [],
+  });
+  runK.activeUnitId = 'P-HELPER';
+  knight.gauge = 0;
+  sword.gauge = 0;
+  runK.enemies[0].gauge = 99;
+  battleMod.executePlayerAction(runK, 'K2-HELPER', 'fortress', 'P-HELPER');
+  assert.equal(
+    knight.buffs.find((b) => b.type === 'guard')?.turns,
+    3,
+    '他者の1T軽減バフを受けても既存の残3Tが短縮されないこと'
+  );
+}
+
+// 32. v1.0.15 初回描画時のテーマちらつき(FOUC)防止対策検証
+{
+  const cssLinkIdx = html.indexOf('<link rel="stylesheet"');
+  const preThemeIdx = html.indexOf("localStorage.getItem('yuru_rogue_hc_theme_v1')");
+  assert.ok(cssLinkIdx > 0 && preThemeIdx > 0, '先行テーマ読込インラインスクリプトが存在すること');
+  assert.ok(
+    preThemeIdx < cssLinkIdx,
+    'CSS読み込み(<link rel="stylesheet">)より前に同期テーマ適用スクリプトが実行されること'
+  );
+  assert.ok(
+    html.includes('root.style.backgroundColor') && html.includes('root.style.colorScheme'),
+    '初期背景色とcolor-schemeが描画前に同期適用されること'
+  );
+  assert.ok(
+    html.includes("btnTheme.textContent = 'Light'"),
+    'テーマ切替ボタンの初期ラベルも同期適用されること'
+  );
+  assert.ok(
+    appJs.includes("document.documentElement.style.backgroundColor = ''"),
+    'applyTheme で先行インライン背景色を解除してCSS切替と整合させること'
+  );
+}
+
+// 33. v1.0.16 バフ重ねがけ（ナイトガード2種共存＆乗算軽減、攻撃・会心・回避バフ重複、同一バフ更新・個別減衰）検証
+{
+  const mkProf = (clientId, jobId, name, extraSkills = []) => ({
+    clientId,
+    name,
+    avatar: '🛡️',
+    jobId,
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+    extraSkills,
+  });
+
+  const pKnight = mkProf('STK-KNIGHT', 'aegisknight', '重ね騎士');
+  const pPriest = mkProf('STK-PRIEST', 'saintpriest', '重ね僧侶');
+  const pMage = mkProf('STK-MAGE', 'chronomancer', '重ね魔術');
+  const pArcher = mkProf('STK-ARCHER', 'archer', '重ね弓手');
+  const pArcana = mkProf('STK-ARCANA', 'trickster', '重ねアルカナ');
+
+  const runS = battleMod.createRunState([pKnight, pPriest, pMage, pArcher, pArcana], pKnight.unlockedIds, {}, 'normal');
+  runS.floor = 4; // 序盤の加護なしの状態で純粋なガード・バフ効果を測る
+  battleMod.setupFloorBattle(runS, 4);
+  const knight = runS.players.find((p) => p.clientId === 'STK-KNIGHT');
+  const priest = runS.players.find((p) => p.clientId === 'STK-PRIEST');
+  const mage = runS.players.find((p) => p.clientId === 'STK-MAGE');
+  const archer = runS.players.find((p) => p.clientId === 'STK-ARCHER');
+  const arcana = runS.players.find((p) => p.clientId === 'STK-ARCANA');
+  knight.baseEvadeRate = 0;
+  knight.relics = {};
+  knight.hp = knight.maxHp = 2000;
+  mage.skills.push('battle_cry');
+  priest.skills.push('ally_haste');
+  runS.enemies = [
+    {
+      id: 'E-STK-1',
+      enemyKey: 'slime',
+      name: 'テスト巨兵',
+      icon: '👾',
+      side: 'enemy',
+      isBoss: false,
+      alive: true,
+      hp: 50000,
+      maxHp: 50000,
+      baseAtk: 200,
+      baseSpd: 10,
+      gauge: 0,
+      delayStacks: 0,
+      buffs: [],
+    },
+  ];
+  const zeroOthers = () => {
+    for (const u of [...runS.players, ...runS.enemies]) u.gauge = 0;
+  };
+
+  // (a) ガード0枚 -> ガード1枚(guard) -> ガード2枚(guard + fortress) の重ねがけ＆乗算軽減確認
+  const origRandomS = Math.random;
+  Math.random = () => 0.5;
+  try {
+    // 基準ダメージ（ガード0枚、ナイト常時15%軽減のみ：他味方は一時非生存化してナイト確定ターゲット）
+    for (const p of runS.players) {
+      if (p.id !== knight.id) {
+        p.alive = false;
+        p.hp = 0;
+      }
+    }
+    knight.hp = knight.maxHp;
+    zeroOthers();
+    runS.activeUnitId = 'E-STK-1';
+    runS.enemies[0].gauge = 100;
+    const baseHit = battleMod.executeEnemyTurn(runS);
+    const baseDmg = baseHit.impacts[0].damage;
+
+    // ガード1枚 (タクティカルガード 4T) -> すぐ敵の攻撃を受け、続くナイトの手番開始で残3Tになる
+    zeroOthers();
+    runS.activeUnitId = knight.id;
+    knight.gauge = 100;
+    knight.cooldowns = {};
+    runS.enemies[0].gauge = 99;
+    const g1 = battleMod.executePlayerAction(runS, 'STK-KNIGHT', 'guard', knight.id);
+    assert.equal(g1.ok, true);
+    assert.equal(runS.activeUnitId, 'E-STK-1', 'ガード直後に敵へ手番が回ること');
+    assert.equal(knight.buffs.filter((b) => b.type === 'guard').length, 1);
+    const eff1 = battleMod.getEffectiveStats(knight);
+    assert.ok(Math.abs(eff1.guardMul - 0.5) < 1e-6, 'ガード1枚でguardMul=0.5');
+
+    knight.gauge = 99; // 敵攻撃後にすぐナイトの手番が回るようにセット
+    const hit1 = battleMod.executeEnemyTurn(runS);
+    const dmg1 = hit1.impacts[0].damage;
+    assert.ok(dmg1 < baseDmg * 0.6, `ガード1枚被ダメ(${dmg1})が基準(${baseDmg})の約半減以下であること`);
+    assert.equal(runS.activeUnitId, knight.id, '敵攻撃後にナイトの手番へ進んでいること');
+    assert.equal(knight.buffs.find((b) => b.buffKey === 'guard')?.turns, 3, '1巡後の手番開始でguardが残3Tになること');
+
+    // そのナイトの手番でイージスフォートレス発動 -> guard(残3T)＋fortress(4T)のガード2種重ねがけ！
+    knight.hp = knight.maxHp;
+    knight.cooldowns = {};
+    runS.enemies[0].gauge = 99; // イージス発動直後にすぐ敵ターンが回るようセット
+    const g2 = battleMod.executePlayerAction(runS, 'STK-KNIGHT', 'fortress', knight.id);
+    assert.equal(g2.ok, true);
+    assert.equal(runS.activeUnitId, 'E-STK-1');
+    const guardBuffs2 = knight.buffs.filter((b) => b.type === 'guard');
+    assert.equal(guardBuffs2.length, 2, 'タクティカルガードとイージスフォートレスが上書きされず2種とも共存すること');
+    assert.ok(guardBuffs2.some((b) => b.buffKey === 'guard' && b.turns === 3), '既存guard(残3T)が保持されること');
+    assert.ok(guardBuffs2.some((b) => b.buffKey === 'fortress' && b.turns === 4), '新規fortress(4T)が重ねられること');
+
+    const eff2 = battleMod.getEffectiveStats(knight);
+    assert.ok(Math.abs(eff2.guardMul - 0.25) < 1e-6, 'ガード2種重複でguardMul=0.25(75%軽減)になること');
+    assert.ok(Math.abs(eff2.guardDmgReduction - 0.75) < 1e-6, 'guardDmgReduction=0.75');
+
+    const hit2 = battleMod.executeEnemyTurn(runS);
+    const dmg2 = hit2.impacts[0].damage;
+    assert.ok(dmg2 < dmg1 * 0.65, `ガード2種重ね被ダメ(${dmg2})がガード1枚(${dmg1})からさらに半減すること`);
+
+    // 同一スキル guard 再発動しても無限増殖せず2枚のままで guard の残ターンがリフレッシュされること
+    zeroOthers();
+    runS.activeUnitId = knight.id;
+    knight.gauge = 100;
+    knight.cooldowns = {};
+    runS.enemies[0].gauge = 99; // 発動後すぐ自分の手番が再到来して即減衰しないよう敵へ手番を回す
+    battleMod.executePlayerAction(runS, 'STK-KNIGHT', 'guard', knight.id);
+    assert.equal(knight.buffs.filter((b) => b.type === 'guard').length, 2, '同一スキル再発動時は2枚のままリフレッシュされること');
+    assert.equal(knight.buffs.find((b) => b.buffKey === 'guard')?.turns, 4);
+
+    // 3枚目の別ガードバフを重ねた時は最大85%軽減(guardMul=0.15)キャップが効くこと
+    knight.buffs.push({ type: 'guard', buffKey: 'smoke_guard', name: '煙幕(回避+30%・軽減)', value: 0.5, turns: 1 });
+    const eff3 = battleMod.getEffectiveStats(knight);
+    assert.ok(Math.abs(eff3.guardMul - 0.15) < 1e-6, 'ガード3枚以上でも無敵化せず最大85%軽減(guardMul=0.15)キャップが効くこと');
+    assert.ok(eff3.totalDmgReduction > 0.85, 'ナイト常時15%軽減と合わせて高い合計軽減率になること');
+    assert.ok(
+      appJs.includes('被ダメ軽減 合計') && appJs.includes('guardDmgReduction'),
+      'UI詳細ステータスに合計・ガード軽減率が表示されること'
+    );
+
+    // (b) 複数種類の攻撃バフ(bless_order + battle_cry + quick_shift)重ねがけ ＆ 個別ターン減衰検証
+    for (const p of runS.players) {
+      p.alive = true;
+      p.hp = p.maxHp = 1000;
+      p.buffs = [];
+      p.cooldowns = {};
+    }
+    const baseMageAtk = battleMod.getEffectiveStats(mage).atk;
+    // プリーストが魔術師へ「祝福(+30%, 2T)」
+    zeroOthers();
+    runS.activeUnitId = priest.id;
+    priest.gauge = 100;
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-PRIEST', 'bless_order', mage.id).ok, true);
+    // 魔術師のターン：報酬スキル「戦乙女の号令(+35%, 2T)」を使用 -> 祝福は1T減り、号令は残2T！
+    zeroOthers();
+    runS.activeUnitId = mage.id;
+    mage.gauge = 100;
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-MAGE', 'battle_cry', mage.id).ok, true);
+    const atkBuffsMid = mage.buffs.filter((b) => b.type === 'atk_up');
+    assert.equal(atkBuffsMid.length, 2, '異なる攻撃バフ(祝福+戦意高揚)が上書きされず2つ共存すること');
+    assert.equal(atkBuffsMid.find((b) => b.buffKey === 'bless_order')?.turns, 1, '既存の祝福バフのみ1T減衰すること');
+    assert.equal(atkBuffsMid.find((b) => b.buffKey === 'battle_cry')?.turns, 2, '今ターン使った戦意高揚は残2Tで維持されること');
+
+    // さらにプリーストが魔術師へ「アクセルオーダー(+30%, 2T)」を付与 -> 3種類同時共存（+30% +35% +30% = +95%）！
+    zeroOthers();
+    runS.activeUnitId = priest.id;
+    priest.gauge = 100;
+    priest.cooldowns = {};
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-PRIEST', 'ally_haste', mage.id).ok, true);
+    assert.equal(mage.buffs.filter((b) => b.type === 'atk_up').length, 3, '攻撃バフ3種が同時に重複共存すること');
+    assert.equal(battleMod.getEffectiveStats(mage).atk, Math.round(mage.baseAtk * 1.95), '攻撃バフ3種合計(+95%)が反映されること');
+
+    // 続いて魔術師が自身へ「時空加速(+30%, 2T)」を使用 -> 残1Tだった祝福は満了し、戦意高揚(残1T)・加速支援(残1T)・時空加速(残2T)の3つになる
+    zeroOthers();
+    runS.activeUnitId = mage.id;
+    mage.gauge = 100;
+    mage.cooldowns = {};
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-MAGE', 'quick_shift', mage.id).ok, true);
+    const atkBuffs3 = mage.buffs.filter((b) => b.type === 'atk_up');
+    assert.equal(atkBuffs3.length, 3, '残1Tだった祝福のみ期限切れになり、戦意高揚・加速支援・時空加速の3つが残ること');
+    assert.equal(battleMod.getEffectiveStats(mage).atk, Math.round(mage.baseAtk * 1.95), '複数ATKバフの倍率(+35%+30%+30%)が正しく合算されること');
+
+    // (c) 会心バフ(aimed_shot + 魔術師タロット + 鷹の目) ＆ 回避バフ(愚者 + コピー陽炎) の重ねがけ検証
+    zeroOthers();
+    runS.activeUnitId = archer.id;
+    archer.gauge = 100;
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-ARCHER', 'aimed_shot', 'E-STK-1').ok, true);
+    // アルカナがルーレットで【魔術師】を発動（Math.random = 0.5 < 2/3）
+    zeroOthers();
+    runS.activeUnitId = arcana.id;
+    arcana.gauge = 100;
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-ARCANA', 'arcana_roulette', 'E-STK-1').ok, true);
+    const archerCritBuffs = archer.buffs.filter((b) => b.type === 'crit_up');
+    assert.equal(archerCritBuffs.length, 2, 'アーチャーの精密照準(crit_up)と魔術師の導き(crit_up)が上書きされず共存すること');
+    assert.ok(archer.buffs.some((b) => b.type === 'archer_focus'), '鷹の目パッシブも同時に共存すること');
+
+    // アルカナの回避バフ重ねがけ：【愚者】(+25%) と コピー『陽炎の斬撃』(+15%)
+    Math.random = () => 0.1; // 愚者を確定抽選
+    zeroOthers();
+    runS.activeUnitId = arcana.id;
+    arcana.gauge = 100;
+    arcana.cooldowns = {};
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-ARCANA', 'arcana_roulette', 'E-STK-1').ok, true);
+    // コピー技セット
+    arcana.copiedSkill = {
+      name: '陽炎の斬撃',
+      icon: '🦋',
+      targetType: 'enemy_single',
+      power: 1.0,
+      selfBuff: { type: 'evade_up', name: '陽炎(回避+15%)', value: 0.15, turns: 2 },
+      gaugeCost: 95,
+      sfx: 'attack',
+      sourceEnemyName: '蜃気楼の幻影',
+      remainingTurns: 2,
+    };
+    zeroOthers();
+    runS.activeUnitId = arcana.id;
+    arcana.gauge = 100;
+    Math.random = () => 0.5;
+    assert.equal(battleMod.executePlayerAction(runS, 'STK-ARCANA', 'arcana_mimic', 'E-STK-1').ok, true);
+    const arcanaEvadeBuffs = arcana.buffs.filter((b) => b.type === 'evade_up');
+    assert.equal(arcanaEvadeBuffs.length, 2, '愚者の舞(回避+25%)とコピー陽炎(回避+15%)が上書きされず重ねがけ共存すること');
+    const arcEff = battleMod.getEffectiveStats(arcana);
+    const expectedArcEva = Math.min(0.85, arcana.baseEvadeRate + 0.25 + 0.15);
+    assert.ok(Math.abs(arcEff.evadeRate - expectedArcEva) < 1e-6, '両方の回避UPが合算されていること');
+  } finally {
+    Math.random = origRandomS;
+  }
+}
+
+// 34. v1.0.17 アサシン(60%)・アーチャー(75%)回避引き上げ ＆ 上限85%・最低命中15%整合検証
+{
+  const assassinBase = storageMod.computePlayerBaseStats({}, 'shadowrunner');
+  const archerBase = storageMod.computePlayerBaseStats({}, 'archer');
+  assert.equal(assassinBase.evadeRate, 0.60, 'アサシン基礎回避率が60%へ引き上げられていること');
+  assert.equal(archerBase.evadeRate, 0.75, 'アーチャー基礎回避率が75%へ引き上げられていること');
+  assert.ok(dataMod.JOBS.shadowrunner.passiveDesc.includes('60%') && dataMod.JOBS.shadowrunner.description.includes('60%'));
+  assert.ok(dataMod.JOBS.archer.passiveDesc.includes('75%') && dataMod.JOBS.archer.description.includes('75%'));
+
+  const runE = battleMod.createRunState(
+    [
+      {
+        clientId: 'EV-AR',
+        name: '検証弓',
+        avatar: '🏹',
+        jobId: 'archer',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+      {
+        clientId: 'EV-AS',
+        name: '検証忍',
+        avatar: '🥷',
+        jobId: 'shadowrunner',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  const evArcher = runE.players.find((p) => p.clientId === 'EV-AR');
+  const evAssassin = runE.players.find((p) => p.clientId === 'EV-AS');
+  evArcher.relics.relic_phantom_cloak = 1; // +10% (1個目)
+  assert.ok(
+    Math.abs(battleMod.getEffectiveStats(evArcher).evadeRate - 0.85) < 1e-6,
+    'アーチャーが陽炎のマントを装備すると上限85%まで有効に伸びること'
+  );
+  evAssassin.buffs.push({ type: 'guard', buffKey: 'smoke_guard', name: '煙幕', value: 0.5, evadeBonus: 0.30, turns: 1 });
+  assert.ok(
+    Math.abs(battleMod.getEffectiveStats(evAssassin).evadeRate - 0.85) < 1e-6,
+    'アサシンに煙幕バフを付けると上限85%に到達すること'
+  );
+  assert.ok(
+    Math.abs(battleMod.resolveHitChance(1.0, 0.85) - 0.15) < 1e-6,
+    '上限85%回避時でも最低命中率15%が保証されること'
+  );
+  assert.equal(
+    dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.17'),
+    false,
+    '要望通り 1.0.17 は更新履歴へ残されていないこと'
+  );
+}
+
+// 35. v1.0.18 回復する敵(癒やしの木霊)の回復量引き下げ＆連続回復疲労減衰検証
+{
+  const runH = battleMod.createRunState(
+    [
+      {
+        clientId: 'H-TEST',
+        name: '検証役',
+        avatar: '⚔️',
+        jobId: 'swordmaster',
+        unlockedIds: dataMod.getInitialUnlockedIds(),
+        upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+      },
+    ],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  runH.floor = 4;
+  runH.enemies = [
+    {
+      id: 'E-SPR-1',
+      enemyKey: 'lifesprout',
+      side: 'enemy',
+      name: dataMod.ENEMIES.lifesprout.name,
+      icon: dataMod.ENEMIES.lifesprout.icon,
+      isBoss: false,
+      maxHp: 200,
+      hp: 100, // 自己低HP状態 (<65%)
+      baseAtk: 18,
+      baseSpd: 30,
+      baseEvadeRate: 0.05,
+      baseAccuracy: 1.0,
+      gauge: 100,
+      alive: true,
+      isCharging: false,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  const sprout = runH.enemies[0];
+  const healsObserved = [];
+  const origRandomH = Math.random;
+  Math.random = () => 0.1; // 癒やしの波動トリガー確定
+  try {
+    for (let i = 0; i < 6; i++) {
+      sprout.hp = 100; // 毎回減った状態で回復発動させ回復量の推移を確認
+      sprout.gauge = 100;
+      runH.activeUnitId = sprout.id;
+      const ev = battleMod.executeEnemyTurn(runH);
+      healsObserved.push(ev.impacts[0].heal);
+    }
+  } finally {
+    Math.random = origRandomH;
+  }
+
+  // 1〜3回目: maxHp(200) * 15% = 30（従来24%=48より明確に低下）
+  assert.equal(healsObserved[0], 30, '1回目の回復量が最大HPの15% (30) に引き下げられていること');
+  assert.equal(healsObserved[1], 30, '2回目の回復量も15% (30)');
+  assert.equal(healsObserved[2], 30, '3回目の回復量も15% (30)');
+  // 4回目以降: 詰み防止の疲労減衰により徐々に減少 (26, 21, 17...)
+  assert.ok(
+    healsObserved[3] < healsObserved[2] && healsObserved[5] < healsObserved[3],
+    `長期戦詰み防止で4回目以降の回復量が減衰すること (${healsObserved.join(' -> ')})`
+  );
+  assert.equal(
+    dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.18'),
+    false,
+    '要望通り 1.0.18 は更新履歴へ残されていないこと'
+  );
+}
+
+// 36. v1.0.19 スキル欄アイテム統合・残り回数表示・鷹の羽・呪いの札・身代わり人形(レアドロップ/複数召喚/部屋跨ぎ維持/回復不可) 総合検証
+{
+  // (a) マスターデータ・UI統合検証
+  const { CONSUMABLE_ITEMS, SHOP_ITEMS, SUMMONS } = dataMod;
+  assert.ok(CONSUMABLE_ITEMS.potion && CONSUMABLE_ITEMS.hawk_feather && CONSUMABLE_ITEMS.curse_charm && CONSUMABLE_ITEMS.substitute_doll);
+  assert.ok(SHOP_ITEMS.potion_pack && SHOP_ITEMS.hawk_feather_pack && SHOP_ITEMS.curse_charm_pack);
+  assert.equal(
+    Object.values(SHOP_ITEMS).some((s) => s.itemId === 'substitute_doll'),
+    false,
+    '身代わり人形はショップに追加されないこと（レアドロップ限定）'
+  );
+  assert.equal(SUMMONS.substitute_doll.noAction, true);
+  assert.equal(SUMMONS.substitute_doll.unhealable, true);
+  assert.equal(SUMMONS.substitute_doll.persistAcrossFloors, true);
+
+  assert.equal(htmlIds.has('battle-item-bar'), false, '独立した battle-item-bar は撤廃されていること');
+  assert.equal(htmlIds.has('btn-use-potion'), false, '独立した btn-use-potion は撤廃されていること');
+  assert.ok(
+    appJs.includes('is-consumable-item') &&
+      appJs.includes('残り ${remCount}回') &&
+      appJs.includes('USE_CONSUMABLE'),
+    '消費アイテムがスキル欄内に残り回数表示付きで統合描画されること'
+  );
+  assert.ok(
+    appJs.includes('debuff-chip') && appJs.includes('doll-trait-chip'),
+    '敵デバフバッジおよび身代わり人形特性バッジが描画されること'
+  );
+  assert.equal(appJs.includes('is-drop-info'), false, 'ショップに身代わり人形カードを描画しないこと');
+  const noteV20 = dataMod.RELEASE_NOTES.find((r) => r.version === '1.0.20');
+  assert.equal(
+    Boolean(noteV20 && noteV20.items.length <= 2 && noteV20.title.includes('消費アイテム')),
+    true,
+    '更新履歴が消費アイテム追加の簡潔な記載になっていること'
+  );
+
+  // (b) ショップ購入・各アイテム最大3つ持ち込み・未使用ストック返還検証
+  localStorage.clear();
+  const sv0 = storageMod.loadSaveData();
+  assert.equal(sv0.itemStocks.potion, 3);
+  assert.equal(sv0.itemStocks.hawk_feather, 0);
+  assert.equal(sv0.itemStocks.curse_charm, 0);
+  assert.equal(sv0.itemStocks.substitute_doll, 0);
+
+  const buyFeather1 = storageMod.purchaseShopItem('hawk_feather_pack');
+  const buyFeather2 = storageMod.purchaseShopItem('hawk_feather_pack');
+  const buyCurse1 = storageMod.purchaseShopItem('curse_charm_pack');
+  assert.equal(buyFeather1.ok && buyFeather2.ok && buyCurse1.ok, true);
+  assert.equal(buyCurse1.save.itemStocks.hawk_feather, 6, '鷹の羽を2回購入し6個ストック');
+  assert.equal(buyCurse1.save.itemStocks.curse_charm, 3, '呪いの札を3個ストック');
+
+  // 人形を直接4個ストック状態にして、各アイテム上限3個ずつだけ出撃時に引き落とされるか検証
+  const withDollStock = { ...buyCurse1.save, itemStocks: { ...buyCurse1.save.itemStocks, substitute_doll: 4 } };
+  storageMod.saveDataToStorage(withDollStock);
+  const entryRes = storageMod.consumeRunEntryItems();
+  assert.equal(entryRes.brought.potion, 3);
+  assert.equal(entryRes.brought.hawk_feather, 3, '鷹の羽は最大3つまで持ち込み');
+  assert.equal(entryRes.brought.curse_charm, 3, '呪いの札も最大3つまで持ち込み');
+  assert.equal(entryRes.brought.substitute_doll, 3, '身代わり人形も持ち込み上限3つ');
+  assert.equal(entryRes.save.itemStocks.hawk_feather, 3, '残り3つは拠点ストックに残ること');
+  assert.equal(entryRes.save.itemStocks.substitute_doll, 1, '残り1つは拠点ストックに残ること');
+
+  // 未使用分を帰還返却（ストック可能上限なし）
+  const afterReturnSave = storageMod.returnUnusedItemsToStock({
+    potion: 2,
+    hawk_feather: 1,
+    substitute_doll: 3,
+  });
+  assert.equal(afterReturnSave.itemStocks.potion, 2);
+  assert.equal(afterReturnSave.itemStocks.hawk_feather, 4);
+  assert.equal(afterReturnSave.itemStocks.substitute_doll, 4, '未使用人形が拠点ストックにそのまま加算保持されること');
+
+  // (c) 鷹の羽(1T会心+40%)・呪いの札(5T敵SPD-25%/被回復-60%)・身代わり人形(複数召喚/高ヘイト/行動なし/回復不可/階層維持)
+  const summProf = {
+    clientId: 'IT-SUM',
+    name: '召喚テスト',
+    avatar: '🔮',
+    jobId: 'summoner',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+    plannedItems: {
+      potion: 2,
+      hawk_feather: 2,
+      curse_charm: 2,
+      substitute_doll: 3,
+    },
+  };
+  const priestProf = {
+    clientId: 'IT-PRI',
+    name: '僧侶テスト',
+    avatar: '🌿',
+    jobId: 'saintpriest',
+    unlockedIds: dataMod.getInitialUnlockedIds(),
+    upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 },
+    plannedItems: {
+      potion: 2,
+      hawk_feather: 1,
+      curse_charm: 1,
+      substitute_doll: 0,
+    },
+  };
+  const runI = battleMod.createRunState([summProf, priestProf], summProf.unlockedIds, {}, 'normal');
+  runI.floor = 4;
+  battleMod.setupFloorBattle(runI, 4);
+  const sActor = runI.players.find((p) => p.clientId === 'IT-SUM');
+  const pActor = runI.players.find((p) => p.clientId === 'IT-PRI');
+  runI.enemies = [
+    {
+      id: 'E-IT-SPROUT',
+      enemyKey: 'lifesprout',
+      name: '癒やしの木霊',
+      icon: '🌱',
+      side: 'enemy',
+      isBoss: false,
+      alive: true,
+      hp: 100,
+      maxHp: 200,
+      baseAtk: 18,
+      baseSpd: 40,
+      baseEvadeRate: 0,
+      baseAccuracy: 1.0,
+      gauge: 0,
+      delayStacks: 0,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  const sproutE = runI.enemies[0];
+
+  // (c-1) 鷹の羽：ターン・ゲージ非消費で1T会心+40%＆命中+40%、重複不可、攻撃後Step2.8で1T消滅
+  runI.activeUnitId = sActor.id;
+  sActor.gauge = 100;
+  pActor.gauge = 0;
+  sproutE.gauge = 0;
+  const critBefore = battleMod.getEffectiveStats(sActor).rawCritRate;
+  const accBefore = battleMod.getEffectiveStats(sActor).accuracy;
+  const hfRes = battleMod.useBattleConsumable(runI, 'IT-SUM', 'hawk_feather', sActor.id);
+  assert.equal(hfRes.ok, true);
+  assert.equal(hfRes.remainingCount, 1);
+  assert.equal(runI.activeUnitId, sActor.id, '鷹の羽使用後も同じプレイヤーの手番（ターン非消費）');
+  assert.equal(sActor.gauge, 100, 'ゲージも消費されないこと');
+  const effAfterFeather = battleMod.getEffectiveStats(sActor);
+  assert.ok(Math.abs(effAfterFeather.rawCritRate - (critBefore + 0.40)) < 1e-6, '会心率が+40%アップしていること');
+  assert.ok(Math.abs(effAfterFeather.accuracy - (accBefore + 0.40)) < 1e-6, '命中率が+40%アップしていること');
+  assert.ok(
+    battleMod.resolveHitChance(effAfterFeather.accuracy, 0.55) >
+      battleMod.resolveHitChance(accBefore, 0.55),
+    '高回避敵に対する最終命中率も上昇すること'
+  );
+
+  const hfDup = battleMod.useBattleConsumable(runI, 'IT-SUM', 'hawk_feather', sActor.id);
+  assert.equal(hfDup.ok, false, '同ターン中に重複使用して無駄消費しないこと');
+
+  // 通常攻撃後に鷹の羽(1T)が満了して元の会心率・命中率へ戻る
+  sproutE.gauge = 99;
+  const origRandI = Math.random;
+  Math.random = () => 0.1;
+  try {
+    battleMod.executePlayerAction(runI, 'IT-SUM', 'spirit_shot', sproutE.id);
+  } finally {
+    Math.random = origRandI;
+  }
+  assert.equal(
+    sActor.buffs.some((b) => b.buffKey === 'item_hawk_feather'),
+    false,
+    '鷹の羽の1T効果は行動終了後に満了すること'
+  );
+  const effAfterExpire = battleMod.getEffectiveStats(sActor);
+  assert.ok(Math.abs(effAfterExpire.accuracy - accBefore) < 1e-6, '満了後は命中率も元に戻ること');
+
+  // (c-2) 呪いの札：敵SPD -25% & 被回復量 -60% & 5T持続（敵ターン毎にカウントダウン）+ タイムラインプレビュー
+  runI.activeUnitId = sActor.id;
+  sActor.gauge = 100;
+  sproutE.gauge = 0;
+  const spdBeforeCurse = battleMod.getEffectiveStats(sproutE).spd;
+  const ccRes = battleMod.useBattleConsumable(runI, 'IT-SUM', 'curse_charm', sproutE.id);
+  assert.equal(ccRes.ok, true);
+  assert.equal(ccRes.remainingCount, 1);
+  assert.equal(runI.activeUnitId, sActor.id, '呪いの札もターン消費なし');
+  const spdAfterCurse = battleMod.getEffectiveStats(sproutE).spd;
+  assert.equal(spdAfterCurse, Math.max(5, Math.round(sproutE.baseSpd * 0.75)), '敵速度が-25%低下すること');
+  assert.ok(spdAfterCurse < spdBeforeCurse);
+
+  // 呪い付きの木霊の癒やしの波動は回復量-60%(30 * 0.4 = 12)に激減する
+  const tlWithCursePreview = battleMod.predictTimeline(
+    runI,
+    { actorId: sActor.id, itemId: 'curse_charm', targetId: sproutE.id },
+    9
+  );
+  assert.ok(tlWithCursePreview.length > 0 && tlWithCursePreview[0].unitId === sActor.id);
+
+  Math.random = () => 0.1; // 癒やしの波動を確定発動
+  try {
+    sproutE.hp = 100;
+    runI.activeUnitId = sproutE.id;
+    sproutE.gauge = 100;
+    const cursedHealEv = battleMod.executeEnemyTurn(runI);
+    assert.equal(cursedHealEv.impacts[0].heal, 12, '呪いの札適用時は敵回復量が-60%(30->12)へ低下すること');
+  } finally {
+    Math.random = origRandI;
+  }
+  // 敵ターンが回って 残5T -> 残4T に更新されているか確認
+  for (const u of [...runI.players, ...runI.enemies]) u.gauge = 0;
+  sproutE.gauge = 100;
+  sproutE.hp = 100;
+  battleMod.advanceToNextTurn(runI);
+  // advanceToNextTurnはgauge>=100ならそのまま手番開始するので onUnitTurnStart が発火
+  const curseBuffNow = sproutE.buffs.find((b) => b.buffKey === 'curse_charm');
+  assert.equal(curseBuffNow?.turns, 4, '敵手番ごとに呪いの札の残ターンが減少し残4Tになること');
+  assert.ok(curseBuffNow?.name.includes('残4T'), 'デバフ名に残4Tが反映されること');
+
+  // (c-3) 身代わり人形：複数召喚可能・サモナー上限2体と干渉せず共存・行動しない・高ヘイト・回復不可・階層維持
+  runI.activeUnitId = sActor.id;
+  sActor.gauge = 100;
+  // カーバンクルが自動召喚されている状態でさらに人形を2体連続召喚
+  const dollRes1 = battleMod.useBattleConsumable(runI, 'IT-SUM', 'substitute_doll', sActor.id);
+  const dollRes2 = battleMod.useBattleConsumable(runI, 'IT-SUM', 'substitute_doll', sActor.id);
+  assert.equal(dollRes1.ok && dollRes2.ok, true);
+  assert.equal(sActor.items.substitute_doll, 1, '人形残数が3->1へ減ること');
+
+  const aliveDolls = runI.players.filter((p) => p.isSummon && p.isDoll && p.alive);
+  assert.equal(aliveDolls.length, 2, '身代わり人形を複数体同時に召喚できること');
+  assert.ok(
+    runI.players.some((p) => p.isSummon && p.summonKey === 'carbuncle' && p.alive),
+    '通常召喚枠のカーバンクルを押し出さず共存すること'
+  );
+  assert.equal(aliveDolls[0].noAction, true);
+  assert.equal(aliveDolls[0].unhealable, true);
+  assert.equal(aliveDolls[0].tauntWeight, 6.0);
+
+  // タイムラインに身代わり人形が入らない（攻撃・行動しない）ことを確認
+  const tlNoDoll = battleMod.predictTimeline(runI, null, 9);
+  assert.equal(
+    tlNoDoll.some((slot) => aliveDolls.some((d) => d.id === slot.unitId)),
+    false,
+    '行動しない身代わり人形はタイムラインに並ばないこと'
+  );
+
+  // 回復不可テスト：ポーション・ヒールパルス・カーバンクル癒やしの光・プリースト聖なる祈りの全てで回復しないこと
+  const targetDoll = aliveDolls[0];
+  targetDoll.hp = 50; // 負傷させる
+  const potBlocked = battleMod.useBattleConsumable(runI, 'IT-SUM', 'potion', targetDoll.id);
+  assert.equal(potBlocked.ok, false, '身代わり人形に対してポーション回復が使用不可であること');
+
+  runI.activeUnitId = pActor.id;
+  pActor.gauge = 100;
+  pActor.skills.push('heal_pulse');
+  battleMod.executePlayerAction(runI, 'IT-PRI', 'heal_pulse', pActor.id);
+  assert.equal(targetDoll.hp, 50, '全体回復(ヒールパルス)でも身代わり人形のHPは回復しないこと');
+
+  const carbuncle = runI.players.find((p) => p.isSummon && p.summonKey === 'carbuncle');
+  runI.activeUnitId = carbuncle.id;
+  carbuncle.gauge = 100;
+  pActor.hp = pActor.maxHp;
+  sActor.hp = sActor.maxHp;
+  carbuncle.hp = carbuncle.maxHp;
+  battleMod.executeSummonTurn(runI);
+  assert.equal(targetDoll.hp, 50, 'カーバンクルの癒やしの光でも身代わり人形は回復しないこと');
+
+  // 聖なる祈り(onUnitTurnStart)でも回復しないこと
+  for (const u of [...runI.players, ...runI.enemies]) u.gauge = 0;
+  pActor.gauge = 100;
+  battleMod.advanceToNextTurn(runI);
+  assert.equal(targetDoll.hp, 50, 'プリースト聖なる祈りでも身代わり人形は回復しないこと');
+
+  // 部屋（階層）を跨いで召喚が維持され、かつ移動時の自動回復も受けないこと！
+  targetDoll.hp = 47;
+  aliveDolls[1].hp = 60;
+  battleMod.setupFloorBattle(runI, 5);
+  const dollsAfterFloorMove = runI.players.filter((p) => p.isSummon && p.isDoll && p.alive);
+  assert.equal(dollsAfterFloorMove.length, 2, '部屋（Floor4 -> Floor5）を跨いでも身代わり人形2体が維持されること');
+  assert.equal(dollsAfterFloorMove[0].hp, 47, '階層移動時の自動回復も受けずHPそのまま維持されること');
+  assert.equal(dollsAfterFloorMove[1].hp, 60);
+
+  // (d) 全消費アイテムのドロップ出現・探索中3個超過スタック可・ドロップ入手分は持ち帰り不可検証
+  try {
+    // 1. 全4種が通常戦闘ドロップから抽選され得ること（決定的PRNGで複数回報酬抽選を回して確認）
+    const seenDropIds = new Set();
+    let prngSeed = 42;
+    Math.random = () => {
+      prngSeed = (prngSeed * 9301 + 49297) % 233280;
+      return prngSeed / 233280;
+    };
+    for (let trial = 0; trial < 40 && seenDropIds.size < 4; trial++) {
+      runI.phase = 'battle';
+      runI.enemies = [
+        { ...sproutE, id: `E-DROP-T-${trial}`, alive: true, hp: 1, maxHp: 100, baseSpd: 1, gauge: 0 },
+      ];
+      runI.floor = 4; // 通常戦闘報酬
+      runI.activeUnitId = sActor.id;
+      sActor.gauge = 100;
+      pActor.gauge = 0;
+      battleMod.executePlayerAction(runI, 'IT-SUM', 'spirit_shot', `E-DROP-T-${trial}`);
+      assert.equal(runI.phase, 'reward');
+      for (const ch of Object.values(runI.rewardChoices || {}).flat()) {
+        if (ch.kind === 'consumable') seenDropIds.add(ch.itemId);
+      }
+    }
+    assert.equal(seenDropIds.size, 4, `全4種の消費アイテムが戦闘報酬でドロップすること (${[...seenDropIds].join(', ')})`);
+
+    // 2. ボス報酬でも身代わり人形が獲得でき、探索中は持ち込み上限3を超えてスタックでき、ドロップ分は持ち帰り不可
+    Math.random = () => 0.1;
+    runI.phase = 'battle';
+    runI.enemies = [
+      { ...sproutE, id: 'E-LAST', alive: true, hp: 1, maxHp: 100, baseSpd: 1, gauge: 0 },
+    ];
+    runI.floor = 5;
+    runI.activeUnitId = sActor.id;
+    sActor.gauge = 100;
+    pActor.gauge = 0;
+    battleMod.executePlayerAction(runI, 'IT-SUM', 'spirit_shot', 'E-LAST');
+    assert.equal(runI.phase, 'reward');
+    const sChoices = runI.rewardChoices[sActor.clientId] || [];
+    const dollIdx = sChoices.findIndex((c) => c.kind === 'consumable' && c.itemId === 'substitute_doll');
+    assert.ok(dollIdx >= 0, 'ボス戦闘報酬にレアドロップの身代わり人形が出現すること');
+
+    // 人形持込0の状態から報酬獲得しても持ち帰り対象にはならないことを検証するため pActor（doll持込0）側で別テスト作成
+    pActor.items = { potion: 3, hawk_feather: 1, curse_charm: 1 };
+    pActor.potions = 3;
+    pActor.broughtItems = { potion: 3, hawk_feather: 1, curse_charm: 1 };
+    pActor.droppedItems = {};
+
+    // pActor にポーション(×2)と人形(×1)を報酬獲得させる
+    const pRewardList = [
+      { kind: 'consumable', id: 'potion', itemId: 'potion', quantity: 2, name: '回復ポーション ×2', icon: '🧪', rarity: 'common', description: '' },
+      { kind: 'consumable', id: 'substitute_doll', itemId: 'substitute_doll', quantity: 1, name: '身代わり人形 ×1', icon: '🧸', rarity: 'rare', description: '' },
+    ];
+    runI.rewardChoices[pActor.clientId] = pRewardList;
+    delete runI.rewardSelections[pActor.clientId];
+    battleMod.selectPlayerReward(runI, 'IT-PRI', 0); // ポーション+2 -> 計5個（持込3超えてスタック可能！）
+    assert.equal(pActor.items.potion, 5, '持ち込み3個にドロップ2個がスタックされて合計5個になること');
+    assert.equal(pActor.potions, 5);
+    assert.equal(pActor.droppedItems.potion, 2);
+
+    // そのまま帰還した場合、持ち帰れるのは持ち込み分の 3個 のみ（ドロップの2個は持ち帰れない）
+    assert.equal(
+      battleMod.getReturnableItemCounts(pActor).potion,
+      3,
+      'ドロップ追加された2個は持ち帰れず持ち込み分の3個だけ返却対象になること'
+    );
+
+    // 2つ目として人形ドロップも獲得させ、持込0の人形が持ち帰り対象外(0個)になること
+    delete runI.rewardSelections[pActor.clientId];
+    battleMod.selectPlayerReward(runI, 'IT-PRI', 1);
+    assert.equal(pActor.items.substitute_doll, 1);
+    assert.equal(
+      battleMod.getReturnableItemCounts(pActor).substitute_doll || 0,
+      0,
+      '持ち込み0・ドロップ入手の身代わり人形は帰還時に持ち帰れないこと'
+    );
+
+    // 探索中にポーションを1回使う（まずドロップ分から優先消費: 5->4, dropped 2->1 -> 持込3はそのまま保全）
+    runI.phase = 'battle';
+    runI.activeUnitId = pActor.id;
+    pActor.gauge = 100;
+    pActor.hp = 10;
+    battleMod.useBattleConsumable(runI, 'IT-PRI', 'potion', pActor.id);
+    assert.equal(pActor.items.potion, 4);
+    assert.equal(pActor.droppedItems.potion, 1);
+    assert.equal(battleMod.getReturnableItemCounts(pActor).potion, 3);
+
+    // さらに2回使う（4->3->2, dropped 1->0 -> 持込残は2個になり持ち帰り対象は2個になる）
+    pActor.hp = 10;
+    battleMod.useBattleConsumable(runI, 'IT-PRI', 'potion', pActor.id);
+    pActor.hp = 10;
+    battleMod.useBattleConsumable(runI, 'IT-PRI', 'potion', pActor.id);
+    assert.equal(pActor.items.potion, 2);
+    assert.equal(pActor.droppedItems.potion, 0);
+    assert.equal(battleMod.getReturnableItemCounts(pActor).potion, 2);
+  } finally {
+    Math.random = origRandI;
+  }
+}
+
+// 37. v1.0.21 メテオバースト詠唱2T化 ＆ LEGENDARYドロップ率引き下げ検証
+{
+  // (a) メテオバースト 2T詠唱 & タイムライン先読み・2段階実行
+  assert.equal(dataMod.SKILLS.meteor_burst.castTurns, 2, 'メテオバーストが2T詠唱であること');
+  assert.ok(dataMod.SKILLS.meteor_burst.category.includes('2T詠唱') && dataMod.SKILLS.meteor_burst.description.includes('2ターン詠唱'));
+
+  const mageProf = {
+    clientId: 'M-CAST2',
+    name: '隕石魔術',
+    avatar: '☄️',
+    jobId: 'chronomancer',
+    unlockedIds: [...dataMod.getInitialUnlockedIds(), 'meteor_burst'],
+    upgrades: { hp: 0, atk: 5, spd: 5, luck: 0 },
+  };
+  const runM = battleMod.createRunState([mageProf], mageProf.unlockedIds, {}, 'normal');
+  runM.floor = 4;
+  battleMod.setupFloorBattle(runM, 4);
+  const caster = runM.players[0];
+  caster.skills.push('meteor_burst');
+  runM.enemies = [
+    {
+      id: 'E-METEO-1',
+      enemyKey: 'golem',
+      name: 'テストゴーレム',
+      icon: '🗿',
+      side: 'enemy',
+      isBoss: false,
+      alive: true,
+      hp: 50000,
+      maxHp: 50000,
+      baseAtk: 10,
+      baseSpd: 10,
+      baseEvadeRate: 0,
+      baseAccuracy: 1.0,
+      gauge: 0,
+      delayStacks: 0,
+      buffs: [],
+    },
+  ];
+  runM.activeUnitId = caster.id;
+  caster.gauge = 100;
+
+  // ホバープレビューで「詠唱継続(isCastContinue)」と「詠唱完了(isCastRelease)」の両方が先読みタイムラインに出ること
+  const previewTl = battleMod.predictTimeline(
+    runM,
+    { actorId: caster.id, skillId: 'meteor_burst', targetId: 'E-METEO-1' },
+    9
+  );
+  assert.ok(
+    previewTl.some((s) => s.unitId === caster.id && s.isCastContinue),
+    '2T詠唱ホバー時にタイムライン上へ詠唱継続ターンが表示されること'
+  );
+  assert.ok(
+    previewTl.some((s) => s.unitId === caster.id && s.isCastRelease),
+    '2T詠唱ホバー時にタイムライン上へ最終発動ターンが表示されること'
+  );
+
+  // 1回目アクション：詠唱開始 (remainingTurns = 2)
+  const startRes = battleMod.executePlayerAction(runM, 'M-CAST2', 'meteor_burst', 'E-METEO-1');
+  assert.equal(startRes.ok, true);
+  assert.equal(startRes.castingStarted, true);
+  assert.equal(caster.pendingCast?.remainingTurns, 2, '詠唱開始直後は残2Tであること');
+  assert.equal(runM.enemies[0].hp, 50000, '詠唱開始時点ではまだダメージが発生しないこと');
+
+  // 2回目ターン（1T目の詠唱継続）：まだ発動せず remainingTurns が 2 -> 1 になる
+  runM.enemies[0].gauge = 0;
+  caster.gauge = 100;
+  runM.activeUnitId = caster.id;
+  const contEv = battleMod.executePendingCastTurn(runM);
+  assert.equal(contEv?.isCastContinue, true, '1回目の詠唱ターンは継続処理になること');
+  assert.equal(caster.pendingCast?.remainingTurns, 1, '詠唱継続後に残1Tへカウントダウンすること');
+  assert.equal(runM.enemies[0].hp, 50000, '詠唱1T経過時点でもまだメテオは落ちないこと');
+
+  // 3回目ターン（2T目の詠唱完了）：ついにメテオバースト発動！
+  runM.enemies[0].gauge = 99;
+  runM.enemies[0].delayStacks = 4; // 遅延による敵ターン先送りで自CT即減衰するのを防ぐ
+  caster.gauge = 100;
+  runM.activeUnitId = caster.id;
+  const origRandM = Math.random;
+  Math.random = () => 0.1; // 確実命中
+  try {
+    battleMod.executePendingCastTurn(runM);
+  } finally {
+    Math.random = origRandM;
+  }
+  assert.equal(caster.pendingCast, null, '2T目完了で pendingCast が解除されメテオバーストが発動すること');
+  assert.ok(runM.enemies[0].hp < 50000, '2ターン詠唱完了後に敵へ大ダメージが通っていること');
+  assert.equal(caster.cooldowns.meteor_burst, 4);
+
+  // (b) LEGENDARY ドロップ率引き下げの統計検証（全アンロック状態でも通常戦・ボス戦ともに希少性を維持）
+  const allUnlocks = Array.from(
+    new Set([
+      ...dataMod.getInitialUnlockedIds(),
+      ...Object.keys(dataMod.RELICS),
+      ...Object.keys(dataMod.SKILLS),
+    ])
+  );
+  const runL = battleMod.createRunState(
+    [{ ...mageProf, unlockedIds: allUnlocks }],
+    allUnlocks,
+    {},
+    'normal'
+  );
+  const lPlayer = runL.players[0];
+
+  const origRandL = Math.random;
+  let lSeed = 12345;
+  Math.random = () => {
+    lSeed = (lSeed * 1664525 + 1013904223) % 4294967296;
+    return lSeed / 4294967296;
+  };
+  let normalLegendOffers = 0;
+  let bossLegendOffers = 0;
+  const trials = 400;
+  try {
+    for (let i = 0; i < trials; i++) {
+      runL.phase = 'battle';
+      runL.floor = 4;
+      runL.enemies = [{ ...runM.enemies[0], id: `EL-N-${i}`, hp: 1, alive: true, gauge: 0 }];
+      runL.activeUnitId = lPlayer.id;
+      lPlayer.gauge = 100;
+      lPlayer.cooldowns = {};
+      lPlayer.pendingCast = null;
+      battleMod.executePlayerAction(runL, 'M-CAST2', 'chrono_bolt', `EL-N-${i}`);
+      if ((runL.rewardChoices[lPlayer.clientId] || []).some((c) => c.rarity === 'legendary')) {
+        normalLegendOffers += 1;
+      }
+
+      runL.phase = 'battle';
+      runL.floor = 5; // ボス階層扱い
+      runL.enemies = [{ ...runM.enemies[0], id: `EL-B-${i}`, hp: 1, alive: true, gauge: 0 }];
+      runL.activeUnitId = lPlayer.id;
+      lPlayer.gauge = 100;
+      lPlayer.cooldowns = {};
+      lPlayer.pendingCast = null;
+      battleMod.executePlayerAction(runL, 'M-CAST2', 'chrono_bolt', `EL-B-${i}`);
+      if ((runL.rewardChoices[lPlayer.clientId] || []).some((c) => c.rarity === 'legendary')) {
+        bossLegendOffers += 1;
+      }
+    }
+  } finally {
+    Math.random = origRandL;
+  }
+  const normalLegendRate = normalLegendOffers / trials;
+  const bossLegendRate = bossLegendOffers / trials;
+  assert.ok(
+    normalLegendRate > 0.01 && normalLegendRate < 0.16,
+    `通常戦闘のLEGENDARY出現率が低く希少に抑えられていること (${(normalLegendRate * 100).toFixed(1)}%)`
+  );
+  assert.ok(
+    bossLegendRate > normalLegendRate && bossLegendRate < 0.36,
+    `ボス戦闘のLEGENDARY出現率も抑えられつつ通常より高いこと (boss=${(bossLegendRate * 100).toFixed(1)}%, normal=${(normalLegendRate * 100).toFixed(1)}%)`
+  );
+}
+
+assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
+// 38. v1.0.22 ボス部屋前イベント（旅の商人 ＆ 様々な宝箱部屋）検証
+{
+  const hostP = { clientId: 'pb_host', name: 'ホスト冒険者', jobId: 'swordmaster', avatar: '⚔️', upgrades: { hp: 3, atk: 3, spd: 2 } };
+  const guestP = { clientId: 'pb_guest', name: 'ゲスト仲間', jobId: 'mage', avatar: '🔮', upgrades: { hp: 2, atk: 3, spd: 2 } };
+
+  // 38-1: 通常フロア (1F -> 2F) ではボス前イベントは発動しないこと
+  const normalFlowState = battleMod.createRunState([hostP], [], {}, 'normal');
+  normalFlowState.phase = 'reward';
+  normalFlowState.floor = 1;
+  normalFlowState.lastBossReward = false;
+  normalFlowState.rewardChoices = {
+    pb_host: [{ kind: 'relic', id: 'relic_whetstone', name: '研ぎ石', icon: '🪨', rarity: 'common', description: 'ATK+10%' }],
+  };
+  normalFlowState.rewardSelections = {};
+  const rw1 = battleMod.selectPlayerReward(normalFlowState, 'pb_host', 0);
+  assert.ok(rw1.ok && rw1.allSelected, '1F報酬選択が完了すること');
+  assert.equal(normalFlowState.phase, 'battle', '1F->2Fでは通常戦闘へ直行すること');
+  assert.equal(normalFlowState.floor, 2, '2Fへ進んでいること');
+
+  // 38-2: ボス直前 (4F -> 5Fボス前) では必ず pre_boss_event へ遷移し、merchant / chest 両方が出ること
+  let sawMerchant = false;
+  let sawChest = false;
+  for (let trial = 0; trial < 40 && !(sawMerchant && sawChest); trial++) {
+    const preState = battleMod.createRunState([hostP], [], {}, 'normal');
+    preState.floor = 4;
+    preState.maxClearedFloor = 4;
+    preState.runStats.kills = 10;
+    preState.lastBossReward = false;
+    preState.phase = 'reward';
+    preState.rewardChoices = {
+      pb_host: [{ kind: 'relic', id: 'relic_whetstone', name: '研ぎ石', icon: '🪨', rarity: 'common', description: 'ATK+10%' }],
+    };
+    preState.rewardSelections = {};
+    battleMod.selectPlayerReward(preState, 'pb_host', 0);
+    assert.equal(preState.phase, 'pre_boss_event', '4F報酬完了後にボス前イベントフェーズへ入ること');
+    assert.ok(
+      preState.preBossEvent?.kind === 'merchant' || preState.preBossEvent?.kind === 'chest',
+      '商人か宝箱部屋のどちらかが出現すること'
+    );
+    if (preState.preBossEvent.kind === 'merchant') sawMerchant = true;
+    if (preState.preBossEvent.kind === 'chest') sawChest = true;
+  }
+  assert.ok(sawMerchant && sawChest, 'ボス部屋前で商人と宝箱部屋の両方がランダム出現すること');
+
+  // 38-3: 旅の商人（品揃え2種・在庫1〜3個・取得魔石で買い物・持ち帰り不可＆上限超スタック・マルチ同期）
+  const mState = battleMod.createRunState([hostP, guestP], [], {}, 'normal');
+  mState.floor = 4;
+  mState.maxClearedFloor = 4;
+  mState.runStats.kills = 12; // 4*2 + 12 = ◆20 取得済み
+  battleMod.enterPreBossEvent(mState, 'merchant');
+  assert.equal(mState.phase, 'pre_boss_event');
+  assert.equal(mState.preBossEvent.kind, 'merchant');
+  assert.equal(mState.preBossEvent.offers.length, 2, '商人の品揃えは2種類であること');
+  for (const off of mState.preBossEvent.offers) {
+    assert.ok(
+      off.initialStock >= 1 && off.initialStock <= 3,
+      `商人在庫は1〜3個であること (got ${off.initialStock})`
+    );
+    assert.ok(dataMod.CONSUMABLE_ITEMS[off.itemId], '消費アイテムから出品されていること');
+  }
+
+  const hostBeforeGems = battleMod.getAvailableRunGems(mState, 'pb_host');
+  const guestBeforeGems = battleMod.getAvailableRunGems(mState, 'pb_guest');
+  assert.ok(hostBeforeGems >= 18, `4F到達時に十分な探索魔石を取得していること (got ${hostBeforeGems})`);
+
+  // 在庫限界まで購入して在庫0売り切れ＆探索内スタック＆持ち帰り対象外を確認
+  const firstOffer = mState.preBossEvent.offers[0];
+  const initStock0 = firstOffer.initialStock;
+  const hostUnit = mState.players.find((p) => p.clientId === 'pb_host');
+  const startQty = hostUnit.items[firstOffer.itemId] || 0;
+  let actualSpent = 0;
+  const paidPrices = [];
+  for (let i = 0; i < initStock0; i++) {
+    const prePrice = battleMod.getMerchantOfferCurrentPrice(firstOffer, 'pb_host');
+    const buyRes = battleMod.buyPreBossMerchantItem(mState, 'pb_host', 0);
+    assert.ok(buyRes.ok, `在庫内購入 ${i + 1}/${initStock0} が成功すること`);
+    assert.equal(buyRes.paidPrice, prePrice, '現在価格どおりに請求されること');
+    actualSpent += buyRes.paidPrice;
+    paidPrices.push(buyRes.paidPrice);
+  }
+  if (paidPrices.length >= 2) {
+    assert.ok(
+      paidPrices[1] > paidPrices[0],
+      `同じ商人から追加購入するたびに値段が上がること (${paidPrices.join(' -> ')})`
+    );
+  }
+  assert.equal(firstOffer.stockByPlayer.pb_host, 0, '購入後に在庫が0になること');
+  assert.equal(
+    hostUnit.items[firstOffer.itemId],
+    startQty + initStock0,
+    '購入したアイテムが探索内所持数へ加算されること'
+  );
+  assert.equal(
+    battleMod.getReturnableItemCounts(hostUnit)[firstOffer.itemId] || 0,
+    hostUnit.broughtItems?.[firstOffer.itemId] || 0,
+    '商人からの現地購入品は持ち帰り不可（broughtItems以外）であること'
+  );
+  const soldOutRes = battleMod.buyPreBossMerchantItem(mState, 'pb_host', 0);
+  assert.equal(soldOutRes.ok, false, '売り切れ商品は購入できないこと');
+
+  const expectedSpent = actualSpent;
+  assert.equal(
+    battleMod.getAvailableRunGems(mState, 'pb_host'),
+    hostBeforeGems - expectedSpent,
+    '消費した探索魔石分だけ所持探索魔石が減少すること'
+  );
+  // 他プレイヤーの価格はまだ値上がりしていない（購入回数0のため初期価格）
+  assert.equal(
+    battleMod.getMerchantOfferCurrentPrice(firstOffer, 'pb_guest'),
+    firstOffer.basePrice,
+    '別メンバーの購入価格までは値上がりしないこと'
+  );
+
+  // 深層 (9F->10F前, 14F->15F前) では商人の基本価格も段々と高くなること
+  const deepState10 = battleMod.createRunState([hostP], [], {}, 'normal');
+  deepState10.floor = 9;
+  battleMod.enterPreBossEvent(deepState10, 'merchant');
+  const deepState15 = battleMod.createRunState([hostP], [], {}, 'normal');
+  deepState15.floor = 14;
+  battleMod.enterPreBossEvent(deepState15, 'merchant');
+  for (const off10 of deepState10.preBossEvent.offers) {
+    const cfgBase = dataMod.MERCHANT_OFFER_CONFIG[off10.itemId].price;
+    assert.ok(off10.basePrice > cfgBase, `10F前商人は5F前より高額になること (${off10.itemId}: ${cfgBase} -> ${off10.basePrice})`);
+  }
+  for (const off15 of deepState15.preBossEvent.offers) {
+    const cfgBase = dataMod.MERCHANT_OFFER_CONFIG[off15.itemId].price;
+    assert.ok(off15.basePrice >= Math.round(cfgBase * 2), `15F前商人はさらに高額になること (${off15.itemId}: ${off15.basePrice})`);
+  }
+  assert.equal(
+    battleMod.getAvailableRunGems(mState, 'pb_guest'),
+    guestBeforeGems,
+    '別メンバーの購入が他メンバーの探索魔石・在庫に影響しないこと'
+  );
+  // 魔石不足チェック
+  mState.playerRunGemsSpent.pb_guest = guestBeforeGems; // ゲスト利用可能魔石を0にする
+  const poorBuy = battleMod.buyPreBossMerchantItem(mState, 'pb_guest', 0);
+  assert.equal(poorBuy.ok, false, '探索魔石不足時は商人から購入できないこと');
+
+  // ホストだけ完了してもまだ次階層へ進まず、両者完了で5Fボス戦へ進む
+  const doneHost = battleMod.finishPreBossEvent(mState, 'pb_host');
+  assert.ok(doneHost.ok && !doneHost.allDone, '片方完了だけではまだボスへ進まないこと');
+  assert.equal(mState.phase, 'pre_boss_event');
+  const doneGuest = battleMod.finishPreBossEvent(mState, 'pb_guest');
+  assert.ok(doneGuest.ok && doneGuest.allDone, '全員完了で進行すること');
+  assert.equal(mState.phase, 'battle', '全員完了後に5Fバトルへ突入すること');
+  assert.equal(mState.floor, 5, 'ボス階 Floor 5 へ到達していること');
+  assert.ok(mState.enemies.some((e) => e.isBoss), 'Floor 5 にボスが出現していること');
+
+  // 帰還清算計算で消費魔石が控除され、0未満にはならないこと
+  const hostClearGems = battleMod.computePlayerFinalGems(mState, hostUnit, 'boss_clear');
+  const expectedClearHost = Math.max(
+    0,
+    Math.round(battleMod.previewCurrentBaseGems(mState, 'boss_clear') * (1 + battleMod.computeUnitGemBonusRatio(hostUnit))) - expectedSpent
+  );
+  assert.equal(hostClearGems, expectedClearHost, 'クリア時魔石から商人消費分が控除されること');
+  const guestUnit = mState.players.find((p) => p.clientId === 'pb_guest');
+  const zeroClampGems = battleMod.computePlayerFinalGems(mState, guestUnit, 'defeat');
+  assert.ok(zeroClampGems >= 0, '消費超過しても獲得魔石が負にならないこと');
+
+  // 38-4: 宝箱部屋（魔石消費レア箱・無料レアor空箱・無料完全ランダム箱）の検証
+  const cState = battleMod.createRunState([hostP], [], {}, 'normal');
+  cState.floor = 4;
+  cState.maxClearedFloor = 4;
+  cState.runStats.kills = 12;
+  battleMod.enterPreBossEvent(cState, 'chest');
+  assert.equal(cState.phase, 'pre_boss_event');
+  assert.equal(cState.preBossEvent.kind, 'chest');
+  const chests = cState.preBossEvent.chests;
+  assert.equal(chests.length, 3, '宝箱部屋に3種類の宝箱が提示されること');
+  assert.ok(chests.some((c) => c.category === 'paid_rare' && c.cost > 0), '魔石消費レア宝箱が含まれること');
+  assert.ok(chests.some((c) => c.category === 'free_gamble' && c.cost === 0), '無料レアor空宝箱が含まれること');
+  assert.ok(chests.some((c) => c.category === 'free_random' && c.cost === 0), '無料完全ランダム宝箱が含まれること');
+
+  // 魔石消費レア箱を開封
+  const paidIdx = chests.findIndex((c) => c.category === 'paid_rare');
+  const paidChest = chests[paidIdx];
+  const gemsPreChest = battleMod.getAvailableRunGems(cState, 'pb_host');
+  const openPaid = battleMod.openPreBossChest(cState, 'pb_host', paidIdx);
+  assert.ok(openPaid.ok, '魔石消費レア箱の開封に成功すること');
+  assert.equal(openPaid.result.isEmpty, false, '魔石消費レア箱は空っぽにならないこと');
+  assert.ok(openPaid.result.drops.length >= 1, '魔石消費レア箱からドロップを獲得すること');
+  assert.equal(
+    battleMod.getAvailableRunGems(cState, 'pb_host'),
+    gemsPreChest - paidChest.cost,
+    '魔石消費レア箱のコスト分が消費されること'
+  );
+  // 2つ目を開けようとすると拒否
+  const otherIdx = (paidIdx + 1) % chests.length;
+  const openSecond = battleMod.openPreBossChest(cState, 'pb_host', otherIdx);
+  assert.equal(openSecond.ok, false, '同じ部屋で宝箱は1つしか開けられないこと');
+
+  // 魔石不足で魔石消費レア箱を開けようとすると拒否されること
+  const poorChestState = battleMod.createRunState([hostP], [], {}, 'normal');
+  poorChestState.floor = 4;
+  poorChestState.maxClearedFloor = 4;
+  poorChestState.runStats.kills = 10;
+  battleMod.enterPreBossEvent(poorChestState, 'chest');
+  const poorAvail = battleMod.getAvailableRunGems(poorChestState, 'pb_host');
+  poorChestState.playerRunGemsSpent = { pb_host: Math.max(0, poorAvail - 1) }; // 利用可能魔石を ◆1 だけ残す
+  const poorPaidIdx = poorChestState.preBossEvent.chests.findIndex((c) => c.category === 'paid_rare');
+  const poorOpenPaid = battleMod.openPreBossChest(poorChestState, 'pb_host', poorPaidIdx);
+  assert.equal(poorOpenPaid.ok, false, '探索魔石不足時は魔石消費レア宝箱を開けられないこと');
+
+  // 無料レアor空宝箱の統計検証（当たりと空っぽの両方が起こること）
+  let gambleHits = 0;
+  let gambleEmpties = 0;
+  for (let i = 0; i < 60 && !(gambleHits > 0 && gambleEmpties > 0); i++) {
+    const gs = battleMod.createRunState([hostP], [], {}, 'normal');
+    gs.floor = 4;
+    gs.maxClearedFloor = 4;
+    gs.runStats.kills = 10;
+    battleMod.enterPreBossEvent(gs, 'chest');
+    const gIdx = gs.preBossEvent.chests.findIndex((c) => c.category === 'free_gamble');
+    const gRes = battleMod.openPreBossChest(gs, 'pb_host', gIdx);
+    assert.ok(gRes.ok);
+    assert.equal(gs.playerRunGemsSpent.pb_host || 0, 0, '無料宝箱は魔石を消費しないこと');
+    if (gRes.result.isEmpty) gambleEmpties++;
+    else gambleHits++;
+  }
+  assert.ok(gambleHits > 0 && gambleEmpties > 0, '無料ギャンブル宝箱で当たりと空っぽの両方が起きること');
+
+  // 無料完全ランダム宝箱の検証（毎回空っぽなしで多彩な種別が出る）
+  const randomKinds = new Set();
+  for (let i = 0; i < 60; i++) {
+    const rs = battleMod.createRunState([hostP], [], {}, 'normal');
+    rs.floor = 4;
+    rs.maxClearedFloor = 4;
+    rs.runStats.kills = 10;
+    battleMod.enterPreBossEvent(rs, 'chest');
+    const rIdx = rs.preBossEvent.chests.findIndex((c) => c.category === 'free_random');
+    const rRes = battleMod.openPreBossChest(rs, 'pb_host', rIdx);
+    assert.ok(rRes.ok && !rRes.result.isEmpty && rRes.result.drops.length >= 1, '完全ランダム箱は空にならず確定獲得すること');
+    assert.equal(rs.playerRunGemsSpent.pb_host || 0, 0, '完全ランダム箱は魔石消費0であること');
+    for (const d of rRes.result.drops) randomKinds.add(d.kind);
+  }
+  assert.ok(randomKinds.size >= 3, `完全ランダム箱から多彩なドロップ種別が出ること (${[...randomKinds].join(',')})`);
+
+  // 38-5: pre_boss_event 中の途中退出で残員が完了済みならボス戦へ進むこと
+  const leaveState = battleMod.createRunState([hostP, guestP], [], {}, 'normal');
+  leaveState.floor = 4;
+  leaveState.maxClearedFloor = 4;
+  leaveState.runStats.kills = 10;
+  battleMod.enterPreBossEvent(leaveState, 'chest');
+  battleMod.finishPreBossEvent(leaveState, 'pb_host');
+  assert.equal(leaveState.phase, 'pre_boss_event');
+  battleMod.removePlayerFromRun(leaveState, 'pb_guest');
+  assert.equal(leaveState.phase, 'battle', '未完了メンバー退出時に残員全員完了ならボス階層へ進むこと');
+  assert.equal(leaveState.floor, 5);
+
+  // 38-6: HTML / CSS / app.js P2P・DOM 構造整合チェック
+  assert.ok(html.includes('id="overlay-pre-boss-event"'), 'HTMLにボス前イベントオーバーレイが存在すること');
+  assert.ok(html.includes('id="pre-boss-cards-grid"'), 'HTMLにイベントカードグリッドが存在すること');
+  assert.ok(html.includes('id="btn-pre-boss-proceed"'), 'HTMLにボスへ進むボタンが存在すること');
+  assert.ok(appJs.includes("case 'PRE_BOSS_MERCHANT_BUY'"), 'app.js に商人購入P2Pハンドラが存在すること');
+  assert.ok(appJs.includes("case 'PRE_BOSS_CHEST_OPEN'"), 'app.js に宝箱開封P2Pハンドラが存在すること');
+  assert.ok(appJs.includes("case 'PRE_BOSS_PROCEED'"), 'app.js にボス前イベント完了P2Pハンドラが存在すること');
+
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+  const defVars = new Set([...cssSrc.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const usedVars = [...cssSrc.matchAll(/var\(\s*(--[a-zA-Z0-9-]+)\s*(?:,|\))/g)].map((m) => m[1]);
+  const undefinedVars = usedVars.filter((v) => !defVars.has(v));
+  assert.equal(undefinedVars.length, 0, `CSSに未定義カスタムプロパティがないこと (found: ${undefinedVars.join(',')})`);
+}
+
+// 39. v1.0.24 鷹の羽を召喚した味方 ＆ マルチプレイ味方にも使用できる検証
+{
+  assert.equal(dataMod.CONSUMABLE_ITEMS.hawk_feather.targetType, 'ally_single', '鷹の羽のtargetTypeがally_singleであること');
+  const runF = battleMod.createRunState(
+    [
+      {
+        clientId: 'HF-SUM',
+        name: 'サモナー主',
+        jobId: 'summoner',
+        avatar: '🐾',
+        upgrades: { hp: 2, atk: 2, spd: 2 },
+        plannedItems: { potion: 1, hawk_feather: 3 },
+      },
+      {
+        clientId: 'HF-ALLY',
+        name: 'マルチ仲間',
+        jobId: 'swordmaster',
+        avatar: '⚔️',
+        upgrades: { hp: 2, atk: 2, spd: 2 },
+        plannedItems: { potion: 1 },
+      },
+    ],
+    [],
+    {},
+    'normal'
+  );
+  const sumUnit = runF.players.find((p) => !p.isSummon && p.clientId === 'HF-SUM');
+  const allyUnit = runF.players.find((p) => !p.isSummon && p.clientId === 'HF-ALLY');
+  const summonUnit = runF.players.find((p) => p.isSummon && p.ownerId === sumUnit.id);
+  const enemyTarget = runF.enemies.find((e) => e.alive);
+  assert.ok(sumUnit && allyUnit && summonUnit && enemyTarget, '召喚主・マルチ仲間・召喚獣・敵が揃っていること');
+
+  runF.activeUnitId = sumUnit.id;
+  sumUnit.gauge = 100;
+  allyUnit.gauge = 0;
+  summonUnit.gauge = 0;
+  enemyTarget.gauge = 0;
+
+  // 39-1: マルチの別プレイヤー（allyUnit）へ使用
+  const allyCrit0 = battleMod.getEffectiveStats(allyUnit).rawCritRate;
+  const allyAcc0 = battleMod.getEffectiveStats(allyUnit).accuracy;
+  const sumCrit0 = battleMod.getEffectiveStats(sumUnit).rawCritRate;
+  const useOnAlly = battleMod.useBattleConsumable(runF, 'HF-SUM', 'hawk_feather', allyUnit.id);
+  assert.equal(useOnAlly.ok, true, 'マルチ味方へ鷹の羽を使用できること');
+  assert.equal(useOnAlly.remainingCount, 2);
+  assert.ok(Math.abs(battleMod.getEffectiveStats(allyUnit).rawCritRate - (allyCrit0 + 0.40)) < 1e-6, '指定したマルチ味方の会心率が+40%すること');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(allyUnit).accuracy - (allyAcc0 + 0.40)) < 1e-6, '指定したマルチ味方の命中率が+40%すること');
+  assert.equal(battleMod.getEffectiveStats(sumUnit).rawCritRate, sumCrit0, '使用者の会心率は変わらないこと');
+
+  // 同じマルチ味方へ重複不可
+  const dupAlly = battleMod.useBattleConsumable(runF, 'HF-SUM', 'hawk_feather', allyUnit.id);
+  assert.equal(dupAlly.ok, false, '既に効果が付与された味方へは二重がけできないこと');
+
+  // 39-2: 召喚した味方（summonUnit）へ使用
+  const smCrit0 = battleMod.getEffectiveStats(summonUnit).rawCritRate;
+  const smAcc0 = battleMod.getEffectiveStats(summonUnit).accuracy;
+  const useOnSummon = battleMod.useBattleConsumable(runF, 'HF-SUM', 'hawk_feather', summonUnit.id);
+  assert.equal(useOnSummon.ok, true, '召喚した味方へも同じターンに続けて鷹の羽を使用できること');
+  assert.equal(useOnSummon.remainingCount, 1);
+  assert.ok(Math.abs(battleMod.getEffectiveStats(summonUnit).rawCritRate - (smCrit0 + 0.40)) < 1e-6, '召喚獣の会心率が+40%すること');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(summonUnit).accuracy - (smAcc0 + 0.40)) < 1e-6, '召喚獣の命中率が+40%すること');
+
+  // 召喚獣の行動後に召喚獣側の1T効果のみ満了し、マルチ味方側のバフはまだ残ること
+  runF.activeUnitId = summonUnit.id;
+  summonUnit.gauge = 100;
+  battleMod.executeSummonTurn(runF);
+  assert.equal(
+    summonUnit.buffs.some((b) => b.buffKey === 'item_hawk_feather'),
+    false,
+    '召喚獣の行動終了後に鷹の羽1T効果が満了すること'
+  );
+  assert.equal(
+    allyUnit.buffs.some((b) => b.buffKey === 'item_hawk_feather'),
+    true,
+    'まだ行動していないマルチ味方の鷹の羽効果は維持されること'
+  );
+}
+
+// 40. v1.0.26 レリック重複仕様明記＆上限到達時除外 ＋ ユニットカード折りたたみUI ＋ 全体サイズ調整検証
+{
+  // 40-1: 全37種レリック説明文にスタック可否・加算仕様が明記されていること
+  const allRelics = Object.values(dataMod.RELICS);
+  assert.equal(allRelics.length, 37);
+  for (const r of allRelics) {
+    assert.ok(
+      r.description.includes('スタック'),
+      `レリック ${r.id} (${r.name}) の説明にスタック仕様が明記されていること: ${r.description}`
+    );
+  }
+
+  // 40-2: 単一効果上限到達レリックのドロップ除外検証
+  const capState = battleMod.createRunState(
+    [
+      {
+        clientId: 'CAP-1',
+        name: '上限テスト',
+        jobId: 'swordmaster',
+        avatar: '⚔️',
+        upgrades: { hp: 2, atk: 2, spd: 2 },
+      },
+    ],
+    Object.keys(dataMod.RELICS),
+    {},
+    'normal'
+  );
+  const capUnit = capState.players[0];
+  assert.equal(battleMod.isRelicAtEffectCap(capUnit, 'relic_opening_dash'), false, '初期状態は上限未到達');
+  capUnit.relics.relic_opening_dash = 3; // 15 + 105 >= 100
+  capUnit.relics.relic_iron_plate = 11; // 77% -> 75%上限到達
+  capUnit.relics.relic_twin_feather = 5; // 30% + 60% -> 85%上限到達
+  capUnit.relics.relic_power_ring = 5; // 上限なし系
+
+  assert.equal(battleMod.isRelicAtEffectCap(capUnit, 'relic_opening_dash'), true, '先制の懐中時計3個で上限除外');
+  assert.equal(battleMod.isRelicAtEffectCap(capUnit, 'relic_iron_plate'), true, '鋼鉄の護符75%到達で上限除外');
+  assert.equal(battleMod.isRelicAtEffectCap(capUnit, 'relic_twin_feather'), true, '双翼のフェザー85%到達で上限除外');
+  assert.equal(battleMod.isRelicAtEffectCap(capUnit, 'relic_power_ring'), false, '上限のない剛力のルビーは除外されない');
+
+  // 報酬生成を多数回回しても上限到達3種が一度も候補に出ないこと
+  capState.floor = 4;
+  capState.maxClearedFloor = 4;
+  capState.runStats.kills = 12;
+  for (let i = 0; i < 80; i++) {
+    battleMod.enterPreBossEvent(capState, 'chest');
+    const cIdx = capState.preBossEvent.chests.findIndex((c) => c.category === 'paid_rare');
+    const res = battleMod.openPreBossChest(capState, 'CAP-1', cIdx);
+    assert.ok(res.ok, res.reason || '魔石消費宝箱開封成功');
+    for (const d of res.result.drops) {
+      assert.notEqual(d.id, 'relic_twin_feather', '上限到達レリックが宝箱レア枠からも除外されること');
+    }
+    capState.playerRunGemsSpent = {};
+  }
+  const simRwState = battleMod.createRunState(
+    [
+      {
+        clientId: 'CAP-2',
+        name: '報酬除外確認',
+        jobId: 'swordmaster',
+        avatar: '⚔️',
+        upgrades: { hp: 2, atk: 2, spd: 2 },
+      },
+    ],
+    Object.keys(dataMod.RELICS),
+    {},
+    'normal'
+  );
+  simRwState.players[0].relics = {
+    relic_opening_dash: 3,
+    relic_iron_plate: 11,
+    relic_twin_feather: 5,
+  };
+  simRwState.players[0].baseAtk = 99999;
+  simRwState.players[0].baseAccuracy = 2.0;
+  for (let t = 0; t < 40; t++) {
+    battleMod.setupFloorBattle(simRwState, 2);
+    simRwState.enemies.slice(1).forEach((e) => {
+      e.alive = false;
+      e.hp = 0;
+    });
+    const lastE = simRwState.enemies[0];
+    lastE.hp = 1;
+    lastE.baseEvadeRate = 0;
+    lastE.buffs = [];
+    simRwState.activeUnitId = simRwState.players[0].id;
+    simRwState.players[0].gauge = 100;
+    const rw = battleMod.executePlayerAction(simRwState, 'CAP-2', 'slash', lastE.id);
+    assert.ok(rw.ok);
+    assert.equal(simRwState.phase, 'reward', '敵全滅で報酬フェーズへ進むこと');
+    const choices = simRwState.rewardChoices['CAP-2'] || [];
+    assert.equal(choices.length, 3, '報酬候補が3つ生成されること');
+    for (const ch of choices) {
+      assert.ok(
+        !['relic_opening_dash', 'relic_iron_plate', 'relic_twin_feather'].includes(ch.id),
+        `上限到達レリック ${ch.id} が通常報酬候補に出ていないこと`
+      );
+    }
+  }
+
+  // 40-3: パネル折りたたみボタン・デフォルトコンパクト・全体少し縮小CSSチェック
+  assert.ok(appJs.includes('unit-collapse-btn'), '折りたたみトグルボタンが実装されていること');
+  assert.ok(appJs.includes('unit-header-actions') && appJs.includes('unit-bars-wrap'), 'ヘッダーボタン群・バーコンテナがあること');
+  assert.ok(
+    appJs.includes('isUnitPanelCompact') &&
+      appJs.includes('toggleUnitPanelCompact') &&
+      appJs.includes('Boolean(unit.isSummon) || unit.clientId !== clientId'),
+    '召喚獣と他プレイヤーがデフォルトでコンパクト状態になること'
+  );
+  const cssLatest = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+  assert.ok(cssLatest.includes('font-size: 14.5px;'), '全体サイズをほんの少し小さくするルートフォントサイズが設定されていること');
+  assert.ok(
+    cssLatest.includes('.unit-collapse-btn') &&
+      cssLatest.includes('.unit-card.is-compact') &&
+      cssLatest.includes('.mini-warn-tag'),
+    'コンパクトパネル用CSSが定義されていること'
+  );
+  assert.ok(
+    cssLatest.includes('.units-col') &&
+      cssLatest.includes('.units-grid.is-single-col') &&
+      cssLatest.includes('flex-direction: column;') &&
+      cssLatest.includes('align-items: start;') &&
+      cssLatest.includes('.unit-card.is-compact .unit-name-text') &&
+      appJs.includes('layoutUnitCardsInColumns') &&
+      appJs.includes('unit-name-text'),
+    '2列縦積みカラム配置による隙間解消と折りたたみ時の名前非表示が実装されていること'
+  );
+  const defVars = new Set([...cssLatest.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const usedVars = [...cssLatest.matchAll(/var\(\s*(--[a-zA-Z0-9-]+)\s*(?:,|\))/g)].map((m) => m[1]);
+  const undefinedVars = usedVars.filter((v) => !defVars.has(v));
+  assert.equal(undefinedVars.length, 0, `CSSに未定義カスタムプロパティがないこと (found: ${undefinedVars.join(',')})`);
+}
+
+// 41. v1.0.29 サモナー召喚・号令スキルテキスト動的変化検証
+{
+  const sumState = battleMod.createRunState(
+    [
+      {
+        clientId: 'SUM-TXT',
+        name: '召喚テキスト確認',
+        jobId: 'summoner',
+        avatar: '🐾',
+        upgrades: { hp: 3, atk: 3, spd: 2 },
+      },
+    ],
+    [],
+    {},
+    'normal'
+  );
+  const sPlayer = sumState.players.find((p) => !p.isSummon && p.clientId === 'SUM-TXT');
+  sumState.enemies.forEach((e) => {
+    e.hp = 99999;
+    e.maxHp = 99999;
+    e.gauge = 0;
+  });
+
+  // 初期状態（カーバンクル1体生存中）：イフリート・フェンリルは通常召喚テキスト、オーダーはカーバンクル号令テキスト
+  const ifrit0 = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_ifrit', sumState);
+  const fenrir0 = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_fenrir', sumState);
+  const order0 = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_order', sumState);
+  assert.equal(ifrit0.name, '召喚：炎霊イフリート');
+  assert.ok(ifrit0.description.includes('炎霊イフリートを顕現'), '未召喚時は顕現テキストであること');
+  assert.equal(fenrir0.name, '召喚：疾風フェンリル');
+  assert.ok(fenrir0.description.includes('疾風フェンリルを召喚'), '未召喚時は召喚テキストであること');
+  assert.ok(order0.description.includes('カーバンクル'), '召喚中対象名がオーダーテキストに含まれること');
+  assert.ok(!order0.name.includes('緊急召喚'), '召喚存在時は緊急召喚テキストにならないこと');
+
+  // イフリート召喚完了後（カーバンクル + イフリートの2体生存中）：イフリートは再共鳴テキスト、フェンリルは入替召喚テキスト
+  sumState.activeUnitId = sPlayer.id;
+  sPlayer.gauge = 100;
+  const castIfrit = battleMod.executePlayerAction(sumState, 'SUM-TXT', 'summon_ifrit', sumState.enemies[0].id);
+  assert.ok(castIfrit.ok && sPlayer.pendingCast);
+  sumState.activeUnitId = sPlayer.id;
+  sPlayer.gauge = 100;
+  battleMod.executePendingCastTurn(sumState);
+
+  const ifrit1 = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_ifrit', sumState);
+  const fenrir1 = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_fenrir', sumState);
+  const order1 = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_order', sumState);
+  assert.ok(ifrit1.name.includes('再共鳴'), 'イフリート召喚後はスキル名に再共鳴が付くこと');
+  assert.ok(
+    ifrit1.description.includes('再共鳴') &&
+      ifrit1.description.includes('HP全快') &&
+      ifrit1.description.includes('ATK+35%') &&
+      ifrit1.description.includes('ゲージ+70'),
+    `イフリート召喚後は再共鳴効果テキストになること (got: ${ifrit1.description})`
+  );
+  assert.ok(
+    fenrir1.category.includes('入替召喚') &&
+      fenrir1.description.includes('入れ替えて') &&
+      fenrir1.description.includes('カーバンクル'),
+    `通常召喚2体生存時は未召喚スキルが入替召喚テキストになること (got: ${fenrir1.description})`
+  );
+  assert.ok(
+    order1.description.includes('カーバンクル') && order1.description.includes('炎霊イフリート'),
+    '2体召喚時はオーダー対象に両方の召喚名が表示されること'
+  );
+
+  // 全召喚獣が倒されて0体になった後は再び通常召喚＆緊急召喚オーダーへ戻ること
+  for (const p of sumState.players) {
+    if (p.isSummon) {
+      p.hp = 0;
+      p.alive = false;
+    }
+  }
+  const ifritAfterDead = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_ifrit', sumState);
+  const orderAfterDead = battleMod.getEffectiveSkillForActor(sPlayer, 'summon_order', sumState);
+  assert.equal(ifritAfterDead.name, '召喚：炎霊イフリート', 'イフリート倒れた後は通常テキストへ戻ること');
+  assert.ok(ifritAfterDead.description.includes('顕現させ'), '顕現テキストへ戻ること');
+  assert.ok(
+    orderAfterDead.name.includes('緊急召喚') && orderAfterDead.description.includes('カーバンクルを即座に召喚'),
+    '召喚不在時はサモンオーダーが緊急召喚テキストへ変化すること'
+  );
+}
+
+// 42. v1.0.30 バランス調整＆スキル改定（段階適応・5F以降出現・アサシン毒刃・魔術師全体攻撃化）検証
+{
+  // A. 適応スケーリング：開幕50%反映＋敵行動ごとに残り50%漸増
+  const vetProf = {
+    clientId: 'VET-ADAPT',
+    name: '検証勇者',
+    jobId: 'swordmaster',
+    avatar: '🗡️',
+    upgrades: { hp: 30, atk: 30, spd: 20, luck: 15 },
+  };
+  const adaptRun = battleMod.createRunState([vetProf], dataMod.getInitialUnlockedIds(), {}, 'normal');
+  const adapt = adaptRun.adaptiveScaling;
+  assert.ok(adapt && adapt.powerRating > 1.05, '育成済みパーティで適応補正が有効になること');
+  assert.ok(adapt.hpMul > 1.8, `目標HP適応倍率が十分高いこと (${adapt.hpMul})`);
+  const expectedInitHpMul = Number((1 + (adapt.hpMul - 1) * 0.5).toFixed(3));
+  assert.equal(adapt.initialHpMul, expectedInitHpMul, '開幕適応倍率が増加分の50%に設定されること');
+  assert.equal(adapt.currentHpMul, adapt.initialHpMul, '戦闘開始時の現在倍率が初期倍率と一致すること');
+  assert.equal(adapt.rampRatio, 0);
+
+  // Lv0 のときは強化されておらず漸増不要
+  const novRun = battleMod.createRunState(
+    [{ clientId: 'NOV', name: '初心者', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } }],
+    [],
+    {},
+    'normal'
+  );
+  assert.equal(novRun.adaptiveScaling.hpMul, 1);
+  assert.equal(novRun.adaptiveScaling.currentHpMul, 1);
+
+  // 敵ターンを進めて現在倍率が徐々に上がり最大目標へ到達することを確認
+  const adaptEnemy = adaptRun.enemies[0];
+  const adaptHero = adaptRun.players[0];
+  adaptHero.hp = 999999;
+  adaptHero.maxHp = 999999;
+  adaptEnemy.baseEvadeRate = 0;
+  const maxHp0 = adaptEnemy.maxHp;
+  const atk0 = adaptEnemy.baseAtk;
+  const spd0 = adaptEnemy.baseSpd;
+
+  adaptRun.activeUnitId = adaptEnemy.id;
+  adaptEnemy.gauge = 100;
+  battleMod.executeEnemyTurn(adaptRun);
+  assert.equal(adapt.rampSteps, 1, '敵1回行動で適応ステップが1進むこと');
+  assert.ok(
+    adapt.currentHpMul > adapt.initialHpMul && adapt.currentHpMul < adapt.hpMul,
+    `敵1回行動で中間適応倍率へ上昇すること (${adapt.initialHpMul} < ${adapt.currentHpMul} < ${adapt.hpMul})`
+  );
+  assert.ok(adaptEnemy.maxHp > maxHp0 && adaptEnemy.baseAtk >= atk0 && adaptEnemy.baseSpd >= spd0);
+
+  // 残りのステップを完走すると target 倍率に一致して停止する
+  const remainSteps = adapt.rampMaxSteps - adapt.rampSteps;
+  for (let i = 0; i < remainSteps + 2; i++) {
+    if (!adaptEnemy.alive) break;
+    adaptRun.phase = 'battle';
+    adaptRun.activeUnitId = adaptEnemy.id;
+    adaptEnemy.gauge = 100;
+    battleMod.executeEnemyTurn(adaptRun);
+  }
+  assert.equal(adapt.rampRatio, 1, '最大ステップ到達で rampRatio=1 になること');
+  assert.equal(adapt.currentHpMul, adapt.hpMul, '最終HP適応倍率が目標値と一致すること');
+  assert.equal(adapt.currentAtkMul, adapt.atkMul, '最終ATK適応倍率が目標値と一致すること');
+  assert.equal(adapt.currentSpdMul, adapt.spdMul, '最終SPD適応倍率が目標値と一致すること');
+
+  // B. 回復敵(lifesprout)・高回避敵(mirage)は階層5以降のみ出現
+  for (const fl of [1, 2, 3, 4]) {
+    const pool = (dataMod.FLOOR_ENCOUNTERS[fl] || []).flat();
+    assert.equal(pool.includes('lifesprout'), false, `FLOOR_ENCOUNTERS[${fl}] に lifesprout が含まれないこと`);
+    assert.equal(pool.includes('mirage'), false, `FLOOR_ENCOUNTERS[${fl}] に mirage が含まれないこと`);
+  }
+  const deepPool = (dataMod.FLOOR_ENCOUNTERS.deep || []).flat();
+  assert.ok(deepPool.includes('lifesprout') && deepPool.includes('mirage'), 'deep テーブルに両敵が含まれること');
+
+  const testRun = battleMod.createRunState([vetProf], [], {}, 'normal');
+  for (let fl = 1; fl <= 4; fl++) {
+    for (let trial = 0; trial < 25; trial++) {
+      battleMod.setupFloorBattle(testRun, fl);
+      const keys = testRun.enemies.map((e) => e.enemyKey);
+      assert.equal(keys.includes('lifesprout'), false, `${fl}F抽選に回復敵が出ないこと`);
+      assert.equal(keys.includes('mirage'), false, `${fl}F抽選に高回避敵が出ないこと`);
+    }
+  }
+  const seen5Plus = new Set();
+  testRun.bossInterval = 99; // 5F以降の非ボス抽選を直接試行
+  for (let trial = 0; trial < 45; trial++) {
+    battleMod.setupFloorBattle(testRun, 5);
+    testRun.enemies.forEach((e) => seen5Plus.add(e.enemyKey));
+  }
+  assert.ok(
+    seen5Plus.has('lifesprout') && seen5Plus.has('mirage'),
+    `階層5以降では回復敵と高回避敵が出現すること (seen=${[...seen5Plus].join(',')})`
+  );
+
+  // C. アサシンのヘビースマッシュ廃止＆毒持続ダメージスキル（ヴェノムエッジ）検証
+  const assassinSkills = dataMod.JOBS.shadowrunner.starterSkills;
+  assert.equal(assassinSkills.includes('heavy_smash'), false, 'アサシンからヘビースマッシュが廃止されていること');
+  assert.ok(assassinSkills.includes('venom_edge'), 'アサシンにヴェノムエッジが追加されていること');
+  assert.ok(dataMod.JOBS.swordmaster.starterSkills.includes('heavy_smash'), '剣士のヘビースマッシュは維持されていること');
+
+  const vSkill = dataMod.SKILLS.venom_edge;
+  assert.ok(vSkill && vSkill.targetType === 'enemy_single' && vSkill.poisonDebuff?.turns === 4);
+  assert.ok(appJs.includes("b.type === 'poison'"), 'app.js が毒デバフチップ判定を持つこと');
+
+  const sinRun = battleMod.createRunState(
+    [{ clientId: 'SIN-1', name: '影刃', jobId: 'shadowrunner', upgrades: { hp: 0, atk: 0, spd: 0 } }],
+    [],
+    {},
+    'normal'
+  );
+  sinRun.players[0].hp = 9999;
+  sinRun.players[0].maxHp = 9999;
+  sinRun.players[0].baseAtk = 30;
+  const pTarget = sinRun.enemies[0];
+  pTarget.hp = 5000;
+  pTarget.maxHp = 5000;
+  pTarget.preAdaptMaxHp = 5000;
+  pTarget.baseEvadeRate = 0;
+  // 必ず命中させるため命中率を大きく上げて発動確認
+  sinRun.players[0].baseAccuracy = 2.0;
+  sinRun.activeUnitId = sinRun.players[0].id;
+  sinRun.players[0].gauge = 100;
+  const vRes = battleMod.executePlayerAction(sinRun, 'SIN-1', 'venom_edge', pTarget.id);
+  assert.equal(vRes.ok, true);
+  assert.equal(vRes.event.impacts[0].poisonApplied, true, 'ヴェノムエッジで猛毒が付与されること');
+  const poisonBuff = pTarget.buffs.find((b) => b.type === 'poison');
+  assert.ok(poisonBuff && poisonBuff.turns === 4 && poisonBuff.dotDamage > 0, '4ターンの猛毒バフが付くこと');
+
+  // 敵ターン開始時に毒ダメージが発生しターン数 4 -> 3 -> 2 -> 1 -> 自然消滅すること
+  const hpBeforeTick1 = pTarget.hp;
+  sinRun.phase = 'battle';
+  sinRun.activeUnitId = pTarget.id;
+  pTarget.gauge = 100;
+  const tick1Ev = battleMod.executeEnemyTurn(sinRun);
+  assert.equal(pTarget.hp, hpBeforeTick1 - poisonBuff.dotDamage, '敵ターン時に毒ダメージが正確に減算されること');
+  assert.equal(pTarget.buffs.find((b) => b.type === 'poison')?.turns, 3, '毒ターン数が4から3に減ること');
+  assert.ok(tick1Ev.impacts.some((imp) => imp.targetId === pTarget.id && imp.isPoisonTick));
+
+  for (const expectedNextTurns of [2, 1, 0]) {
+    sinRun.phase = 'battle';
+    sinRun.activeUnitId = pTarget.id;
+    pTarget.gauge = 100;
+    battleMod.executeEnemyTurn(sinRun);
+    const curPoison = pTarget.buffs.find((b) => b.type === 'poison');
+    if (expectedNextTurns > 0) {
+      assert.equal(curPoison?.turns, expectedNextTurns, `毒ターン数が残${expectedNextTurns}Tに減ること`);
+    } else {
+      assert.equal(curPoison, undefined, '4回目の毒発動後はデバフが消滅すること');
+    }
+  }
+
+  // 改めて毒を付与し、毒だけでHPが0になるケース：敵が攻撃せずに猛毒で撃破されること
+  sinRun.phase = 'battle';
+  sinRun.activeUnitId = sinRun.players[0].id;
+  sinRun.players[0].cooldowns = {};
+  sinRun.players[0].gauge = 100;
+  const vRes2 = battleMod.executePlayerAction(sinRun, 'SIN-1', 'venom_edge', pTarget.id);
+  assert.equal(vRes2.ok, true);
+  const poisonBuff2 = pTarget.buffs.find((b) => b.type === 'poison');
+  pTarget.hp = Math.max(1, (poisonBuff2?.dotDamage || poisonBuff.dotDamage) - 1);
+  const heroHpBeforePoisonKill = sinRun.players[0].hp;
+  const killsBefore = sinRun.runStats.kills;
+  sinRun.enemies.slice(1).forEach((e) => {
+    e.hp = 0;
+    e.alive = false;
+  });
+  sinRun.phase = 'battle';
+  sinRun.activeUnitId = pTarget.id;
+  pTarget.gauge = 100;
+  const killTickEv = battleMod.executeEnemyTurn(sinRun);
+  assert.equal(pTarget.alive, false, '毒ダメージで敵が倒れること');
+  assert.equal(sinRun.players[0].hp, heroHpBeforePoisonKill, '毒死した敵は攻撃を行わないこと');
+  assert.equal(sinRun.runStats.kills, killsBefore + 1, '毒撃破でキル数が加算されること');
+  assert.ok(killTickEv.skillName.includes('猛毒'), '毒死イベント名が設定されること');
+
+  // D. 魔術師の攻撃スキルすべて全体攻撃化検証
+  const mageSkills = dataMod.JOBS.chronomancer.starterSkills;
+  const mageAtkSkills = mageSkills.map((id) => dataMod.SKILLS[id]).filter((s) => (s?.power || 0) > 0);
+  assert.ok(mageAtkSkills.length >= 3, '魔術師に攻撃スキルが3つ以上存在すること');
+  for (const sk of mageAtkSkills) {
+    assert.equal(sk.targetType, 'enemy_all', `魔術師の攻撃スキル ${sk.id} (${sk.name}) が全体攻撃であること`);
+  }
+  const mageRun = battleMod.createRunState(
+    [{ clientId: 'MG-ALL', name: '全体魔術', jobId: 'chronomancer', upgrades: { hp: 0, atk: 5, spd: 5 } }],
+    [],
+    {},
+    'normal'
+  );
+  // 2体以上の敵が出ている状態でクロノボルト・クロノウェーブが全敵にヒット・遅延することを確認
+  battleMod.setupFloorBattle(mageRun, 2);
+  assert.ok(mageRun.enemies.length >= 2);
+  mageRun.enemies.forEach((e) => {
+    e.hp = 3000;
+    e.maxHp = 3000;
+    e.preAdaptMaxHp = 3000;
+    e.baseEvadeRate = 0;
+    e.gauge = 80;
+  });
+  mageRun.players[0].baseAccuracy = 2.0;
+  mageRun.activeUnitId = mageRun.players[0].id;
+  mageRun.players[0].gauge = 100;
+  const boltRes = battleMod.executePlayerAction(mageRun, 'MG-ALL', 'chrono_bolt', mageRun.enemies[0].id);
+  assert.equal(boltRes.ok, true);
+  assert.equal(boltRes.event.impacts.length, mageRun.enemies.length, 'クロノボルトが生存敵すべてに命中すること');
+  assert.ok(
+    boltRes.event.impacts.every((imp) => imp.damage > 0 && imp.delay > 0) &&
+      mageRun.enemies.every((e) => e.hp < 3000),
+    'クロノボルトで全敵がダメージと遅延を受けること'
+  );
+
+  mageRun.activeUnitId = mageRun.players[0].id;
+  mageRun.players[0].gauge = 100;
+  const waveRes = battleMod.executePlayerAction(mageRun, 'MG-ALL', 'chrono_wave', mageRun.enemies[0].id);
+  assert.equal(waveRes.ok, true);
+  assert.equal(waveRes.event.impacts.length, mageRun.enemies.length, 'クロノウェーブが生存敵すべてに命中すること');
+  assert.ok(
+    waveRes.event.impacts.every((imp) => imp.damage > 0 && imp.delay > 0),
+    'クロノウェーブで全敵がダメージと遅延を受けること'
+  );
+}
+
+// 43. v1.0.31 全9ジョブ漢字名称統一検証
+{
+  const expectedMap = {
+    swordmaster: '剣士',
+    shadowrunner: '暗殺者',
+    aegisknight: '騎士',
+    chronomancer: '魔術師',
+    saintpriest: '司祭',
+    summoner: '召喚士',
+    archer: '弓兵',
+    berserker: '狂戦士',
+    trickster: '奇術師',
+  };
+  for (const [jobId, expectedName] of Object.entries(expectedMap)) {
+    assert.equal(dataMod.JOBS[jobId]?.name, expectedName, `JOBS.${jobId}.name が「${expectedName}」であること`);
+  }
+  const berserkerAch = dataMod.ACHIEVEMENTS.find((a) => a.unlockId === 'berserker');
+  const tricksterAch = dataMod.ACHIEVEMENTS.find((a) => a.unlockId === 'trickster');
+  assert.ok(berserkerAch.unlockName.includes('狂戦士'), '実績アンロック名が狂戦士になっていること');
+  assert.ok(tricksterAch.unlockName.includes('奇術師'), '実績アンロック名が奇術師になっていること');
+
+  const oldNamePattern = /アサシン|ナイト|プリースト|サモナー|アーチャー|バーサーカー|スナイパー|アルカナ使い/;
+  const dataBeforeNotes = fs.readFileSync(path.join(ROOT, 'js/data.js'), 'utf8').split('export const RELEASE_NOTES')[0];
+  const battleJs = fs.readFileSync(path.join(ROOT, 'js/battle.js'), 'utf8');
+  for (const [label, content] of [
+    ['js/data.js (before RELEASE_NOTES)', dataBeforeNotes],
+    ['js/battle.js', battleJs],
+    ['js/app.js', appJs],
+    ['index.html', html],
+    ['README.md', readme],
+  ]) {
+    assert.equal(oldNamePattern.test(content), false, `${label} に旧ジョブ表記が残っていないこと`);
+  }
+}
+
+// 44. v1.0.32 煙幕仕様変更（早回し撤廃・被ダメ軽減撤廃・回避+50%→+30%→+10%段階減少）検証
+{
+  const smoke = dataMod.SKILLS.smoke_guard;
+  assert.ok(smoke, 'SKILLS.smoke_guard が定義されていること');
+  assert.equal(smoke.name, '煙幕', 'スキル名が「煙幕」へ変更されていること');
+  assert.equal(smoke.gaugeCost, 100, '行動ゲージ残しを撤廃し gaugeCost=100 であること');
+  assert.equal(smoke.selfBuff?.type, 'evade_up', 'ガード系ではなく純粋回避強化バフ(evade_up)であること');
+  assert.equal(smoke.selfBuff?.value, 0.50, '初回の回避上昇量が +50% であること');
+  assert.equal(smoke.selfBuff?.turns, 3, '継続ターンが 3 であること');
+  assert.deepEqual(smoke.selfBuff?.evadeSteps, [0.50, 0.30, 0.10], '段階減衰テーブルが 50%->30%->10% であること');
+
+  // 実戦テスト（暗殺者で煙幕発動後、ゲージ消費・被ダメ軽減なし・50%→30%→10%→消滅を検証）
+  const smokeRun = battleMod.createRunState(
+    [{ clientId: 'SMK-1', name: '煙幕暗殺者', jobId: 'shadowrunner', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } }],
+    [],
+    {},
+    'normal'
+  );
+  // 序盤の加護(1〜3Fの被ダメ-20%)を外し、煙幕自身の軽減有無のみを純粋に検証するため 4F・ゴーレム以外の単体敵へ設定
+  battleMod.setupFloorBattle(smokeRun, 4);
+  const sin = smokeRun.players[0];
+  sin.hp = 5000;
+  sin.maxHp = 5000;
+  // 素の回避率を 0.20 に調整し、50/30/10 の段階変化が上限85%に丸められず数値で観測できるようにする
+  sin.baseEvadeRate = 0.20;
+  smokeRun.enemies = [
+    {
+      ...smokeRun.enemies[0],
+      enemyKey: 'goblin',
+      name: 'テストゴブリン',
+      hp: 9999,
+      maxHp: 9999,
+      preAdaptMaxHp: 9999,
+      baseAtk: 20,
+      baseSpd: 25,
+      baseEvadeRate: 0,
+      isCharging: false,
+      gauge: 92, // 暗殺者が煙幕を使った後に敵の手番が来るよう調整（ゲージ残し撤廃で敵を追い越さない検証）
+    },
+  ];
+  const foe = smokeRun.enemies[0];
+  smokeRun.phase = 'battle';
+  smokeRun.activeUnitId = sin.id;
+  sin.gauge = 100;
+
+  const smkRes = battleMod.executePlayerAction(smokeRun, 'SMK-1', 'smoke_guard', sin.id);
+  assert.equal(smkRes.ok, true, '煙幕が発動できること');
+  assert.equal(smokeRun.activeUnitId, foe.id, '行動ゲージ残し撤廃により敵(gauge=92)を追い越さず敵へ手番が移ること');
+
+  const smkBuff1 = sin.buffs.find((b) => b.buffKey === 'smoke_guard');
+  assert.ok(smkBuff1 && smkBuff1.value === 0.50 && smkBuff1.turns === 3, '発動直後は回避+50% 残3Tであること');
+  assert.equal(smkBuff1.name, '煙幕(回避+50% 残3T)');
+  const eff1 = battleMod.getEffectiveStats(sin);
+  assert.equal(eff1.guardDmgReduction, 0, '被ダメージ軽減が撤廃されていること');
+  assert.ok(Math.abs(eff1.evadeRate - 0.70) < 1e-6, `1T目回避率が素20%+50%=70%であること (got ${eff1.evadeRate})`);
+
+  // 敵攻撃が命中した場合でも被ダメージ軽減(guarded)が発生しないことを乱数固定で確認
+  const origRand = Math.random;
+  try {
+    Math.random = () => 0.99; // 確定命中の高乱数
+    const hitEv = battleMod.executeEnemyTurn(smokeRun);
+    const dmgImp = hitEv.impacts.find((i) => i.targetId === sin.id);
+    assert.ok(dmgImp && dmgImp.damage > 0 && dmgImp.guarded === false, '煙幕中に被弾しても被ダメ軽減が付かないこと');
+  } finally {
+    Math.random = origRand;
+  }
+
+  // 敵ターン完了後、暗殺者の2巡目手番へ移行 -> 1T経過で +30% (残2T) に減少！
+  assert.equal(smokeRun.activeUnitId, sin.id, '敵攻撃後に暗殺者の2巡目手番へ移ること');
+  const smkBuff2 = sin.buffs.find((b) => b.buffKey === 'smoke_guard');
+  assert.ok(smkBuff2 && smkBuff2.value === 0.30 && smkBuff2.turns === 2, '2T目の手番開始で回避+30% 残2Tに減ること');
+  assert.equal(smkBuff2.name, '煙幕(回避+30% 残2T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.50) < 1e-6, '2T目回避率が20%+30%=50%であること');
+
+  // 連撃の構え(double_act)による連続手番では余分に減衰しないこと
+  sin.cooldowns = {};
+  foe.gauge = 0;
+  battleMod.executePlayerAction(smokeRun, 'SMK-1', 'double_act', sin.id);
+  assert.equal(smokeRun.activeUnitId, sin.id, 'double_act で連続手番になること');
+  assert.equal(sin.buffs.find((b) => b.buffKey === 'smoke_guard')?.value, 0.30, '連続手番では煙幕+30%が維持されること');
+
+  // 通常攻撃で2巡目を終え、3巡目手番開始 -> +10% (残1T) に減少！
+  sin.baseAccuracy = 2.0;
+  foe.baseEvadeRate = 0;
+  foe.gauge = 95;
+  battleMod.executePlayerAction(smokeRun, 'SMK-1', 'twin_fang', foe.id);
+  if (smokeRun.activeUnitId === foe.id) {
+    battleMod.executeEnemyTurn(smokeRun);
+  }
+  assert.equal(smokeRun.activeUnitId, sin.id);
+  const smkBuff3 = sin.buffs.find((b) => b.buffKey === 'smoke_guard');
+  assert.ok(smkBuff3 && smkBuff3.value === 0.10 && smkBuff3.turns === 1, '3T目の手番開始で回避+10% 残1Tに減ること');
+  assert.equal(smkBuff3.name, '煙幕(回避+10% 残1T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.30) < 1e-6, '3T目回避率が20%+10%=30%であること');
+
+  // さらに1巡して4巡目手番開始 -> 煙幕バフ消滅し素回避20%へ戻る！
+  foe.gauge = 95;
+  battleMod.executePlayerAction(smokeRun, 'SMK-1', 'twin_fang', foe.id);
+  if (smokeRun.activeUnitId === foe.id) {
+    battleMod.executeEnemyTurn(smokeRun);
+  }
+  assert.equal(smokeRun.activeUnitId, sin.id);
+  assert.equal(sin.buffs.find((b) => b.buffKey === 'smoke_guard'), undefined, '3T経過後の次の手番開始で煙幕が消滅すること');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.20) < 1e-6, '消滅後は素回避20%へ戻ること');
+}
+
+// 45. v1.0.33 拠点カード並び替え機能撤廃＆更新履歴非収録検証
+{
+  for (const forbiddenHtml of ['sortable-card', 'drag-handle', 'btn-reset-card-order', 'data-card-id']) {
+    assert.equal(html.includes(forbiddenHtml), false, `index.html から ${forbiddenHtml} が削除されていること`);
+  }
+  for (const forbiddenJs of ['initCardSorting', 'applyCardOrder', 'swapCardOrderById', 'CARD_ORDER_STORAGE_KEY', 'btn-reset-card-order']) {
+    assert.equal(appJs.includes(forbiddenJs), false, `js/app.js から ${forbiddenJs} が削除されていること`);
+  }
+  for (const forbiddenCss of ['.drag-handle', '.sortable-card', '.lobby-only-handle']) {
+    assert.equal(css.includes(forbiddenCss), false, `css/style.css から ${forbiddenCss} が削除されていること`);
+  }
+  assert.equal(/並び替え|並べ替え/.test(readme), false, 'README.md から並び替え機能の説明が削除されていること');
+  const notesJson = JSON.stringify(dataMod.RELEASE_NOTES);
+  assert.equal(/並び替え|並べ替え|ドラッグ/.test(notesJson), false, 'RELEASE_NOTES 内に並び替えに関する記載が存在しないこと');
+
+  // ロビー1列表示用 display:contents とアコーディオン群自体は維持されていること
+  assert.ok(css.includes('body:not(.in-battle) #screen-lobby.active') && css.includes('display: contents'));
+  for (const cardId of ['acc-profile', 'acc-job', 'lobby-room-panel', 'lobby-sortie-card', 'acc-shop', 'acc-upgrades', 'acc-comm', 'acc-achievements', 'acc-savedata']) {
+    assert.ok(html.includes(`id="${cardId}"`), `ロビーカード ${cardId} が維持されていること`);
+  }
+}
+
+console.log('✅ v1.0.33 拠点カード並び替え撤廃を含む全検証に完全合格しました！');
