@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.0.36',
+  APP_VERSION: '1.0.37',
   BOSS_INTERVAL: 5,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -2471,6 +2471,14 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.0.37',
+    title: '招待リンクの入力欄自動セット化 ＆ PWAリンク起動・URL整理に対応',
+    items: [
+      '招待リンク（?room=...）で開いた際の確認ポップアップを撤廃し、ルームID入力欄を開いてIDを自動入力するだけのシンプルな挙動へ変更しました。',
+      'PWAインストール時に招待IDパラメーター（?room=...）が残らないよう自動削除するとともに、PWAの launch_handler / launchQueue に対応し、対応環境でインストール済みアプリから招待リンクを受け取れるようにしました。',
+    ],
+  },
   {
     version: '1.0.35',
     title: 'PWA（ホーム画面追加 ＆ オフラインソロプレイ）対応',

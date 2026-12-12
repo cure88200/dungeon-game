@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.36';
+} from './data.js?v=1.0.37';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.36';
+} from './emojis.js?v=1.0.37';
 import {
   getSessionClientId,
   loadSaveData,
@@ -46,7 +46,7 @@ import {
   computePlayerBaseStats,
   exportSaveString,
   importSaveString,
-} from './storage.js?v=1.0.36';
+} from './storage.js?v=1.0.37';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -78,9 +78,9 @@ import {
   openPreBossChest,
   finishPreBossEvent,
   resolveProxyPendingPhases,
-} from './battle.js?v=1.0.36';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.36';
-import { sound } from './audio.js?v=1.0.36';
+} from './battle.js?v=1.0.37';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.37';
+import { sound } from './audio.js?v=1.0.37';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -165,10 +165,7 @@ const appState = {
   renderedLogIds: new Set(),
   unitPanelExpandOverrides: new Map(), // ユニットカード手動開閉状態 (unitId -> boolean)
   activeEmojiCatId: EMOJI_CATEGORIES[0].id,
-  inviteJoinCancelled: false,
-  inviteStartAuthorized: false,
-  inviteRoomTarget: '',
-  inviteAutoCloseTimer: null,
+  lastAppliedInviteRoom: '',
   isJoiningRoom: false,
   kickTargetClientId: '',
   upgradeResetTarget: null,
@@ -216,7 +213,7 @@ function applyTheme(theme) {
   }
 }
 
-// ==================== PWA（Service Worker 登録 ＆ インストール導線） ====================
+// ==================== PWA（Service Worker 登録 ＆ インストール導線 ＆ リンク起動） ====================
 let deferredPwaInstallPrompt = null;
 
 function isPwaStandaloneMode() {
@@ -228,6 +225,73 @@ function isPwaStandaloneMode() {
   } catch (_) {
     return false;
   }
+}
+
+/**
+ * URLから招待用 ?room= パラメーターを削除する（PWAインストール時に招待IDが残らないようにする）
+ */
+function stripRoomParamFromCurrentUrl() {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('room')) return false;
+    url.searchParams.delete('room');
+    const cleanUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * 招待リンクのルームIDを入力欄へセットし、出撃カードを展開して入力欄へフォーカスする（自動接続・確認ポップアップは行わない）
+ */
+function applyInviteRoomCode(rawRoomCode, { fromLaunchQueue = false } = {}) {
+  const clean = normalizeRoomCode(rawRoomCode || '');
+  stripRoomParamFromCurrentUrl();
+  if (!clean) return false;
+
+  const roomInput = $('input-room-code');
+  const alreadyApplied =
+    fromLaunchQueue &&
+    appState.lastAppliedInviteRoom === clean &&
+    Boolean(roomInput && normalizeRoomCode(roomInput.value) === clean);
+
+  appState.lastAppliedInviteRoom = clean;
+  if (roomInput) {
+    roomInput.value = clean;
+  }
+
+  if (appState.screen === 'lobby' && !appState.inWaitingRoom) {
+    const sortieAcc = $('lobby-sortie-card');
+    if (sortieAcc) sortieAcc.open = true;
+    if (roomInput) {
+      requestAnimationFrame(() => {
+        try {
+          roomInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (_) {}
+        try {
+          roomInput.focus({ preventScroll: true });
+        } catch (_) {
+          try {
+            roomInput.focus();
+          } catch (_) {}
+        }
+      });
+    }
+    if (!alreadyApplied) {
+      appendFeedItem(
+        `🔗 招待リンクのルームID [${clean}] を入力欄にセットしました。「合流する」から参加できます。`,
+        'system'
+      );
+    }
+  } else if (!alreadyApplied) {
+    appendFeedItem(
+      `🔗 招待リンクのルームID [${clean}] を入力欄にセットしました（現在のルーム・探索終了後に合流できます）。`,
+      'system'
+    );
+  }
+  return true;
 }
 
 function updatePwaInstallButtonVisibility() {
@@ -243,6 +307,8 @@ function initPwaSupport() {
     installBtn.addEventListener('click', async () => {
       if (!deferredPwaInstallPrompt) return;
       sound.play('click');
+      // PWAインストール時は招待IDパラメーターを確実に削除しておく
+      stripRoomParamFromCurrentUrl();
       const promptEvt = deferredPwaInstallPrompt;
       deferredPwaInstallPrompt = null;
       updatePwaInstallButtonVisibility();
@@ -260,15 +326,36 @@ function initPwaSupport() {
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
+    stripRoomParamFromCurrentUrl();
     deferredPwaInstallPrompt = e;
     updatePwaInstallButtonVisibility();
   });
 
   window.addEventListener('appinstalled', () => {
+    stripRoomParamFromCurrentUrl();
     deferredPwaInstallPrompt = null;
     updatePwaInstallButtonVisibility();
     showToast('📲 インストール完了', 'アプリとして追加されました！', false, 3500);
   });
+
+  // インストール済みPWAがリンク押下で起動／フォーカスされた際の targetURL を受け取る
+  if ('launchQueue' in window && typeof window.launchQueue?.setConsumer === 'function') {
+    window.launchQueue.setConsumer((launchParams) => {
+      const targetUrl = launchParams?.targetURL;
+      if (!targetUrl) return;
+      try {
+        const parsed = new URL(targetUrl);
+        if (parsed.searchParams.has('room')) {
+          const launchedRoom = normalizeRoomCode(parsed.searchParams.get('room') || '');
+          if (launchedRoom) {
+            applyInviteRoomCode(launchedRoom, { fromLaunchQueue: true });
+          } else {
+            stripRoomParamFromCurrentUrl();
+          }
+        }
+      } catch (_) {}
+    });
+  }
 
   updatePwaInstallButtonVisibility();
 
@@ -414,7 +501,6 @@ window.addEventListener('DOMContentLoaded', () => {
   updateMuteButtonUI();
   updateVibrateButtonUI();
   updateBattlePrefButtonsUI();
-  initPwaSupport();
 
   const verEl = $('app-version-label');
   if (verEl && GAME_CONFIG.APP_VERSION) {
@@ -427,13 +513,17 @@ window.addEventListener('DOMContentLoaded', () => {
     profileAcc.open = true;
   }
 
-  // URLクエリ ?room=XXXX が指定されていれば自動入力＆合流確認ダイアログを表示
-  const roomParam = normalizeRoomCode(urlParams.get('room') || '');
-  if (roomParam) {
-    const roomInput = $('input-room-code');
-    if (roomInput) roomInput.value = roomParam;
-    openInviteJoinPrompt(roomParam);
+  // URLクエリ ?room=XXXX が指定されていればルームID入力欄を開いてセットし、URLから ?room= を削除（確認ポップアップ・自動接続は行わない）
+  if (urlParams.has('room')) {
+    const roomParam = normalizeRoomCode(urlParams.get('room') || '');
+    if (roomParam) {
+      applyInviteRoomCode(roomParam);
+    } else {
+      stripRoomParamFromCurrentUrl();
+    }
   }
+
+  initPwaSupport();
 });
 
 // ==================== UIイベントバインド ====================
@@ -475,31 +565,6 @@ function bindUIEvents() {
   $('modal-changelog')?.addEventListener('click', (e) => {
     if (e.target === $('modal-changelog')) {
       closeChangelogModal();
-    }
-  });
-
-  // 招待URL合流ダイアログ操作
-  $('btn-close-invite-modal')?.addEventListener('click', () => {
-    sound.play('click');
-    cancelAndCloseInviteModal();
-  });
-
-  $('btn-invite-cancel')?.addEventListener('click', () => {
-    sound.play('click');
-    cancelAndCloseInviteModal();
-  });
-
-  $('btn-invite-start')?.addEventListener('click', async () => {
-    sound.play('click');
-    if (appState.inviteRoomTarget) {
-      appState.inviteStartAuthorized = true;
-      await startInviteUrlJoin(appState.inviteRoomTarget);
-    }
-  });
-
-  $('modal-invite-join')?.addEventListener('click', (e) => {
-    if (e.target === $('modal-invite-join')) {
-      cancelAndCloseInviteModal();
     }
   });
 
@@ -550,10 +615,6 @@ function bindUIEvents() {
       const guideModal = $('modal-game-guide');
       if (guideModal && !guideModal.classList.contains('hidden')) {
         closeGameGuideModal();
-      }
-      const inviteModal = $('modal-invite-join');
-      if (inviteModal && !inviteModal.classList.contains('hidden')) {
-        cancelAndCloseInviteModal();
       }
       const changelogModal = $('modal-changelog');
       if (changelogModal && !changelogModal.classList.contains('hidden')) {
@@ -982,74 +1043,6 @@ function openChangelogModal() {
 function closeChangelogModal() {
   const modal = $('modal-changelog');
   if (modal) modal.classList.add('hidden');
-}
-
-function showInviteJoinModal(roomCode, subText, options = {}) {
-  const modal = $('modal-invite-join');
-  if (!modal) return;
-  if (appState.inviteAutoCloseTimer) {
-    clearTimeout(appState.inviteAutoCloseTimer);
-    appState.inviteAutoCloseTimer = null;
-  }
-  const msgEl = $('invite-modal-message');
-  const subEl = $('invite-modal-sub');
-  const startBtn = $('btn-invite-start');
-  const cancelBtn = $('btn-invite-cancel');
-
-  if (msgEl) {
-    msgEl.textContent = options.mainText || `ルーム [${roomCode}] に合流します。`;
-  }
-  if (subEl) {
-    subEl.textContent = subText || '';
-    subEl.classList.toggle('is-error', Boolean(options.isError));
-    subEl.classList.toggle('is-success', Boolean(options.isSuccess));
-  }
-  if (startBtn) {
-    const showStart = options.showStart ?? true;
-    startBtn.classList.toggle('hidden', !showStart);
-    startBtn.disabled = Boolean(options.startDisabled);
-    startBtn.textContent = options.startLabel || '接続開始';
-  }
-  if (cancelBtn) {
-    cancelBtn.textContent = options.closeLabel || 'キャンセル';
-  }
-  modal.classList.remove('hidden');
-}
-
-function openInviteJoinPrompt(roomCode) {
-  appState.inviteJoinCancelled = false;
-  appState.inviteStartAuthorized = false;
-  appState.inviteRoomTarget = roomCode;
-  appendFeedItem(
-    `🔗 招待URL（ルーム [${roomCode}]）を検知しました。「接続開始」で合流します。`,
-    'system'
-  );
-  showInviteJoinModal(roomCode, '「接続開始」を押すとルームへ入室します。', {
-    showStart: true,
-    startDisabled: false,
-    startLabel: '接続開始',
-    closeLabel: 'キャンセル',
-  });
-}
-
-function closeInviteJoinModal() {
-  if (appState.inviteAutoCloseTimer) {
-    clearTimeout(appState.inviteAutoCloseTimer);
-    appState.inviteAutoCloseTimer = null;
-  }
-  const modal = $('modal-invite-join');
-  if (modal) modal.classList.add('hidden');
-}
-
-function cancelAndCloseInviteModal() {
-  const wasJoining = !appState.inWaitingRoom;
-  appState.inviteJoinCancelled = true;
-  appState.inviteStartAuthorized = false;
-  closeInviteJoinModal();
-  if (wasJoining && net.role === 'guest') {
-    net.cleanup();
-    refreshAllLobbyUI();
-  }
 }
 
 /**
@@ -1573,8 +1566,7 @@ async function createRoomFlow() {
     appState.roomParticipants = [buildMyParticipantProfile(true)];
     recomputeHostUnionPool();
 
-    const newUrl = buildInviteUrl(res.roomCode, false);
-    window.history.replaceState({}, '', newUrl);
+    stripRoomParamFromCurrentUrl();
 
     appendFeedItem(
       `🏠 ルーム [${res.roomCode}] を作成しました！招待URLを友達に送るか、1人のままでも出撃できます。`,
@@ -1586,18 +1578,6 @@ async function createRoomFlow() {
   } finally {
     btn.disabled = false;
   }
-}
-
-async function startInviteUrlJoin(roomParam) {
-  // 明示的に「接続開始」ボタンがクリックされるまで絶対に接続を開始しない
-  if (!appState.inviteStartAuthorized) return false;
-  appState.inviteJoinCancelled = false;
-
-  const targetCode = $('input-room-code')?.value || roomParam;
-  closeInviteJoinModal();
-
-  // 手入力＋「合流する」ボタン押下時と完全に同等の合流ロジックを実行する
-  return await joinRoomFlow(targetCode);
 }
 
 async function joinRoomFlow(rawCode) {

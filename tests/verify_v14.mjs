@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.36', 'APP_VERSION が 1.0.36 であること');
-assert.ok(html.includes('v1.0.36'), 'index.html に v1.0.36 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.0.36'), 'CSSキャッシュバスターが v1.0.36 であること');
-assert.ok(html.includes('./js/app.js?v=1.0.36'), 'JSキャッシュバスターが v1.0.36 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.0.37', 'APP_VERSION が 1.0.37 であること');
+assert.ok(html.includes('v1.0.37'), 'index.html に v1.0.37 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.0.37'), 'CSSキャッシュバスターが v1.0.37 であること');
+assert.ok(html.includes('./js/app.js?v=1.0.37'), 'JSキャッシュバスターが v1.0.37 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.36)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.0.37)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.0.36', `${file} のモジュールインポートバージョンが 1.0.36 であること (${m[0]})`);
+    assert.equal(m[1], '1.0.37', `${file} のモジュールインポートバージョンが 1.0.37 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.35 据え置き・1.0.36バグ修正は非収録)
-assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 16, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.35', '最新リリースノートが 1.0.35 であること');
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.0.37)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 17, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.37', '最新リリースノートが 1.0.37 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -428,13 +428,12 @@ for (const txt of [dataRaw, html, readme]) {
   assert.equal(gems5f, 34, `5Fクリア時(NORMAL 1.0x)の獲得基礎魔石が34個へ絞られていること (got: ${gems5f})`);
 }
 
-// 23. v1.0.6 招待URL合流の入力合流統一 & ホスト側同一clientId再接続差し替えテスト
+// 23. 招待URLのルームID入力欄自動セット統一 & ホスト側同一clientId再接続差し替えテスト
 {
-  const inviteFnMatch = appJs.match(/async function startInviteUrlJoin[\s\S]*?\n\}/);
-  assert.ok(inviteFnMatch, 'startInviteUrlJoin が存在すること');
-  assert.ok(inviteFnMatch[0].includes('if (!appState.inviteStartAuthorized) return'), '接続開始押下前ブロックを維持していること');
-  assert.ok(inviteFnMatch[0].includes('joinRoomFlow('), '入力合流と同じ joinRoomFlow を直接呼び出していること');
-  assert.equal(inviteFnMatch[0].includes('maxAttempts'), false, '独自の自動リトライ分岐を持たず手入力と同等であること');
+  const applyInviteFnMatch = appJs.match(/function applyInviteRoomCode[\s\S]*?\n\}/);
+  assert.ok(applyInviteFnMatch, 'applyInviteRoomCode が存在すること');
+  assert.equal(applyInviteFnMatch[0].includes('joinRoomFlow('), false, '招待URL検知時は自動接続せず入力欄セットのみ行うこと');
+  assert.ok(applyInviteFnMatch[0].includes('stripRoomParamFromCurrentUrl()'), '招待URL検知時に ?room= パラメーターをURLから削除すること');
   assert.ok(appJs.includes('isJoiningRoom'), '二重接続防止ロック isJoiningRoom があること');
 
   const { NetworkManager } = await import(pathToFileURL(path.join(ROOT, 'js/network.js')).href);
@@ -3925,4 +3924,95 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   );
 }
 
-console.log('✅ v1.0.36 マルチプレイ時のリザルト／報酬画面代理進行修正を含む全検証に完全合格しました！');
+// 49. v1.0.37 招待リンク確認ポップアップ撤廃・PWAインストール時?room=削除・launch_handler/launchQueue検証
+{
+  // 49-1. 旧招待確認ポップアップ（#modal-invite-join 等）が完全に撤廃されていること
+  for (const removedId of ['modal-invite-join', 'btn-close-invite-modal', 'btn-invite-start', 'btn-invite-cancel', 'invite-modal-message', 'invite-modal-sub']) {
+    assert.equal(htmlIds.has(removedId), false, `旧招待確認モーダルID ${removedId} が index.html から撤廃されていること`);
+    assert.equal(appJs.includes(removedId), false, `旧招待確認モーダルID ${removedId} が js/app.js に残っていないこと`);
+  }
+  for (const removedFn of ['openInviteJoinPrompt', 'showInviteJoinModal', 'closeInviteJoinModal', 'cancelAndCloseInviteModal', 'startInviteUrlJoin']) {
+    assert.equal(appJs.includes(removedFn), false, `旧招待確認関数 ${removedFn} が js/app.js から撤廃されていること`);
+  }
+  // 他の確認モーダル（自主帰還・退出・強化リセット）および共通CSSクラスは壊れていないこと
+  for (const keptId of ['modal-retreat-confirm', 'modal-kick-confirm', 'modal-upgrade-reset-confirm']) {
+    assert.ok(htmlIds.has(keptId), `既存モーダル ${keptId} が維持されていること`);
+  }
+  assert.ok(css.includes('.invite-modal-box'), '他モーダル共有の .invite-modal-box CSS が維持されていること');
+
+  // 49-2. 招待リンク受信時はルームID入力欄を開いて自動入力するのみで、URLから ?room= を削除すること
+  const applyFnMatch = appJs.match(/function applyInviteRoomCode[\s\S]*?\n\}/);
+  assert.ok(applyFnMatch, 'applyInviteRoomCode が定義されていること');
+  assert.ok(applyFnMatch[0].includes('stripRoomParamFromCurrentUrl()'), 'applyInviteRoomCode 内で ?room= をURLから削除すること');
+  assert.ok(applyFnMatch[0].includes("$('input-room-code')"), 'ルームID入力欄へセットすること');
+  assert.ok(applyFnMatch[0].includes("$('lobby-sortie-card')") && applyFnMatch[0].includes('sortieAcc.open = true'), 'ルームID入力欄を含む出撃カードを開くこと');
+  assert.ok(applyFnMatch[0].includes('roomInput.focus('), 'ルームID入力欄へフォーカスすること');
+  assert.equal(applyFnMatch[0].includes('joinRoomFlow('), false, '招待URL受信時に自動接続しないこと');
+
+  // 49-3. PWAインストール前・プロンプト・完了時およびルーム作成時に ?room= がURLへ残らないこと
+  const pwaFnMatch = appJs.match(/function initPwaSupport[\s\S]*?\n\}/);
+  assert.ok(pwaFnMatch, 'initPwaSupport が定義されていること');
+  const pwaSrc = pwaFnMatch[0];
+  const installClickIdx = pwaSrc.indexOf('stripRoomParamFromCurrentUrl();');
+  const promptCallIdx = pwaSrc.indexOf('await promptEvt.prompt();');
+  assert.ok(installClickIdx > 0 && promptCallIdx > installClickIdx, 'PWAインストールボタン押下時は prompt() 前に ?room= を削除すること');
+  assert.ok(/beforeinstallprompt[\s\S]*?stripRoomParamFromCurrentUrl\(\)/.test(pwaSrc), 'beforeinstallprompt 発火時にも ?room= を削除すること');
+  assert.ok(/appinstalled[\s\S]*?stripRoomParamFromCurrentUrl\(\)/.test(pwaSrc), 'appinstalled 発火時にも ?room= を削除すること');
+
+  const createRoomFnMatch = appJs.match(/async function createRoomFlow[\s\S]*?\n\}/);
+  assert.ok(createRoomFnMatch, 'createRoomFlow が存在すること');
+  assert.equal(createRoomFnMatch[0].includes('buildInviteUrl('), false, 'ルーム作成時にアドレスバーへ ?room= を書き込まないこと');
+  assert.ok(createRoomFnMatch[0].includes('stripRoomParamFromCurrentUrl()'), 'ルーム作成時もURLに ?room= を残さないこと');
+
+  // 49-4. インストール済みPWAのリンク起動（manifest launch_handler / handle_links ＆ window.launchQueue）
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.start_url, './', 'manifest start_url に ?room= が含まれず ./ であること');
+  assert.equal(manifest.scope, './', 'manifest scope が ./ であること');
+  assert.equal(manifest.id, './', 'manifest id が ./ であること');
+  assert.ok(
+    Array.isArray(manifest.launch_handler?.client_mode) &&
+      manifest.launch_handler.client_mode.includes('focus-existing'),
+    'manifest launch_handler.client_mode に focus-existing が含まれること'
+  );
+  assert.equal(manifest.handle_links, 'preferred', 'manifest handle_links が preferred であること');
+  assert.ok(
+    pwaSrc.includes('window.launchQueue.setConsumer') &&
+      pwaSrc.includes('launchParams?.targetURL') &&
+      pwaSrc.includes('applyInviteRoomCode(launchedRoom, { fromLaunchQueue: true })'),
+    'launchQueue から targetURL の ?room= を受け取りルームID入力欄へセットすること'
+  );
+
+  // 49-5. stripRoomParamFromCurrentUrl のURL整理挙動を単体検証（他クエリ・ハッシュは保持しつつ room のみ削除）
+  const stripFnSrc = appJs.match(/function stripRoomParamFromCurrentUrl[\s\S]*?\n\}/)?.[0];
+  assert.ok(stripFnSrc, 'stripRoomParamFromCurrentUrl が定義されていること');
+  const replacedUrls = [];
+  const runStrip = (href) => {
+    replacedUrls.length = 0;
+    const mockWin = {
+      location: { href },
+      history: {
+        replaceState: (_s, _t, nextUrl) => replacedUrls.push(nextUrl),
+      },
+    };
+    const fn = new Function('window', `${stripFnSrc}; return stripRoomParamFromCurrentUrl();`);
+    return { removed: fn(mockWin), nextUrl: replacedUrls[0] ?? null };
+  };
+  const r1 = runStrip('https://cure88200.github.io/dungeon-game/?room=A7K9P2');
+  assert.deepEqual(r1, { removed: true, nextUrl: '/dungeon-game/' }, '?room= のみのURLから綺麗に削除されること');
+  const r2 = runStrip('https://cure88200.github.io/dungeon-game/?room=A7K9P2&guest_test=1#lobby');
+  assert.deepEqual(r2, { removed: true, nextUrl: '/dungeon-game/?guest_test=1#lobby' }, '他クエリやハッシュを保持しつつ room のみ削除されること');
+  const r3 = runStrip('https://cure88200.github.io/dungeon-game/');
+  assert.deepEqual(r3, { removed: false, nextUrl: null }, '?room= が無いURLでは不要な replaceState を呼ばないこと');
+
+  // 49-6. Service Worker バージョンとリリースノート検証
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes("const SW_VERSION = '1.0.37';"), 'sw.js の SW_VERSION が 1.0.37 であること');
+  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.0.37');
+  assert.ok(
+    dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('ポップアップ')) &&
+      dataMod.RELEASE_NOTES[0].items.some((t) => t.includes('launchQueue')),
+    '1.0.37 の更新履歴に招待リンクとPWA対応内容が記載されていること'
+  );
+}
+
+console.log('✅ v1.0.37 招待リンク確認ポップアップ撤廃・PWAインストール時?room=削除・PWAリンク起動対応を含む全検証に完全合格しました！');

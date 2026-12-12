@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.0.36" />
+  <link rel="stylesheet" href="./css/style.css?v=1.0.37" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -757,7 +757,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.0.36</span>
+      <span id="app-version-label" class="app-version-badge">v1.0.37</span>
     </button>
     <button
       id="btn-pwa-install"
@@ -879,38 +879,6 @@
             <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。探索中の途中合流や切断時の代理操作、報酬選択中のチャット相談にも対応しています。</dd>
           </dl>
         </section>
-      </div>
-    </div>
-  </div>
-
-  <!-- 招待URL合流ダイアログ -->
-  <div
-    id="modal-invite-join"
-    class="emoji-modal-backdrop hidden"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="invite-modal-title"
-  >
-    <div class="emoji-modal-box invite-modal-box">
-      <div class="emoji-modal-header">
-        <h2 id="invite-modal-title">🔗 ルームへ合流</h2>
-        <button id="btn-close-invite-modal" class="btn btn-secondary btn-sm" type="button" aria-label="閉じる">
-          ✕
-        </button>
-      </div>
-      <div class="invite-modal-body">
-        <p id="invite-modal-message" class="invite-modal-main">ルーム [------] に合流します。</p>
-        <p id="invite-modal-sub" class="invite-modal-sub" role="status" aria-live="polite">
-          「接続開始」を押すとルームへ入室します。
-        </p>
-      </div>
-      <div class="invite-modal-actions">
-        <button id="btn-invite-start" class="btn btn-primary btn-sm" type="button">
-          接続開始
-        </button>
-        <button id="btn-invite-cancel" class="btn btn-secondary btn-sm" type="button">
-          キャンセル
-        </button>
       </div>
     </div>
   </div>
@@ -1044,6 +1012,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.0.36"></script>
+  <script type="module" src="./js/app.js?v=1.0.37"></script>
 </body>
 </html>
