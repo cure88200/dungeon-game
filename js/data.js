@@ -1521,7 +1521,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 1,
     initialUnlocked: true,
-    description: '【1月誕生石】通常スキルを使うたびに味方全体の最大HP +1%（同フロア内上限+50%・スタック加算）',
+    description: '通常スキルを使うたびに味方全体の最大HP +1%（同フロア内上限+50%・スタック加算）',
   },
   relic_ring_amethyst: {
     id: 'relic_ring_amethyst',
@@ -1531,7 +1531,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 2,
     initialUnlocked: true,
-    description: '【2月誕生石】通常スキルを使うたびに自身のデバフ抵抗確率 +3%（同フロア内上限75%・スタック加算）',
+    description: '通常スキルを使うたびに自身のデバフ抵抗確率 +3%（同フロア内上限75%・スタック加算）',
   },
   relic_ring_aquamarine: {
     id: 'relic_ring_aquamarine',
@@ -1541,7 +1541,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 3,
     initialUnlocked: true,
-    description: '【3月誕生石】通常スキルを使うたびに自身へ「SPD +2% (3T)」を付与（最大10重複・スタックごとに効果加算）',
+    description: '通常スキルを使うたびに自身へ「SPD +2% (3T)」を付与（最大10重複・スタックごとに効果加算）',
   },
   relic_ring_diamond: {
     id: 'relic_ring_diamond',
@@ -1551,7 +1551,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 4,
     initialUnlocked: true,
-    description: '【4月誕生石】通常スキルを使うたびに次の自分の手番まで被ダメージ -2% 軽減（スタック加算・上限40%）',
+    description: '通常スキルを使うたびに次の自分の手番まで被ダメージ -2% 軽減（スタック加算・上限40%）',
   },
   relic_ring_emerald: {
     id: 'relic_ring_emerald',
@@ -1561,7 +1561,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 5,
     initialUnlocked: true,
-    description: '【5月誕生石】通常スキルを使うたびに自身のHPを最大HPの 2% 回復する（スタック加算）',
+    description: '通常スキルを使うたびに自身のHPを最大HPの 2% 回復する（スタック加算）',
   },
   relic_ring_moonstone: {
     id: 'relic_ring_moonstone',
@@ -1571,7 +1571,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 6,
     initialUnlocked: true,
-    description: '【6月誕生石】通常スキルを使うたびにランダムなCT中スキルの残りCTが 10% の確率で -1T（スタックごとに+10%・上限80%）',
+    description: '通常スキルを使うたびにランダムなCT中スキルの残りCTが 10% の確率で -1T（スタックごとに+10%・上限80%）',
   },
   relic_ring_ruby: {
     id: 'relic_ring_ruby',
@@ -1581,7 +1581,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 7,
     initialUnlocked: true,
-    description: '【7月誕生石】通常スキルを使うたびに自身のATK +2%（同フロア内上限+60%・スタック加算）',
+    description: '通常スキルを使うたびに自身のATK +2%（同フロア内上限+60%・スタック加算）',
   },
   relic_ring_peridot: {
     id: 'relic_ring_peridot',
@@ -1591,7 +1591,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 8,
     initialUnlocked: true,
-    description: '【8月誕生石】通常スキルを使うたびに自身の命中率 +2%（同フロア内上限+60%・スタック加算）',
+    description: '通常スキルを使うたびに自身の命中率 +2%（同フロア内上限+60%・スタック加算）',
   },
   relic_ring_sapphire: {
     id: 'relic_ring_sapphire',
@@ -1601,7 +1601,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 9,
     initialUnlocked: true,
-    description: '【9月誕生石】通常スキルを使うたびに自身のデバフを 5% の確率で1つ解除する（スタックごとに+5%・上限80%）',
+    description: '通常スキルを使うたびに自身のデバフを 5% の確率で1つ解除する（スタックごとに+5%・上限80%）',
   },
   relic_ring_opal: {
     id: 'relic_ring_opal',
@@ -1611,7 +1611,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 10,
     initialUnlocked: true,
-    description: '【10月誕生石】通常スキルを使うたびに自身の会心率 +2%（同フロア内上限+40%・スタック加算）',
+    description: '通常スキルを使うたびに自身の会心率 +2%（同フロア内上限+40%・スタック加算）',
   },
   relic_ring_topaz: {
     id: 'relic_ring_topaz',
@@ -1621,7 +1621,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 11,
     initialUnlocked: true,
-    description: '【11月誕生石】通常スキルを使うたびに次の特殊スキル（CTあり）のダメージ +2% 蓄積（上限+60%・スタック加算）',
+    description: '通常スキルを使うたびに次の特殊スキル（CTあり）のダメージ +2% 蓄積（上限+60%・スタック加算）',
   },
   relic_ring_turquoise: {
     id: 'relic_ring_turquoise',
@@ -1631,7 +1631,7 @@ export const RELICS = {
     birthstoneRing: true,
     birthstoneMonth: 12,
     initialUnlocked: true,
-    description: '【12月誕生石】通常スキルを使うたびに敵の強撃（CHARGE攻撃）被ダメージ -3% 軽減（同フロア内上限-60%・スタック加算）',
+    description: '通常スキルを使うたびに敵の強撃（CHARGE攻撃）被ダメージ -3% 軽減（同フロア内上限-60%・スタック加算）',
   },
 };
 
@@ -2874,10 +2874,9 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
 export const RELEASE_NOTES = [
   {
     version: '1.1.0',
-    title: '大型アップデート：新レリック23種（誕生石12指輪含む）・新エネミー・ジョブ＆UI刷新',
+    title: '大型アップデート：新レリック23種・新エネミー・ジョブ＆UI刷新',
     items: [
-      '新レリック11種（残光の懐中時計・静寂のロザリオ・即興のダイス・諸刃の契り・背水の護符・猛毒の触媒・陽炎のマント・棘の聖印・絆の首輪・戦友の狼煙・身代わりの藁人形）と、通常スキル発動ごとに多彩な効果を得る誕生石の指輪シリーズ12種（1月ガーネット〜12月ターコイズ）を追加しました（既存「剛力のルビー」は「剛力の腕輪」へ改名）。',
-      '誕生石の指輪12種を1探索ですべて揃えると「十二の星環」が発動して通常攻撃が全体ヒットへ変化し、実績『十二の星環』（報酬魔石 ◆50）を解放します。',
+      '新レリック11種（残光の懐中時計・静寂のロザリオ・即興のダイス・諸刃の契り・背水の護符・猛毒の触媒・陽炎のマント・棘の聖印・絆の首輪・戦友の狼煙・身代わりの藁人形）と、通常スキル発動ごとに多彩な効果を得る指輪シリーズ12種を追加しました（既存「剛力のルビー」は「剛力の腕輪」へ改名）',
       'レア消費アイテム「📿 ガーネットのペンダント」を追加しました（他ジョブは1T詠唱・召喚士は無詠唱で階層跨ぎ同行するカーバンクルを召喚、召喚済みならHP全快＋即行動＋3T攻撃力UPで再共鳴）。',
       'カウンター型エネミー（棘の騎士・ミラーゴーレム）と召喚・増援型エネミー（ゴブリン召喚師・スライムマザー）を追加し、序盤は少数・深層ほど複数戦になりやすい段階的エンカウントへ刷新しました。',
       '6ジョブを調整しました：剣士『一閃』の必中を命中+20%へ変更 ／ 魔術師『クロノボルト』を単体化＆敵の連続遅延耐性を50%貫通する特性を追加 ／ 召喚士のカーバンクルをペンダント召喚より強化 ／ 奇術師『アルカナ・ミミック』の待機被ダメ-40%＆ヘイトUP＆複製技威力+20% ／ 狂戦士に1フロア1度の食いしばり＆『ギガクラッシュ』撃破時HP25%吸収を追加 ／ 司祭の超過HPに応じた『ホーリーレイ』威力UPを追加。',

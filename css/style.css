@@ -4666,12 +4666,6 @@ body.reward-chat-open .command-card {
   font-weight: 800;
 }
 
-.ring-progress-chip {
-  background: var(--bg-subtle);
-  color: var(--fg-emphasis);
-  border: 1px dashed var(--border-default);
-}
-
 .skill-meta-pill.is-cast-item {
   background: var(--bg-inset);
   color: var(--fg-emphasis);

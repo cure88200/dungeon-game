@@ -4693,6 +4693,30 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
     assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.0'"), 'sw.js のバージョンが 1.1.0 であること');
     assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.0', '最新更新履歴が 1.1.0 であること');
+    assert.equal(
+      dataMod.RELEASE_NOTES[0].title,
+      '大型アップデート：新レリック23種・新エネミー・ジョブ＆UI刷新',
+      'v1.1.0のアップデートタイトルが指定文言であること'
+    );
+    assert.equal(
+      dataMod.RELEASE_NOTES[0].items.some((s) => s.includes('誕生石') || s.includes('十二の星環')),
+      false,
+      'v1.1.0の更新履歴に誕生石や十二の星環の記載が含まれないこと'
+    );
+    assert.equal(
+      dataMod.RELEASE_NOTES[0].items[0],
+      '新レリック11種（残光の懐中時計・静寂のロザリオ・即興のダイス・諸刃の契り・背水の護符・猛毒の触媒・陽炎のマント・棘の聖印・絆の首輪・戦友の狼煙・身代わりの藁人形）と、通常スキル発動ごとに多彩な効果を得る指輪シリーズ12種を追加しました（既存「剛力のルビー」は「剛力の腕輪」へ改名）',
+      'v1.1.0の更新履歴1項目目が指定文言であること'
+    );
+    for (const rId of dataMod.BIRTHSTONE_RING_IDS) {
+      assert.equal(
+        dataMod.RELICS[rId].description.includes('誕生石'),
+        false,
+        `指輪レリック ${rId} の説明文に誕生石の記載が含まれないこと`
+      );
+    }
+    assert.equal(appJs.includes('ring-progress-chip'), false, '戦闘中バフパネルに誕生石所持数チップが表示されないこと');
+    assert.equal(css.includes('.ring-progress-chip'), false, '未使用の ring-progress-chip CSS が削除されていること');
   } finally {
     Math.random = origRandom;
   }

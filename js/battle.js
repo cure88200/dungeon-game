@@ -3178,7 +3178,7 @@ function applyBirthstoneRingEffects(state, actor, impacts, justAppliedBuffs) {
   }
 
   if (logParts.length > 0) {
-    appendBattleLog(state, `💍 [誕生石の指輪] ${actor.name}: ${logParts.join(' / ')}`, 'buff');
+    appendBattleLog(state, `💍 [指輪] ${actor.name}: ${logParts.join(' / ')}`, 'buff');
   }
 }
 

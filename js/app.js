@@ -15,7 +15,6 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
-  BIRTHSTONE_RING_IDS,
   RELEASE_NOTES,
 } from './data.js?v=1.1.0';
 import {
@@ -58,7 +57,6 @@ import {
   resolveHitChance,
   getEffectiveStats,
   getEffectiveSkillForActor,
-  getBirthstoneRingCount,
   hasCompletedBirthstoneRings,
   computeDecayedDelay,
   createRunState,
@@ -5011,12 +5009,9 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const overhealChipHtml = isOverhealed
     ? `<span class="buff-chip overheal-chip">💚 超過+${overhealAmt}</span>`
     : '';
-  const ringCount = !isSummon ? getBirthstoneRingCount(p) : 0;
   const starRingChipHtml =
     !isSummon && hasCompletedBirthstoneRings(p)
       ? '<span class="buff-chip star-ring-chip">✨ 十二の星環(通常全体化)</span>'
-      : ringCount > 0
-      ? `<span class="buff-chip ring-progress-chip">💍 誕生石 ${ringCount}/${BIRTHSTONE_RING_IDS.length}</span>`
       : '';
   const killStacks = !isSummon ? Math.max(0, Math.floor(Number(eff.killGrowthStacks) || 0)) : 0;
   const killHpPct = Math.round((eff.killGrowthHpBonus || 0) * 100);
