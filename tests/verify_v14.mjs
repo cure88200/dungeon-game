@@ -4493,7 +4493,28 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     );
     assert.ok(achRes.save.gems >= gemsBeforeAch + 50);
 
-    // 51-4. ガーネットのペンダント（他ジョブ1T詠唱 vs 召喚士無詠唱・再共鳴でHP全快＋即行動＋3T ATK+35%・階層跨ぎ維持）
+    // 51-4. ガーネットのペンダント（1T詠唱・召喚士は無詠唱で通常カーバンクルとは別枠召喚・再共鳴はガーネットのカーバンクルのみ対象・階層跨ぎ維持・説明文修正）
+    assert.equal(
+      dataMod.CONSUMABLE_ITEMS.garnet_pendant.description.includes('（他ジョブは'),
+      false,
+      'ガーネットのペンダント説明文が（他ジョブは）から始まらないこと'
+    );
+    assert.ok(
+      dataMod.CONSUMABLE_ITEMS.garnet_pendant.description.includes('1Tの詠唱後、召喚士は詠唱せず'),
+      'ガーネットのペンダント説明文が自然な詠唱表記へ修正されていること'
+    );
+    const v110ReleaseNote = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
+    assert.ok(v110ReleaseNote, 'v1.1.0 更新履歴が存在すること');
+    assert.equal(
+      v110ReleaseNote.items.some((s) => s.includes('（他ジョブは')),
+      false,
+      'v1.1.0 更新履歴に（他ジョブは）の表現が残っていないこと'
+    );
+    assert.ok(
+      v110ReleaseNote.items.some((s) => s.includes('1Tの詠唱後、召喚士は詠唱せず')),
+      'v1.1.0 更新履歴に修正後のガーネットのペンダント表記が含まれること'
+    );
+
     Math.random = () => 0.5;
     const pendRun = battleMod.createRunState(
       [
@@ -4522,7 +4543,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     const swCarb = pendRun.players.find((p) => p.isSummon && p.ownerId === pSw.id && p.summonKey === 'pendant_carbuncle');
     assert.ok(swCarb && swCarb.persistAcrossFloors === true, '詠唱完了で階層跨ぎ維持のカーバンクル(魔導)が召喚されること');
 
-    // 召喚士はすでにカーバンクルがいる状態で無詠唱発動 -> 再共鳴（HP全快＋即行動＋3T ATK+35%）
+    // 召喚士は通常のカーバンクルを連れた状態で無詠唱発動 -> 別枠でもう1体カーバンクル(魔導)が出現すること
     const smCarb = pendRun.players.find((p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'carbuncle');
     assert.ok(smCarb, '召喚士は開幕カーバンクルを連れていること');
     assert.ok(
@@ -4534,17 +4555,69 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     smCarb.hp = 1;
     pendRun.activeUnitId = pSm.id;
     pSm.gauge = 100;
-    const smUse = battleMod.useBattleConsumable(pendRun, pSm.clientId, 'garnet_pendant', pSm.id);
-    assert.equal(smUse.ok, true);
-    assert.equal(Boolean(smUse.castingStarted), false, '召喚士はガーネットのペンダントを無詠唱で即発動できること');
-    assert.equal(smCarb.hp, smCarb.maxHp, '再共鳴でHP全快すること');
-    assert.equal(smCarb.freeTurnActive, true, '再共鳴で即行動フラグ(freeTurnActive)が立つこと');
-    assert.ok(smCarb.buffs.some((b) => b.buffKey === 'garnet_resonate' && b.turns === 3 && b.value === 0.35), '再共鳴で3T ATK+35%が付与されること');
+    const smUse1 = battleMod.useBattleConsumable(pendRun, pSm.clientId, 'garnet_pendant', pSm.id);
+    assert.equal(smUse1.ok, true);
+    assert.equal(Boolean(smUse1.castingStarted), false, '召喚士はガーネットのペンダントを無詠唱で即発動できること');
+    assert.equal(Boolean(smUse1.refreshed), false, 'ペンダントのカーバンクル未召喚時は再共鳴ではなく新規召喚になること');
+    const smPendantCarb = pendRun.players.find(
+      (p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'pendant_carbuncle'
+    );
+    assert.ok(smPendantCarb && smPendantCarb.alive, '召喚士は自身のカーバンクルとは別枠でカーバンクル(魔導)をもう1体召喚できること');
+    assert.equal(smCarb.hp, 1, '1回目使用時は通常カーバンクルにバフや全快がかからないこと');
+    assert.equal(
+      smCarb.buffs.some((b) => b.buffKey === 'garnet_resonate'),
+      false,
+      '通常カーバンクルにはガーネット共鳴バフが付かないこと'
+    );
 
-    // 階層を跨いでもペンダントのカーバンクルは維持されること
+    // 召喚済みの状態で同アイテムを再使用 -> ガーネットのカーバンクルのみ再共鳴（HP全快＋即行動＋3T ATK+35%）
+    smPendantCarb.hp = 1;
+    const smUse2 = battleMod.useBattleConsumable(pendRun, pSm.clientId, 'garnet_pendant', pSm.id);
+    assert.equal(smUse2.ok, true);
+    assert.equal(Boolean(smUse2.castingStarted), false, '2回目も召喚士は無詠唱で即発動できること');
+    assert.equal(smUse2.refreshed, true, 'ペンダントのカーバンクル召喚済み時は再共鳴になること');
+    assert.equal(smPendantCarb.hp, smPendantCarb.maxHp, '再共鳴でガーネットのカーバンクルがHP全快すること');
+    assert.equal(smPendantCarb.freeTurnActive, true, '再共鳴でガーネットのカーバンクルに即行動フラグが立つこと');
+    assert.ok(
+      smPendantCarb.buffs.some((b) => b.buffKey === 'garnet_resonate' && b.turns === 3 && b.value === 0.35),
+      '再共鳴でガーネットのカーバンクルに3T ATK+35%が付与されること'
+    );
+    assert.equal(smCarb.hp, 1, '再共鳴時も召喚士自身の通常カーバンクルは対象外であること');
+    assert.equal(
+      smCarb.buffs.some((b) => b.buffKey === 'garnet_resonate'),
+      false,
+      '再共鳴時も通常カーバンクルにはガーネット共鳴バフが付かないこと'
+    );
+
+    // 召喚士が通常召喚（イフリート）を追加してもペンダントのカーバンクルが上限で押し出されないこと
+    const ifritPreviewWithPendant = battleMod.getEffectiveSkillForActor(pSm, 'summon_ifrit', pendRun);
+    assert.equal(
+      ifritPreviewWithPendant.category.includes('入替召喚'),
+      false,
+      '通常カーバンクル1体＋ペンダント版1体の状態ではイフリートが入替召喚にならないこと'
+    );
+    pendRun.activeUnitId = pSm.id;
+    pSm.gauge = 100;
+    pSm.hp = pSm.maxHp;
+    battleMod.executePlayerAction(pendRun, pSm.clientId, 'summon_ifrit', pendRun.enemies[0].id);
+    pendRun.activeUnitId = pSm.id;
+    pSm.gauge = 100;
+    battleMod.executePendingCastTurn(pendRun);
+    assert.ok(
+      pendRun.players.some((p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'pendant_carbuncle' && p.alive) &&
+        pendRun.players.some((p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'carbuncle' && p.alive) &&
+        pendRun.players.some((p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'ifrit' && p.alive),
+      'ペンダント版は別枠のため通常カーバンクル・イフリート・カーバンクル(魔導)の3体が同時共存できること'
+    );
+
+    // 階層を跨いでも剣士・召喚士双方のペンダントのカーバンクルが維持され、召喚士は通常カーバンクルも開幕召喚されること
     battleMod.setupFloorBattle(pendRun, 2);
     const swCarbFloor2 = pendRun.players.find((p) => p.isSummon && p.ownerId === pSw.id && p.summonKey === 'pendant_carbuncle');
-    assert.ok(swCarbFloor2 && swCarbFloor2.alive, 'ガーネットのペンダントのカーバンクルが次階層へ引き継がれること');
+    assert.ok(swCarbFloor2 && swCarbFloor2.alive, '剣士のガーネットのペンダントのカーバンクルが次階層へ引き継がれること');
+    const smPendantFloor2 = pendRun.players.find((p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'pendant_carbuncle');
+    const smNormalFloor2 = pendRun.players.find((p) => p.isSummon && p.ownerId === pSm.id && p.summonKey === 'carbuncle');
+    assert.ok(smPendantFloor2 && smPendantFloor2.alive, '召喚士のガーネットのペンダントのカーバンクルも次階層へ引き継がれること');
+    assert.ok(smNormalFloor2 && smNormalFloor2.alive, '次階層でも召喚士自身の通常カーバンクルが別枠で自動召喚されること');
 
     // 51-5. カウンター型エネミー ＆ 召喚・増援型エネミー ＆ 階層別敵数スケーリング
     assert.ok(dataMod.FLOOR_ENCOUNTERS[1].every((pat) => pat.length <= 2), '1Fは最大2体以下であること');

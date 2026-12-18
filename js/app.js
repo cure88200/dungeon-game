@@ -6085,25 +6085,25 @@ function renderCommandPanel(state, options = {}) {
     let actionCostPillHtml = '<span class="skill-meta-pill is-instant">⚡ ターン消費なし</span>';
     if (itemDef.id === 'garnet_pendant') {
       const isSummonerUser = displayPlayer.jobId === 'summoner';
-      const hasCarbuncle = (state.players || []).some(
+      const hasPendantCarbuncle = (state.players || []).some(
         (su) =>
           su.isSummon &&
           !su.isDoll &&
           su.ownerId === displayPlayer.id &&
-          (su.summonKey === 'carbuncle' || su.summonKey === 'pendant_carbuncle') &&
+          su.summonKey === 'pendant_carbuncle' &&
           su.alive &&
           su.hp > 0
       );
       if (isSummonerUser) {
         actionCostPillHtml = '<span class="skill-meta-pill is-instant">⚡ 無詠唱・即発動</span>';
-        descText = hasCarbuncle
-          ? '召喚士は詠唱なし即発動 → カーバンクル再共鳴（HP全快＋即行動＋ATK+35% 3T）！'
-          : '召喚士は詠唱なし即発動 → 強化カーバンクルを召喚（階層跨ぎ維持）！';
+        descText = hasPendantCarbuncle
+          ? '召喚士は詠唱せず即発動 → カーバンクル(魔導)と再共鳴（HP全快＋即行動＋ATK+35% 3T）！'
+          : '召喚士は詠唱せず即発動 → 通常のカーバンクルとは別枠でカーバンクル(魔導)を召喚（階層跨ぎ維持）！';
       } else {
         actionCostPillHtml = `<span class="skill-meta-pill is-cast-item">🕯 1T詠唱 (硬直${itemDef.castGaugeCost ?? 85})</span>`;
-        descText = hasCarbuncle
-          ? '1T詠唱後にカーバンクル(魔導)と再共鳴（HP全快＋即行動＋ATK+35% 3T）！'
-          : '1T詠唱後にカーバンクル(魔導)を召喚（攻撃＋味方回復・階層跨ぎ維持）！';
+        descText = hasPendantCarbuncle
+          ? '1Tの詠唱後、カーバンクル(魔導)と再共鳴（HP全快＋即行動＋ATK+35% 3T）！'
+          : '1Tの詠唱後、カーバンクル(魔導)を召喚（攻撃＋味方回復・階層跨ぎ維持）！';
       }
     }
 

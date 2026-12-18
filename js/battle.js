@@ -182,7 +182,13 @@ export function getEffectiveSkillForActor(actor, skillId, state = null) {
       const castPrefix = base.castTurns ? `${base.castTurns}T詠唱` : '即時';
       const postEffect = base.attackSummary || `ATK×${Number(base.power || 1).toFixed(2)} の攻撃！`;
       const aliveNormalSummons = state.players.filter(
-        (p) => p.isSummon && !p.isDoll && p.ownerId === actor.id && p.alive && p.hp > 0
+        (p) =>
+          p.isSummon &&
+          !p.isDoll &&
+          !isUnitPendantSummon(p) &&
+          p.ownerId === actor.id &&
+          p.alive &&
+          p.hp > 0
       );
       const existingSame = aliveNormalSummons.find((p) => p.summonKey === base.summonKey);
       if (existingSame) {
@@ -1166,30 +1172,32 @@ function applyPartyEnemyDefeatGrowth(state, impacts = null, defeatedCount = 1) {
   }
 }
 
-/** 召喚獣（または身代わり人形）を生成・配置する（通常召喚は同種再共鳴＆最大2体まで／人形は複数召喚可能） */
+/** ガーネットのペンダント由来の召喚獣かどうかを判定する（旧セーブデータ互換のため summonKey も併せて確認） */
+function isUnitPendantSummon(unit) {
+  return Boolean(unit && (unit.isPendantSummon || unit.summonKey === 'pendant_carbuncle'));
+}
+
+/** 召喚獣（または身代わり人形）を生成・配置する（通常召喚は同種再共鳴＆最大2体まで／ペンダント召喚は別枠1体／人形は複数召喚可能） */
 function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
   const def = SUMMONS[summonKey];
   if (!def || !owner) return null;
 
   const isDoll = Boolean(def.isDoll);
   const isPendantResonance = Boolean(opts.pendantResonance);
-  const isCarbuncleKind = summonKey === 'carbuncle' || summonKey === 'pendant_carbuncle';
+  const isPendantSummon = Boolean(def.isPendantSummon || summonKey === 'pendant_carbuncle');
   const effOwner = getEffectiveStats(owner);
   const maxHp = Math.max(def.minHp || 20, Math.round(effOwner.maxHp * def.hpScale));
   const atk = isDoll ? 0 : Math.max(8, Math.round(effOwner.atk * def.atkScale));
   const spd = isDoll ? 0 : Math.max(12, Math.round(def.spd + Math.max(0, effOwner.spd - 22) * 0.45));
 
   if (!isDoll) {
-    // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆加速（ガーネットのペンダントは即行動＆3T強化）
+    // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆加速（ガーネットのペンダントはペンダント召喚獣のみを対象に即行動＆3T強化）
     const existingSame = state.players.find(
       (p) =>
         p.isSummon &&
         !p.isDoll &&
         p.ownerId === owner.id &&
-        (p.summonKey === summonKey ||
-          (isPendantResonance &&
-            isCarbuncleKind &&
-            (p.summonKey === 'carbuncle' || p.summonKey === 'pendant_carbuncle'))) &&
+        p.summonKey === summonKey &&
         p.alive &&
         p.hp > 0
     );
@@ -1212,6 +1220,7 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
       existingSame.hp = existingSame.maxHp;
       if (isPendantResonance) {
         existingSame.persistAcrossFloors = true;
+        existingSame.isPendantSummon = true;
         existingSame.freeTurnActive = true;
         existingSame.gauge = 150;
         applyUnitBuff(
@@ -1246,19 +1255,27 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
       (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
     );
 
-    // 同オーナーの通常召喚上限（召喚士は最大2体、他ジョブのペンダント召喚は1体）を超える場合は最古を帰還させる
-    const maxNormalSummons = owner.jobId === 'summoner' ? 2 : 1;
-    const ownerAliveSummons = state.players.filter(
-      (p) => p.isSummon && !p.isDoll && p.ownerId === owner.id && p.alive && p.hp > 0
-    );
-    if (ownerAliveSummons.length >= maxNormalSummons) {
-      const oldest = ownerAliveSummons[0];
-      state.players = state.players.filter((p) => p.id !== oldest.id);
-      appendBattleLog(
-        state,
-        `${oldest.icon} ${oldest.name} は召喚上限(${maxNormalSummons}体)により入れ替わりで帰還した。`,
-        'system'
+    // ガーネットのペンダント召喚は通常召喚枠とは別枠（1オーナー最大1体・再使用時は再共鳴）のため、通常召喚上限チェックから除外する
+    if (!isPendantSummon) {
+      const maxNormalSummons = owner.jobId === 'summoner' ? 2 : 1;
+      const ownerAliveSummons = state.players.filter(
+        (p) =>
+          p.isSummon &&
+          !p.isDoll &&
+          !isUnitPendantSummon(p) &&
+          p.ownerId === owner.id &&
+          p.alive &&
+          p.hp > 0
       );
+      if (ownerAliveSummons.length >= maxNormalSummons) {
+        const oldest = ownerAliveSummons[0];
+        state.players = state.players.filter((p) => p.id !== oldest.id);
+        appendBattleLog(
+          state,
+          `${oldest.icon} ${oldest.name} は召喚上限(${maxNormalSummons}体)により入れ替わりで帰還した。`,
+          'system'
+        );
+      }
     }
   } else {
     // 戦闘不能になった人形残骸を整理
@@ -1278,6 +1295,7 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
     clientId: '',
     isSummon: true,
     isDoll,
+    isPendantSummon,
     noAction: Boolean(def.noAction),
     unhealable: Boolean(def.unhealable),
     persistAcrossFloors: Boolean(def.persistAcrossFloors || opts.persistAcrossFloors),
@@ -1614,7 +1632,7 @@ export function setupFloorBattle(state, floor) {
     else keptCarbuncles.push(su);
   }
 
-  // 召喚士固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する（階層跨ぎで既に居れば重複召喚しない）
+  // 召喚士固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する（ペンダント召喚のカーバンクル(魔導)とは別枠で召喚）
   for (const p of humanPlayers) {
     if (p.jobId === 'summoner' && p.alive) {
       const alreadyHasCarbuncle = state.players.some(
@@ -1622,7 +1640,7 @@ export function setupFloorBattle(state, floor) {
           su.isSummon &&
           !su.isDoll &&
           su.ownerId === p.id &&
-          (su.summonKey === 'carbuncle' || su.summonKey === 'pendant_carbuncle') &&
+          su.summonKey === 'carbuncle' &&
           su.alive &&
           su.hp > 0
       );
@@ -2398,7 +2416,7 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
       const spawned = spawnSummonForOwner(
         state,
         actor,
-        itemDef.summonerSummonKey || 'carbuncle',
+        itemDef.summonKey || 'pendant_carbuncle',
         { pendantResonance: true, persistAcrossFloors: true }
       );
       if (!spawned?.unit) {
@@ -2760,10 +2778,7 @@ export function executePendingCastTurn(state) {
     }
 
     actor.pendingCast = null;
-    const summonKey =
-      actor.jobId === 'summoner'
-        ? itemDef.summonerSummonKey || 'carbuncle'
-        : itemDef.summonKey || 'pendant_carbuncle';
+    const summonKey = itemDef.summonKey || 'pendant_carbuncle';
     const spawned = spawnSummonForOwner(state, actor, summonKey, {
       pendantResonance: true,
       persistAcrossFloors: true,
