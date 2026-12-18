@@ -11,8 +11,8 @@ import {
   SHOP_ITEMS,
   CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.0.38';
-import { extractSingleEmoji } from './emojis.js?v=1.0.38';
+} from './data.js?v=1.1.0';
+import { extractSingleEmoji } from './emojis.js?v=1.1.0';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -82,6 +82,7 @@ export function createDefaultSave() {
       maxSingleDamage: 0,
       totalClears: 0,
       totalRuns: 0,
+      birthstoneCompletes: 0,
     },
     unlockedIds: getInitialUnlockedIds(),
     completedAchievements: [],
@@ -186,6 +187,7 @@ export function normalizeSaveData(raw) {
       maxSingleDamage: Math.max(0, Math.floor(Number(raw.stats?.maxSingleDamage) || 0)),
       totalClears: Math.max(0, Math.floor(Number(raw.stats?.totalClears) || 0)),
       totalRuns: Math.max(0, Math.floor(Number(raw.stats?.totalRuns) || 0)),
+      birthstoneCompletes: Math.max(0, Math.floor(Number(raw.stats?.birthstoneCompletes) || 0)),
     },
     unlockedIds: mergedUnlocks,
     completedAchievements: mergedAch,
@@ -252,6 +254,9 @@ export function recordStatsAndCheckUnlocks(statDeltas = {}) {
   }
   if (statDeltas.clears) save.stats.totalClears += statDeltas.clears;
   if (statDeltas.runs) save.stats.totalRuns += statDeltas.runs;
+  if (statDeltas.birthstoneCompletes) {
+    save.stats.birthstoneCompletes = (save.stats.birthstoneCompletes || 0) + statDeltas.birthstoneCompletes;
+  }
   if (statDeltas.floor && statDeltas.floor > save.stats.maxFloor) {
     save.stats.maxFloor = statDeltas.floor;
   }

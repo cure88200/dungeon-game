@@ -15,13 +15,14 @@ import {
   PERMANENT_UPGRADES,
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
+  BIRTHSTONE_RING_IDS,
   RELEASE_NOTES,
-} from './data.js?v=1.0.38';
+} from './data.js?v=1.1.0';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.0.38';
+} from './emojis.js?v=1.1.0';
 import {
   getSessionClientId,
   loadSaveData,
@@ -49,7 +50,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.0.38';
+} from './storage.js?v=1.1.0';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -57,6 +58,8 @@ import {
   resolveHitChance,
   getEffectiveStats,
   getEffectiveSkillForActor,
+  getBirthstoneRingCount,
+  hasCompletedBirthstoneRings,
   computeDecayedDelay,
   createRunState,
   addLateJoinerToRun,
@@ -83,9 +86,9 @@ import {
   resolveProxyPendingPhases,
   remapClientIdInRunState,
   ensureBattleStateResumable,
-} from './battle.js?v=1.0.38';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.0.38';
-import { sound } from './audio.js?v=1.0.38';
+} from './battle.js?v=1.1.0';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.0';
+import { sound } from './audio.js?v=1.1.0';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -165,6 +168,7 @@ const appState = {
   bossCutinTimer: null,
   turnFlashTimer: null,
   resultProcessedForRun: false,
+  birthstoneAchievementTriggeredForRun: false,
   localRunPotionsConsumed: false,
   runNewUnlocks: [], // 現在のラン中に達成した実績配列
   renderedLogIds: new Set(),
@@ -2749,6 +2753,7 @@ function resetPerRunTracking() {
   appState.lastRewardOpenedKey = '';
   appState.lastPreBossOpenedKey = '';
   appState.resultProcessedForRun = false;
+  appState.birthstoneAchievementTriggeredForRun = false;
   appState.localRunPotionsConsumed = false;
   document.body.classList.remove('reward-chat-open');
   appState.runNewUnlocks = [];
@@ -2992,6 +2997,7 @@ function captureUnitSnapshot(state) {
       gauge: u.gauge,
       alive: Boolean(u.alive),
       isCharging: Boolean(u.isCharging),
+      counterStance: Boolean(u.counterStance),
     });
   }
   return map;
@@ -3010,10 +3016,15 @@ function applyImpactToSimUnit(simState, finalState, imp) {
   if (!simState || !imp) return;
   let u = findUnitInState(simState, imp.targetId);
   if (!u && finalState) {
-    // 召喚などで新しく登場したユニットを最終ステートから登場させる
-    const spawned = finalState.players?.find((p) => p.id === imp.targetId);
-    if (spawned) {
-      simState.players.push(JSON.parse(JSON.stringify(spawned)));
+    // 召喚・敵増援などで新しく登場したユニットを最終ステートから登場させる
+    const spawnedPlayer = finalState.players?.find((p) => p.id === imp.targetId);
+    if (spawnedPlayer) {
+      simState.players.push(JSON.parse(JSON.stringify(spawnedPlayer)));
+      return;
+    }
+    const spawnedEnemy = finalState.enemies?.find((e) => e.id === imp.targetId);
+    if (spawnedEnemy) {
+      simState.enemies.push(JSON.parse(JSON.stringify(spawnedEnemy)));
       return;
     }
   }
@@ -3022,11 +3033,16 @@ function applyImpactToSimUnit(simState, finalState, imp) {
   if (imp.damage > 0) {
     u.hp = Math.max(0, u.hp - imp.damage);
   }
-  if (imp.defeated || u.hp <= 0) {
+  if (imp.survivedBy && u.hp <= 0) {
+    const finalUnit = findUnitInState(finalState, imp.targetId);
+    u.hp = Math.max(1, Number(finalUnit?.hp) || 1);
+    u.alive = true;
+  } else if (imp.defeated || u.hp <= 0) {
     u.hp = 0;
     u.alive = false;
     u.gauge = 0;
     u.isCharging = false;
+    u.counterStance = false;
   }
   if (imp.heal > 0) {
     const cap = imp.overhealCap || Math.max(u.maxHp, u.hp + imp.heal);
@@ -3142,17 +3158,20 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
   const simState = JSON.parse(JSON.stringify(finalState));
   simState.activeUnitId = ev.actorId || finalState.activeUnitId;
 
-  // 新規召喚ユニットは該当インパクト発動まで一時的に隠す（同種再強化でなく新規のみ）
+  // 新規召喚・新規増援ユニットは該当インパクト発動まで一時的に隠す（同種再強化でなく新規のみ）
   const newSummonIds = new Set();
-  if (ev.isSummonCall) {
-    for (const imp of impacts) {
-      if (!preSnap.has(imp.targetId)) {
-        newSummonIds.add(imp.targetId);
-      }
+  const newEnemyIds = new Set();
+  for (const imp of impacts) {
+    if (!preSnap.has(imp.targetId)) {
+      if (ev.isSummonCall) newSummonIds.add(imp.targetId);
+      if (ev.side === 'enemy') newEnemyIds.add(imp.targetId);
     }
   }
   if (newSummonIds.size > 0) {
     simState.players = simState.players.filter((p) => !newSummonIds.has(p.id));
+  }
+  if (newEnemyIds.size > 0) {
+    simState.enemies = simState.enemies.filter((e) => !newEnemyIds.has(e.id));
   }
 
   for (const u of [...simState.players, ...simState.enemies]) {
@@ -3163,6 +3182,7 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
       u.gauge = prev.gauge;
       u.alive = prev.alive;
       u.isCharging = prev.isCharging;
+      u.counterStance = prev.counterStance;
     }
   }
 
@@ -3271,6 +3291,18 @@ function processIncomingGameState(state) {
   if ((state.maxClearedFloor || 0) > (appState.lastObservedClearedFloor || 0)) {
     appState.lastObservedClearedFloor = state.maxClearedFloor;
     handleStatProgress({ clearedFloor: state.maxClearedFloor });
+  }
+
+  // 誕生石の指輪12種コンプリート実績『十二の星環』の即時解放チェック
+  if (!appState.birthstoneAchievementTriggeredForRun) {
+    const myPlayer = (state.players || []).find((p) => !p.isSummon && p.clientId === clientId);
+    if (
+      state.birthstoneCompletedBy?.[clientId] ||
+      (myPlayer && hasCompletedBirthstoneRings(myPlayer))
+    ) {
+      appState.birthstoneAchievementTriggeredForRun = true;
+      handleStatProgress({ birthstoneCompletes: 1 });
+    }
   }
 
   ensureValidEnemyTarget(state);
@@ -4747,6 +4779,14 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       desc: '次の行動で強力な攻撃を発動します。遅延スキルを当てると大きく行動ゲージを押し戻せます。',
     });
   }
+  if (enemy.counterStance) {
+    badgeItems.push({
+      css: 'charge-warning-chip enemy-counter-chip',
+      label: '⚔️ 反撃態勢',
+      title: '反撃態勢中（直接攻撃に反撃）',
+      desc: '次の敵の手番まで、直接攻撃を当てると強力な反撃が飛んできます。ガード・バフ・毒ダメージでやり過ごすのが安全です。',
+    });
+  }
 
   const stacks = Number(enemy.delayStacks) || 0;
   const nextRes = computeDecayedDelay(100, stacks);
@@ -4755,14 +4795,14 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       css: 'enemy-badge-btn',
       label: '🚫 遅延無効',
       title: '連続遅延無効（耐性MAX）',
-      desc: '同じ敵が行動する前に遅延を連続付与したため現在は無効化されています。敵の行動後にリセットされます。',
+      desc: '同じ敵が行動する前に遅延を連続付与したため現在は無効化されています（魔術師の遅延耐性貫通は50%有効）。敵の行動後にリセットされます。',
     });
   } else if (stacks > 0 && nextRes.decayPct < 100) {
     badgeItems.push({
       css: 'enemy-badge-btn',
       label: `⏳ 遅延耐性 ${nextRes.decayPct}%`,
       title: `遅延減衰中（次回効果 ${nextRes.decayPct}%）`,
-      desc: `連続遅延による減衰中です（現在スタック ${stacks}：100% → 60% → 35% → 15% → 無効）。敵が1回行動すると元に戻ります。`,
+      desc: `連続遅延による減衰中です（現在スタック ${stacks}：100% → 60% → 35% → 15% → 無効／魔術師は耐性を50%貫通）。敵が1回行動すると元に戻ります。`,
     });
   }
 
@@ -4799,6 +4839,20 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       label: '💚 回復行動',
       title: '仲間回復持ちエネミー',
       desc: 'HPが減った味方エネミーを回復する行動を持ちます。優先して撃破すると長期戦を防げます。',
+    });
+  } else if (eKey === 'thorn_knight' || eKey === 'mirror_golem') {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: `🛡️ ${tmpl?.roleTag || '反撃型'}`,
+      title: 'カウンター型エネミー',
+      desc: '特定ターンに反撃態勢へ入り、直接攻撃を当てると反撃してきます。ガード・バフ・毒の持続ダメージで対処しましょう。',
+    });
+  } else if (eKey === 'goblin_summoner' || eKey === 'slime_mother') {
+    badgeItems.push({
+      css: 'enemy-badge-btn',
+      label: `📣 ${tmpl?.roleTag || '増援型'}`,
+      title: '召喚・増援型エネミー',
+      desc: '放置すると小型の敵を呼び出したり分裂したりして敵数が増えます。優先撃破や全体攻撃で素早く対処しましょう。',
     });
   }
 
@@ -4872,6 +4926,7 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
     <span class="unit-name-text">${escapeHtml(enemy.name)}</span>
     ${enemy.isBoss ? '<span class="role-tag">BOSS</span>' : ''}
     ${enemy.isCharging ? '<span class="mini-warn-tag">⚡溜め</span>' : ''}
+    ${enemy.counterStance ? '<span class="mini-warn-tag">⚔反撃</span>' : ''}
     ${isSelected && !isDead ? '<span class="target-reticle">TARGET</span>' : ''}
   `;
   const accPct = Math.round((eff.accuracy ?? 1) * 100);
@@ -4956,6 +5011,13 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const overhealChipHtml = isOverhealed
     ? `<span class="buff-chip overheal-chip">💚 超過+${overhealAmt}</span>`
     : '';
+  const ringCount = !isSummon ? getBirthstoneRingCount(p) : 0;
+  const starRingChipHtml =
+    !isSummon && hasCompletedBirthstoneRings(p)
+      ? '<span class="buff-chip star-ring-chip">✨ 十二の星環(通常全体化)</span>'
+      : ringCount > 0
+      ? `<span class="buff-chip ring-progress-chip">💍 誕生石 ${ringCount}/${BIRTHSTONE_RING_IDS.length}</span>`
+      : '';
   const killStacks = !isSummon ? Math.max(0, Math.floor(Number(eff.killGrowthStacks) || 0)) : 0;
   const killHpPct = Math.round((eff.killGrowthHpBonus || 0) * 100);
   const killAtkPct = Math.round((eff.killGrowthAtkBonus || 0) * 100);
@@ -4979,6 +5041,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   const buffsHtml =
     dollTraitsHtml +
     overhealChipHtml +
+    starRingChipHtml +
     killGrowthChipHtml +
     castChipHtml +
     (p.buffs || []).map((b) => `<span class="buff-chip">${escapeHtml(b.name)}</span>`).join('');
@@ -5600,6 +5663,7 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
       parts.push(`被回復量 ${Math.round(eff.healTakenMul * 100)}%`);
     }
     if (unit.isCharging) parts.push('⚠ 強撃チャージ中');
+    if (unit.counterStance) parts.push('⚔️ 反撃態勢中（直接攻撃に反撃）');
     const adapt = state?.adaptiveScaling;
     if (adapt && adapt.powerRating > 1.05) {
       const curHpX = (Number(adapt.currentHpMul ?? adapt.hpMul) || 1).toFixed(2);
@@ -6018,6 +6082,31 @@ function renderCommandPanel(state, options = {}) {
       }
     }
 
+    let actionCostPillHtml = '<span class="skill-meta-pill is-instant">⚡ ターン消費なし</span>';
+    if (itemDef.id === 'garnet_pendant') {
+      const isSummonerUser = displayPlayer.jobId === 'summoner';
+      const hasCarbuncle = (state.players || []).some(
+        (su) =>
+          su.isSummon &&
+          !su.isDoll &&
+          su.ownerId === displayPlayer.id &&
+          (su.summonKey === 'carbuncle' || su.summonKey === 'pendant_carbuncle') &&
+          su.alive &&
+          su.hp > 0
+      );
+      if (isSummonerUser) {
+        actionCostPillHtml = '<span class="skill-meta-pill is-instant">⚡ 無詠唱・即発動</span>';
+        descText = hasCarbuncle
+          ? '召喚士は詠唱なし即発動 → カーバンクル再共鳴（HP全快＋即行動＋ATK+35% 3T）！'
+          : '召喚士は詠唱なし即発動 → 強化カーバンクルを召喚（階層跨ぎ維持）！';
+      } else {
+        actionCostPillHtml = `<span class="skill-meta-pill is-cast-item">🕯 1T詠唱 (硬直${itemDef.castGaugeCost ?? 85})</span>`;
+        descText = hasCarbuncle
+          ? '1T詠唱後にカーバンクル(魔導)と再共鳴（HP全快＋即行動＋ATK+35% 3T）！'
+          : '1T詠唱後にカーバンクル(魔導)を召喚（攻撃＋味方回復・階層跨ぎ維持）！';
+      }
+    }
+
     const isPotionGlow =
       itemDef.id === 'potion' &&
       Boolean(appState.potionGlowAlert && remPotions > 0 && isMyDamaged && state.phase === 'battle');
@@ -6035,13 +6124,13 @@ function renderCommandPanel(state, options = {}) {
       <div class="skill-meta-row">
         <span class="skill-meta-pill ${usable ? 'is-ready' : 'is-cooldown'}">${escapeHtml(statusText)}</span>
         <span class="skill-meta-pill is-stock">🎒 残り ${remCount}回</span>
-        <span class="skill-meta-pill is-instant">⚡ ターン消費なし</span>
+        ${actionCostPillHtml}
       </div>
       <div class="skill-desc">${escapeHtml(descText)}</div>
     `;
 
     const showItemPreview = () => {
-      if (!usable || itemDef.id !== 'curse_charm') return;
+      if (!usable || (itemDef.id !== 'curse_charm' && itemDef.id !== 'garnet_pendant')) return;
       appState.hoveredSkillId = null;
       appState.hoveredItemId = itemDef.id;
       renderTimelineTrack(state);
@@ -6651,6 +6740,10 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
     const bossPrefix = imp.bossSlayer ? '👑特攻 ' : '';
     const txt = imp.isPoisonTick
       ? `☠️ 猛毒 -${imp.damage}`
+      : imp.thornCounter
+      ? `🌹棘反撃 -${imp.damage}`
+      : imp.counterHit
+      ? `⚔️反撃 -${imp.damage}${imp.guarded ? ' (軽減)' : ''}`
       : imp.hitCount > 1
       ? `${bossPrefix}${imp.hitCount}連射! -${imp.damage}${imp.critCount > 0 ? ` (CRIT×${imp.critCount})` : ''}`
       : imp.isCrit
@@ -6659,6 +6752,10 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
       ? `軽減 -${imp.damage}`
       : `${bossPrefix}-${imp.damage}`;
     spawnFloatingText(unitEl, txt, imp.isCrit || imp.bossSlayer ? 'pop-crit' : 'pop-dmg');
+  }
+
+  if (imp.survivedBy) {
+    spawnFloatingText(unitEl, `🔥 ${imp.survivedBy}!`, 'pop-invincible');
   }
 
   if (imp.poisonApplied) {
@@ -6677,7 +6774,9 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
     spawnFloatingText(unitEl, '遅延無効', 'pop-delay');
   } else if (imp.haste > 0) {
     spawnFloatingText(unitEl, `+${imp.haste} CT`, 'pop-delay');
-  } else if (imp.buffName && !imp.damage && !imp.heal) {
+  }
+
+  if (imp.buffName && !imp.damage && !imp.heal) {
     spawnFloatingText(unitEl, imp.buffName, 'pop-heal');
   }
 }
@@ -6691,13 +6790,32 @@ function playActionVisuals(ev) {
 }
 
 function spawnFloatingText(containerEl, text, className) {
+  if (!containerEl || !text) return;
+  const lane = className === 'pop-delay' ? 'bottom' : 'top';
+  const existing = containerEl.querySelectorAll(`.floating-pop[data-pop-lane="${lane}"]`);
+  const usedStacks = new Set();
+  for (const el of existing) {
+    usedStacks.add(Number(el.dataset.popStack) || 0);
+  }
+  let stackIdx = 0;
+  while (usedStacks.has(stackIdx)) {
+    stackIdx += 1;
+  }
+
   const pop = document.createElement('div');
   pop.className = `floating-pop ${className}`;
+  pop.dataset.popLane = lane;
+  pop.dataset.popStack = String(stackIdx);
+  pop.style.setProperty('--pop-stack', String(stackIdx));
+  const staggerMs = Math.min(280, stackIdx * 65);
+  if (staggerMs > 0) {
+    pop.style.animationDelay = `${staggerMs}ms`;
+  }
   pop.textContent = text;
   containerEl.appendChild(pop);
   setTimeout(() => {
     pop.remove();
-  }, 1900);
+  }, 1900 + staggerMs);
 }
 
 // ==================== ユーティリティ ====================

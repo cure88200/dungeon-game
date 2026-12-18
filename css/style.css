@@ -42,6 +42,7 @@
   --rarity-legendary-border: #f0b72f;
   --rarity-legendary-bg: #422500;
   --rarity-legendary-fg: #fae17d;
+  --pop-stack: 0;
 }
 
 [data-theme='light-hc'] {
@@ -2326,23 +2327,24 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border-color: var(--rarity-legendary-border);
 }
 
-/* ダメージ・回復ポップアップ演出（高コントラストピルタグでどの背景上でも鮮明） */
+/* ダメージ・回復ポップアップ演出（高コントラストピルタグでどの背景上でも鮮明・同時発動時は縦積み上げ） */
 .floating-pop {
   position: absolute;
   left: 50%;
   top: -12px;
+  margin-top: calc(var(--pop-stack, 0) * -26px);
   transform: translateX(-50%);
   font-family: var(--font-mono);
   font-weight: 800;
-  font-size: 0.92rem;
-  padding: 0.15rem 0.5rem;
+  font-size: 0.9rem;
+  padding: 0.14rem 0.5rem;
   border-radius: var(--radius-sm);
   background: var(--fg-emphasis);
   color: var(--fg-on-emphasis);
   border: 2px solid var(--bg-canvas);
   pointer-events: none;
   white-space: nowrap;
-  z-index: 25;
+  z-index: calc(25 + var(--pop-stack, 0));
   animation: floatUpFade 1.85s ease-out forwards;
 }
 
@@ -2373,6 +2375,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   right: 8px;
   top: auto;
   bottom: -10px;
+  margin-top: 0;
+  margin-bottom: calc(var(--pop-stack, 0) * 24px);
   transform: none;
   animation-name: floatUpFadeDelayBottom;
 }
@@ -4645,3 +4649,131 @@ body.reward-chat-open .command-card {
   text-align: right;
   font-family: var(--font-mono);
 }
+
+/* =========================================================
+   v1.1.0 反撃態勢・十二の星環バッジ ＆ PCワイド画面2カラムコンパクト戦闘レイアウト
+   ========================================================= */
+.enemy-counter-chip {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border: 2px dashed var(--border-emphasis);
+}
+
+.star-ring-chip {
+  background: var(--rarity-legendary-bg);
+  color: var(--rarity-legendary-fg);
+  border: 1.5px solid var(--rarity-legendary-border);
+  font-weight: 800;
+}
+
+.ring-progress-chip {
+  background: var(--bg-subtle);
+  color: var(--fg-emphasis);
+  border: 1px dashed var(--border-default);
+}
+
+.skill-meta-pill.is-cast-item {
+  background: var(--bg-inset);
+  color: var(--fg-emphasis);
+  border: 1px dashed var(--border-emphasis);
+}
+
+@media (min-width: 1080px) {
+  body.in-battle .app-layout {
+    max-width: 1440px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 350px;
+    align-items: start;
+    gap: 0.72rem;
+    padding: 0.55rem 0.9rem 1rem;
+  }
+
+  body.in-battle .stage-column {
+    order: initial;
+    min-width: 0;
+  }
+
+  body.in-battle #acc-comm {
+    order: initial !important;
+    position: sticky;
+    top: 56px;
+    max-height: calc(100vh - 72px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  body.in-battle #acc-comm[open] .comm-acc-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0.55rem 0.72rem 0.65rem;
+    gap: 0.48rem;
+  }
+
+  body.in-battle #acc-comm .comm-feed {
+    flex: 1 1 auto;
+    height: clamp(320px, calc(100vh - 270px), 680px);
+    min-height: 280px;
+  }
+
+  body.in-battle #screen-battle {
+    gap: 0.55rem;
+  }
+
+  body.in-battle #screen-battle .card {
+    padding: 0.62rem 0.82rem;
+  }
+
+  body.in-battle #screen-battle .timeline-card {
+    padding: 0.52rem 0.78rem;
+  }
+
+  body.in-battle #screen-battle .battle-top-meta {
+    margin-bottom: 0.42rem;
+  }
+
+  body.in-battle #screen-battle .arena-card {
+    padding: 0.58rem 0.78rem;
+  }
+
+  body.in-battle #screen-battle .arena-divider {
+    margin: 0.38rem 0;
+  }
+
+  body.in-battle #screen-battle .arena-label-row {
+    margin-bottom: 0.34rem;
+  }
+
+  body.in-battle #screen-battle .units-grid {
+    gap: 0.52rem;
+  }
+
+  body.in-battle #screen-battle .unit-card {
+    padding: 0.5rem 0.62rem;
+  }
+
+  body.in-battle #screen-battle .command-card {
+    padding: 0.58rem 0.78rem;
+  }
+
+  body.in-battle #screen-battle .turn-banner {
+    padding: 0.42rem 0.68rem;
+    margin-bottom: 0.48rem;
+  }
+
+  body.in-battle #screen-battle .skills-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  body.in-battle #screen-battle .skill-btn {
+    padding: 0.48rem 0.6rem;
+    gap: 0.25rem;
+  }
+
+  body.in-battle #screen-battle .skill-desc {
+    font-size: 0.74rem;
+    line-height: 1.32;
+  }
+}
+

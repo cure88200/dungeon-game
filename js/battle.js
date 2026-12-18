@@ -16,9 +16,11 @@ import {
   ENEMIES,
   FLOOR_ENCOUNTERS,
   BOSS_ENCOUNTERS,
-} from './data.js?v=1.0.38';
-import { computePlayerBaseStats } from './storage.js?v=1.0.38';
-import { extractSingleEmoji } from './emojis.js?v=1.0.38';
+  BASIC_ATTACK_SKILL_IDS,
+  BIRTHSTONE_RING_IDS,
+} from './data.js?v=1.1.0';
+import { computePlayerBaseStats } from './storage.js?v=1.1.0';
+import { extractSingleEmoji } from './emojis.js?v=1.1.0';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -61,8 +63,54 @@ function applyHealToUnit(unit, unitMaxHp, rawHeal, healer = null) {
   };
 }
 
+const BASIC_ATTACK_SKILL_SET = new Set(BASIC_ATTACK_SKILL_IDS);
+
+/** 指定スキルIDが誕生石シリーズ対象の通常攻撃スキルか判定する */
+export function isBasicAttackSkill(skillId) {
+  return BASIC_ATTACK_SKILL_SET.has(skillId);
+}
+
+/** プレイヤーが所持している誕生石の指輪（12種）のユニーク種類数を返す */
+export function getBirthstoneRingCount(player) {
+  const relics = player?.relics || {};
+  let cnt = 0;
+  for (const id of BIRTHSTONE_RING_IDS) {
+    if ((relics[id] || 0) >= 1) cnt += 1;
+  }
+  return cnt;
+}
+
+/** プレイヤーが誕生石の指輪12種すべてを揃えているか（「十二の星環」発動状態か）判定する */
+export function hasCompletedBirthstoneRings(player) {
+  if (!player || player.isSummon) return false;
+  return getBirthstoneRingCount(player) >= BIRTHSTONE_RING_IDS.length;
+}
+
+/** 敵に付与されているデバフの種類数を数える（猛毒の触媒用） */
+export function countEnemyDebuffTypes(enemy) {
+  if (!enemy || !Array.isArray(enemy.buffs)) return 0;
+  const types = new Set();
+  for (const b of enemy.buffs) {
+    if (!b) continue;
+    const isDebuff =
+      b.isDebuff ||
+      b.type === 'poison' ||
+      b.type === 'curse_charm' ||
+      b.type === 'spd_down' ||
+      b.type === 'atk_down' ||
+      b.type === 'def_down' ||
+      (typeof b.spdMulDelta === 'number' && b.spdMulDelta < 0) ||
+      (typeof b.atkMulDelta === 'number' && b.atkMulDelta < 0) ||
+      (typeof b.healTakenMul === 'number' && b.healTakenMul < 1);
+    if (isDebuff) {
+      types.add(b.buffKey || b.type || 'debuff');
+    }
+  }
+  return types.size;
+}
+
 /**
- * プレイヤーの現在状態（コピー済みスキル・騎士特性・召喚士の召喚状況など）を加味して実効スキル定義を返す
+ * プレイヤーの現在状態（コピー済みスキル・騎士特性・召喚士の召喚状況・十二の星環など）を加味して実効スキル定義を返す
  */
 export function getEffectiveSkillForActor(actor, skillId, state = null) {
   const base = SKILLS[skillId];
@@ -70,7 +118,7 @@ export function getEffectiveSkillForActor(actor, skillId, state = null) {
   if (skillId === 'arcana_mimic' && actor?.copiedSkill && actor.copiedSkill.remainingTurns > 0) {
     const c = actor.copiedSkill;
     const descParts = [
-      `【複製残${c.remainingTurns}T】${c.sourceEnemyName || '敵'}からコピーした『${c.name}』を発動！`,
+      `【複製残${c.remainingTurns}T・威力強化】${c.sourceEnemyName || '敵'}からコピーした『${c.name}』を発動！`,
       c.targetType === 'enemy_all' ? '敵全体に' : '敵単体に',
       `ATK×${Number(c.power || 1).toFixed(2)} ダメージ`,
       c.delayAmount ? `＋行動ゲージ-${c.delayAmount}遅延` : '',
@@ -91,6 +139,15 @@ export function getEffectiveSkillForActor(actor, skillId, state = null) {
       sfx: c.sfx || 'attack',
       isCopiedSkill: true,
       description: descParts.join(' '),
+    };
+  }
+  if (actor && isBasicAttackSkill(skillId) && hasCompletedBirthstoneRings(actor)) {
+    return {
+      ...base,
+      targetType: 'enemy_all',
+      category: `${base.category}・十二の星環`,
+      isBirthstoneAoE: true,
+      description: `【✨十二の星環：全体化】${String(base.description || '').replace(/敵単体に/g, '敵全体に')}`,
     };
   }
   if (actor?.jobId === 'aegisknight') {
@@ -223,31 +280,35 @@ export const DELAY_DECAY_FACTORS = [1.0, 0.60, 0.35, 0.15, 0.0];
 
 /**
  * 現在の連続遅延回数に応じた実効遅延量と減衰率を計算する（純粋関数）
+ * resistPierceRatio（例: 魔術師の 0.50）が指定された場合、耐性による減衰分をその割合だけ貫通する
  */
-export function computeDecayedDelay(rawDelay, currentStacks = 0) {
+export function computeDecayedDelay(rawDelay, currentStacks = 0, resistPierceRatio = 0) {
   const raw = Math.max(0, Math.round(Number(rawDelay) || 0));
   if (raw <= 0) {
-    return { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false };
+    return { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false, pierced: false };
   }
   const idx = Math.min(
     DELAY_DECAY_FACTORS.length - 1,
     Math.max(0, Math.floor(Number(currentStacks) || 0))
   );
-  const factor = DELAY_DECAY_FACTORS[idx];
-  const appliedDelay = Math.round(raw * factor);
+  const baseFactor = DELAY_DECAY_FACTORS[idx];
+  const pierce = Math.max(0, Math.min(1, Number(resistPierceRatio) || 0));
+  const effectiveFactor = baseFactor + (1 - baseFactor) * pierce;
+  const appliedDelay = Math.round(raw * effectiveFactor);
   return {
     appliedDelay,
     rawDelay: raw,
-    decayPct: Math.round(factor * 100),
+    decayPct: Math.round(effectiveFactor * 100),
     resisted: appliedDelay === 0,
+    pierced: pierce > 0 && baseFactor < 1,
   };
 }
 
 /**
  * 敵ユニットに減衰付きで行動ゲージ遅延を付与し、耐性スタックを進める
  */
-function applyDelayWithDecay(target, rawDelay) {
-  const res = computeDecayedDelay(rawDelay, target.delayStacks || 0);
+function applyDelayWithDecay(target, rawDelay, resistPierceRatio = 0) {
+  const res = computeDecayedDelay(rawDelay, target.delayStacks || 0, resistPierceRatio);
   if (res.rawDelay > 0) {
     if (res.appliedDelay > 0) {
       target.gauge = Math.max(0, target.gauge - res.appliedDelay);
@@ -586,6 +647,27 @@ export function getEffectiveStats(unit) {
   const chronosCnt = relics.relic_chronos_eye || 0;
   const seraphCnt = relics.relic_seraph_wing || 0;
   const overloadCnt = relics.relic_overload_core || 0;
+  // v1.1.0 新規レリック
+  const afterglowCnt = relics.relic_afterglow_watch || 0;
+  const rosaryCnt = relics.relic_silent_rosary || 0;
+  const improvDiceCnt = relics.relic_improv_dice || 0;
+  const pactCnt = relics.relic_double_edged_pact || 0;
+  const lastStandCnt = relics.relic_last_stand_charm || 0;
+  const venomCatCnt = relics.relic_venom_catalyst || 0;
+  const mirageMantleCnt = relics.relic_mirage_mantle || 0;
+  const thornSealCnt = relics.relic_thorn_seal || 0;
+  const bondCollarCnt = relics.relic_bond_collar || 0;
+  const beaconCnt = relics.relic_comrade_beacon || 0;
+  const strawDollCnt = relics.relic_straw_doll || 0;
+
+  const ringBonus = unit.ringFloorBonus || {};
+  const ringHpPct = Math.min(0.50, Math.max(0, Number(ringBonus.hpPct) || 0));
+  const ringAtkPct = Math.min(0.60, Math.max(0, Number(ringBonus.atkPct) || 0));
+  const ringAccPct = Math.min(0.60, Math.max(0, Number(ringBonus.accPct) || 0));
+  const ringCritPct = Math.min(0.40, Math.max(0, Number(ringBonus.critPct) || 0));
+  const ringDebuffResist = Math.min(0.75, Math.max(0, Number(ringBonus.debuffResist) || 0));
+  const ringChargeDmgRed = Math.min(0.60, Math.max(0, Number(ringBonus.chargeDmgRed) || 0));
+  const ringNextSpecialDmg = Math.min(0.60, Math.max(0, Number(ringBonus.nextSpecialDmgPct) || 0));
 
   const jobDef = !unit.isSummon ? JOBS[unit.jobId] : null;
   const killCfg = jobDef?.killGrowth || null;
@@ -599,24 +681,29 @@ export function getEffectiveStats(unit) {
   const killGrowthAtkBonus = killCfg ? killGrowthStacks * (Number(killCfg.atkPerKill) || 0) : 0;
   const bossDamageBonus = Math.max(0, Number(jobDef?.bossDamageBonus) || 0);
   const jobGemBonus = Math.max(0, Number(jobDef?.gemBonusAdd) || 0);
+  const delayResistPierce = Math.max(0, Math.min(1, Number(jobDef?.delayResistPierce) || 0));
 
+  const pactHpFactor = pactCnt > 0 ? Math.max(0.20, Math.pow(0.75, pactCnt)) : 1;
   const hpMul =
-    1 +
-    killGrowthHpBonus +
-    vitalCnt * 0.25 +
-    guardianCnt * 0.16 +
-    bucklerCnt * 0.12 +
-    goldPouchCnt * 0.05 +
-    thornCnt * 0.14 +
-    bellCnt * 0.10 +
-    crimsonCnt * 0.30 +
-    prismCnt * 0.12 +
-    crownCnt * 0.20;
+    (1 +
+      killGrowthHpBonus +
+      ringHpPct +
+      vitalCnt * 0.25 +
+      guardianCnt * 0.16 +
+      bucklerCnt * 0.12 +
+      goldPouchCnt * 0.05 +
+      thornCnt * 0.14 +
+      bellCnt * 0.10 +
+      crimsonCnt * 0.30 +
+      prismCnt * 0.12 +
+      crownCnt * 0.20) *
+    pactHpFactor;
   const resolvedMaxHp = Math.max(1, Math.round(unit.baseMaxHp * hpMul));
 
   let atkMul =
     1 +
     killGrowthAtkBonus +
+    ringAtkPct +
     powerCnt * 0.20 +
     idolCnt * 0.15 +
     scoutCapeCnt * 0.08 +
@@ -648,6 +735,7 @@ export function getEffectiveStats(unit) {
     tempestCnt * 0.15 +
     seraphCnt * 0.16;
   let critAdd =
+    ringCritPct +
     critCnt * 0.10 +
     luckyDiceCnt * 0.04 +
     focusCharmCnt * 0.03 +
@@ -657,6 +745,7 @@ export function getEffectiveStats(unit) {
     prismCnt * 0.07 +
     overloadCnt * 0.08;
   let critDmgAdd =
+    Math.max(0, Number(unit.mirageCritDmgBonus) || 0) +
     critCnt * 0.40 +
     luckyDiceCnt * 0.15 +
     idolCnt * 0.22 +
@@ -664,7 +753,7 @@ export function getEffectiveStats(unit) {
     rageCnt * 0.30 +
     overloadCnt * 0.45;
 
-  let accuracyAdd = 0;
+  let accuracyAdd = ringAccPct;
   let dmgRedAdd = 0;
   let guardMul = 1.0;
   let hasGuardBuff = false;
@@ -738,10 +827,12 @@ export function getEffectiveStats(unit) {
             (JOBS[unit.jobId]?.statMods?.accuracyAdd || 0)
         ));
 
+  const castDmgReduction = unit.pendingCast ? Math.min(0.60, rosaryCnt * 0.03) : 0;
   const passiveDmgRed = Math.min(
     0.75,
     (isKnight ? 0.15 : 0) +
       dmgRedAdd +
+      castDmgReduction +
       ironCnt * 0.07 +
       guardianCnt * 0.08 +
       bucklerCnt * 0.04 +
@@ -763,10 +854,12 @@ export function getEffectiveStats(unit) {
     bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
     extraSkillDelay: gearCnt * 15 + chronosCnt * 12 + (isChrono ? 15 : 0),
     extraSkillHaste: isChrono ? 15 : 0,
+    delayResistPierce,
     featherChance: Math.min(0.85, baseFeatherChance + prismCnt * 0.18 + bellCnt * 0.12 + seraphCnt * 0.22),
     tricksterChance: isTrickster ? 0.22 : 0,
     turnRegenRatio: crownCnt * 0.10 + regenCnt * 0.06 + moonCnt * 0.05 + seraphCnt * 0.08,
     passiveDmgReduction: passiveDmgRed,
+    castDmgReduction,
     guardMul,
     guardDmgReduction: 1 - guardMul,
     totalDmgReduction: 1 - guardMul * (1 - passiveDmgRed),
@@ -777,13 +870,28 @@ export function getEffectiveStats(unit) {
       echoCnt * 0.18 +
       quiverCnt * 0.08 +
       tomeCnt * 0.22 +
-      overloadCnt * 0.28,
+      overloadCnt * 0.28 +
+      pactCnt * 0.35,
     bossDamageBonus,
     killGrowthStacks,
     killGrowthHpBonus,
     killGrowthAtkBonus,
     relicGemBonus: goldPouchCnt * 0.15,
     jobGemBonus,
+    afterglowGauge: afterglowCnt * 10,
+    improvDiceChance: Math.min(0.75, improvDiceCnt * 0.15),
+    venomCatalystBonus: venomCatCnt * 0.12,
+    mirageMantleCnt,
+    thornSealRatio: thornSealCnt * 0.06,
+    bondCollarRatio: bondCollarCnt * 0.03,
+    comradeBeaconBonus: beaconCnt * 0.02,
+    strawDollGauge: strawDollCnt * 10,
+    hasLastStandCharm: lastStandCnt > 0,
+    debuffResist: ringDebuffResist,
+    chargeDmgReduction: ringChargeDmgRed,
+    nextSpecialDmgBonus: ringNextSpecialDmg,
+    nextAttackDmgBonus: Math.max(0, Number(unit.nextAttackDmgBonus) || 0),
+    birthstoneComplete: hasCompletedBirthstoneRings(unit),
   };
 }
 
@@ -843,6 +951,14 @@ function createHumanPlayerObject(p, idx = 0) {
     copiedSkill: null,
     aimStacks: 0,
     runKillStacks: 0,
+    ringFloorBonus: {},
+    berserkerGutsUsed: false,
+    lastStandUsed: false,
+    strawDollGutsUsed: false,
+    mirageDodgeStacks: 0,
+    mirageCritDmgBonus: 0,
+    nextAttackDmgBonus: 0,
+    aquamarineStacks: 0,
     potions: initialItems.potion || 0,
     items: initialItems,
     broughtItems: { ...initialItems },
@@ -1051,40 +1167,78 @@ function applyPartyEnemyDefeatGrowth(state, impacts = null, defeatedCount = 1) {
 }
 
 /** 召喚獣（または身代わり人形）を生成・配置する（通常召喚は同種再共鳴＆最大2体まで／人形は複数召喚可能） */
-function spawnSummonForOwner(state, owner, summonKey) {
+function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
   const def = SUMMONS[summonKey];
   if (!def || !owner) return null;
 
   const isDoll = Boolean(def.isDoll);
+  const isPendantResonance = Boolean(opts.pendantResonance);
+  const isCarbuncleKind = summonKey === 'carbuncle' || summonKey === 'pendant_carbuncle';
   const effOwner = getEffectiveStats(owner);
   const maxHp = Math.max(def.minHp || 20, Math.round(effOwner.maxHp * def.hpScale));
   const atk = isDoll ? 0 : Math.max(8, Math.round(effOwner.atk * def.atkScale));
   const spd = isDoll ? 0 : Math.max(12, Math.round(def.spd + Math.max(0, effOwner.spd - 22) * 0.45));
 
   if (!isDoll) {
-    // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆大幅ゲージ加速
+    // 既に同種の生存召喚がいる場合は再共鳴してHP全快＆強力バフ＆加速（ガーネットのペンダントは即行動＆3T強化）
     const existingSame = state.players.find(
-      (p) => p.isSummon && !p.isDoll && p.ownerId === owner.id && p.summonKey === summonKey && p.alive && p.hp > 0
+      (p) =>
+        p.isSummon &&
+        !p.isDoll &&
+        p.ownerId === owner.id &&
+        (p.summonKey === summonKey ||
+          (isPendantResonance &&
+            isCarbuncleKind &&
+            (p.summonKey === 'carbuncle' || p.summonKey === 'pendant_carbuncle'))) &&
+        p.alive &&
+        p.hp > 0
     );
     if (existingSame) {
-      existingSame.baseMaxHp = maxHp;
-      existingSame.baseAtk = atk;
-      existingSame.baseSpd = spd;
+      const existingDef = SUMMONS[existingSame.summonKey] || def;
+      const resMaxHp = Math.max(
+        existingDef.minHp || 20,
+        Math.round(effOwner.maxHp * existingDef.hpScale)
+      );
+      const resAtk = Math.max(8, Math.round(effOwner.atk * existingDef.atkScale));
+      const resSpd = Math.max(
+        12,
+        Math.round(existingDef.spd + Math.max(0, effOwner.spd - 22) * 0.45)
+      );
+      existingSame.baseMaxHp = resMaxHp;
+      existingSame.baseAtk = resAtk;
+      existingSame.baseSpd = resSpd;
       const effSummon = getEffectiveStats(existingSame);
       existingSame.maxHp = effSummon.maxHp;
       existingSame.hp = existingSame.maxHp;
-      existingSame.gauge = Math.min(150, existingSame.gauge + 70);
-      applyUnitBuff(
-        existingSame,
-        { type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 },
-        'summon_resonate'
-      );
-      appendBattleLog(
-        state,
-        `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+35%＆ゲージ+70加速！`,
-        'buff'
-      );
-      return { unit: existingSame, refreshed: true };
+      if (isPendantResonance) {
+        existingSame.persistAcrossFloors = true;
+        existingSame.freeTurnActive = true;
+        existingSame.gauge = 150;
+        applyUnitBuff(
+          existingSame,
+          { type: 'atk_up', name: 'ガーネット共鳴(ATK+35%)', value: 0.35, turns: 3 },
+          'garnet_resonate',
+          { forceReplace: true }
+        );
+        appendBattleLog(
+          state,
+          `${existingDef.icon} ${existingSame.name} がガーネット共鳴でHP全快＆即行動＆ATK+35%(3T)！！`,
+          'buff'
+        );
+      } else {
+        existingSame.gauge = Math.min(150, existingSame.gauge + 70);
+        applyUnitBuff(
+          existingSame,
+          { type: 'atk_up', name: '再共鳴(ATK+35%)', value: 0.35, turns: 2 },
+          'summon_resonate'
+        );
+        appendBattleLog(
+          state,
+          `${def.icon} ${def.name} が再共鳴し、HP全快＆ATK+35%＆ゲージ+70加速！`,
+          'buff'
+        );
+      }
+      return { unit: existingSame, refreshed: true, immediateAction: isPendantResonance };
     }
 
     // 戦闘不能の同オーナー召喚を片付ける（身代わり人形も残骸を整理）
@@ -1092,16 +1246,17 @@ function spawnSummonForOwner(state, owner, summonKey) {
       (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
     );
 
-    // 同オーナーの通常召喚上限（2体）を超える場合は最も古い通常召喚を帰還させる（人形は除外）
+    // 同オーナーの通常召喚上限（召喚士は最大2体、他ジョブのペンダント召喚は1体）を超える場合は最古を帰還させる
+    const maxNormalSummons = owner.jobId === 'summoner' ? 2 : 1;
     const ownerAliveSummons = state.players.filter(
       (p) => p.isSummon && !p.isDoll && p.ownerId === owner.id && p.alive && p.hp > 0
     );
-    if (ownerAliveSummons.length >= 2) {
+    if (ownerAliveSummons.length >= maxNormalSummons) {
       const oldest = ownerAliveSummons[0];
       state.players = state.players.filter((p) => p.id !== oldest.id);
       appendBattleLog(
         state,
-        `${oldest.icon} ${oldest.name} は召喚上限(2体)により入れ替わりで帰還した。`,
+        `${oldest.icon} ${oldest.name} は召喚上限(${maxNormalSummons}体)により入れ替わりで帰還した。`,
         'system'
       );
     }
@@ -1125,7 +1280,7 @@ function spawnSummonForOwner(state, owner, summonKey) {
     isDoll,
     noAction: Boolean(def.noAction),
     unhealable: Boolean(def.unhealable),
-    persistAcrossFloors: Boolean(def.persistAcrossFloors),
+    persistAcrossFloors: Boolean(def.persistAcrossFloors || opts.persistAcrossFloors),
     tauntWeight: def.tauntWeight || 0,
     summonKey: def.id,
     ownerId: owner.id,
@@ -1169,13 +1324,89 @@ function spawnSummonForOwner(state, owner, summonKey) {
     state,
     isDoll
       ? `${def.icon} ${owner.name}が『${unitName}』を召喚した！（HP ${maxHp} / ヘイト極大・行動なし・回復不可）`
-      : `${def.icon} ${owner.name}が『${unitName}』を召喚した！（HP ${maxHp} / ATK ${atk} / SPD ${spd}）`,
+      : `${def.icon} ${owner.name}が『${unitName}』を召喚した！（HP ${maxHp} / ATK ${atk} / SPD ${spd}${
+          summonUnit.persistAcrossFloors ? '・階層跨ぎ維持' : ''
+        }）`,
     'buff'
   );
-  return { unit: summonUnit, refreshed: false };
+  return { unit: summonUnit, refreshed: false, immediateAction: false };
 }
 
-/** 指定階層のバトルをセットアップする（階層が深くなるほど敵が少しずつ強くなる） */
+/** 戦闘中の増援・分裂で小型敵ユニットを1体生成して追加する（最大同時4体まで） */
+function spawnReinforcementEnemy(state, enemyKey, opts = {}) {
+  const def = ENEMIES[enemyKey];
+  if (!def || !state) return null;
+  const aliveCount = (state.enemies || []).filter((e) => e && e.alive && e.hp > 0).length;
+  if (aliveCount >= 4) return null;
+
+  const meta = state.floorScalingMeta || {};
+  const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
+  const floor = Math.max(1, Number(state.floor) || 1);
+  const floorStep = floor - 1;
+  const interval = state.bossInterval || 5;
+  const loopIndex = meta.loopIndex ?? Math.floor((floor - 1) / interval);
+  const partySize = Math.max(1, getHumanPlayers(state).length);
+  const preAdaptHpScale =
+    meta.preAdaptHpScale ??
+    diff.enemyHpMul *
+      (1 + floorStep * 0.24 + loopIndex * 0.30) *
+      (1 + (partySize - 1) * 0.65);
+  const preAdaptAtkScale =
+    meta.preAdaptAtkScale ??
+    diff.enemyAtkMul *
+      (1 + floorStep * 0.14 + loopIndex * 0.16) *
+      (1 + (partySize - 1) * 0.12);
+  const preAdaptSpdScale =
+    meta.preAdaptSpdScale ?? diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05);
+  const adapt = state.adaptiveScaling || {};
+  const adaptCurHpMul = adapt.currentHpMul ?? adapt.hpMul ?? 1;
+  const adaptCurAtkMul = adapt.currentAtkMul ?? adapt.atkMul ?? 1;
+  const adaptCurSpdMul = adapt.currentSpdMul ?? adapt.spdMul ?? 1;
+
+  const preAdaptMaxHp = Math.max(1, Math.round(def.baseHp * preAdaptHpScale));
+  const preAdaptAtk = Math.max(1, Math.round(def.baseAtk * preAdaptAtkScale));
+  const preAdaptSpd = Math.max(5, Math.round(def.baseSpd * preAdaptSpdScale));
+  const scaledHp = Math.max(
+    1,
+    Math.round((opts.overrideHp != null ? opts.overrideHp : preAdaptMaxHp * adaptCurHpMul))
+  );
+  const scaledAtk = Math.max(1, Math.round(preAdaptAtk * adaptCurAtkMul));
+  const scaledSpd = Math.max(5, Math.round(preAdaptSpd * adaptCurSpdMul));
+
+  state.enemySpawnSeq = (state.enemySpawnSeq || 0) + 1;
+  const sameNameExisting = (state.enemies || []).filter((e) => e.enemyKey === enemyKey).length;
+  const suffix = sameNameExisting > 0 ? ` ${String.fromCharCode(65 + (sameNameExisting % 26))}` : '';
+  const unit = {
+    id: `E-${floor}-SUM-${state.enemySpawnSeq}-${enemyKey}`,
+    enemyKey,
+    name: `${def.name}${suffix}`,
+    icon: def.icon,
+    isBoss: false,
+    isSummonedMinion: true,
+    side: 'enemy',
+    hp: scaledHp,
+    maxHp: scaledHp,
+    preAdaptMaxHp,
+    preAdaptAtk,
+    preAdaptSpd,
+    baseAtk: scaledAtk,
+    baseSpd: scaledSpd,
+    baseEvadeRate: def.evadeRate ?? 0,
+    baseAccuracy: def.baseAccuracy ?? 1.0,
+    roleTag: def.roleTag || null,
+    gauge: 20,
+    alive: true,
+    isCharging: false,
+    counterStance: false,
+    delayStacks: 0,
+    buffs: [],
+    aiTurnCount: 0,
+  };
+  state.enemies.push(unit);
+  return unit;
+}
+
+/** 指定階層のバトルをセットアップする（階層が深くなるほど敵数・強さが段階的に増加） */
 export function setupFloorBattle(state, floor) {
   state.floor = floor;
   state.phase = 'battle';
@@ -1184,7 +1415,7 @@ export function setupFloorBattle(state, floor) {
   state.rewardSelections = {};
   state.continueVotes = {};
 
-  // 部屋を跨いで維持される召喚ユニット（身代わり人形など）はHPを引き継いで残す
+  // 部屋を跨いで維持される召喚ユニット（身代わり人形・ガーネットのペンダントのカーバンクル等）はHPを引き継いで残す
   const persistedSummons = (state.players || []).filter(
     (p) => p.isSummon && p.persistAcrossFloors && p.alive && p.hp > 0
   );
@@ -1212,6 +1443,7 @@ export function setupFloorBattle(state, floor) {
     (1 + floorStep * 0.14 + loopIndex * 0.16) *
     (1 + (partySize - 1) * 0.12);
   const preAdaptSpdScale = diff.enemySpdMul * (1 + Math.floor(floorStep / 3) * 0.05);
+  state.floorScalingMeta = { preAdaptHpScale, preAdaptAtkScale, preAdaptSpdScale, loopIndex };
   const adaptCurHpMul = adaptive.currentHpMul ?? adaptive.hpMul;
   const adaptCurAtkMul = adaptive.currentAtkMul ?? adaptive.atkMul;
   const adaptCurSpdMul = adaptive.currentSpdMul ?? adaptive.spdMul;
@@ -1224,13 +1456,15 @@ export function setupFloorBattle(state, floor) {
       chosenPattern.push(loopIndex >= 2 ? 'golem' : 'goblin');
     }
   } else {
-    // 回復・高回避エネミー（deepパターン）は階層5以降でのみ出現
+    // 序盤(1〜2F)は少数敵、階層が深くなるほど複数戦（deep: 5〜9F、abyss: 10F〜）へ段階的増加
     const patterns =
-      floor >= 5
-        ? FLOOR_ENCOUNTERS.deep || FLOOR_ENCOUNTERS[4]
-        : FLOOR_ENCOUNTERS[Math.min(4, inCycleFloor)] || FLOOR_ENCOUNTERS[1];
+      floor >= 10
+        ? FLOOR_ENCOUNTERS.abyss || FLOOR_ENCOUNTERS.deep
+        : floor >= 5
+          ? FLOOR_ENCOUNTERS.deep || FLOOR_ENCOUNTERS[4]
+          : FLOOR_ENCOUNTERS[Math.min(4, inCycleFloor)] || FLOOR_ENCOUNTERS[1];
     chosenPattern = [...patterns[Math.floor(Math.random() * patterns.length)]];
-    if (partySize >= 3) {
+    if (partySize >= 3 && chosenPattern.length < 4) {
       chosenPattern.push(floor >= 3 ? 'wisp' : 'goblin');
     }
   }
@@ -1276,6 +1510,7 @@ export function setupFloorBattle(state, floor) {
       gauge: Math.floor(Math.random() * 28) + idx * 8,
       alive: true,
       isCharging: false,
+      counterStance: false,
       delayStacks: 0,
       buffs: [],
       aiTurnCount: 0,
@@ -1284,6 +1519,15 @@ export function setupFloorBattle(state, floor) {
 
   const floorHealSummaries = [];
   state.players.forEach((p, idx) => {
+    p.ringFloorBonus = {};
+    p.berserkerGutsUsed = false;
+    p.lastStandUsed = false;
+    p.strawDollGutsUsed = false;
+    p.mirageDodgeStacks = 0;
+    p.mirageCritDmgBonus = 0;
+    p.nextAttackDmgBonus = 0;
+    p.aquamarineStacks = 0;
+
     const eff = getEffectiveStats(p);
     p.maxHp = eff.maxHp;
     if (!p.alive) {
@@ -1330,15 +1574,9 @@ export function setupFloorBattle(state, floor) {
       ? { seq: (state.actionSeq || 0) + 1, floor, heals: floorHealSummaries }
       : null;
 
-  // 召喚士固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する
-  for (const p of humanPlayers) {
-    if (p.jobId === 'summoner' && p.alive) {
-      spawnSummonForOwner(state, p, 'carbuncle');
-    }
-  }
-
-  // 部屋を跨いで維持される召喚（身代わり人形）を各オーナー直後へ再配置する（回復なし）
+  // 部屋を跨いで維持される召喚（身代わり人形・ガーネットのペンダントのカーバンクル等）を各オーナー直後へ再配置
   const keptDolls = [];
+  const keptCarbuncles = [];
   const aliveHumanIds = new Set(
     getHumanPlayers(state)
       .filter((hp) => hp.alive && hp.hp > 0)
@@ -1346,6 +1584,22 @@ export function setupFloorBattle(state, floor) {
   );
   for (const su of persistedSummons) {
     if (su.ownerId && !aliveHumanIds.has(su.ownerId)) continue;
+    // 回復可能な階層跨ぎ召喚獣（カーバンクル等）は階層移動休息回復も反映しつつステータス同期
+    if (!su.isDoll && !su.unhealable && floor > 1) {
+      const ownerObj = state.players.find((hp) => hp.id === su.ownerId);
+      const suDef = SUMMONS[su.summonKey];
+      if (ownerObj && suDef) {
+        const effOwn = getEffectiveStats(ownerObj);
+        su.baseMaxHp = Math.max(suDef.minHp || 20, Math.round(effOwn.maxHp * suDef.hpScale));
+        su.baseAtk = Math.max(8, Math.round(effOwn.atk * suDef.atkScale));
+        su.baseSpd = Math.max(12, Math.round(suDef.spd + Math.max(0, effOwn.spd - 22) * 0.45));
+        su.maxHp = su.baseMaxHp;
+      }
+      su.buffs = [];
+      su.freeTurnActive = false;
+      su.gauge = Math.min(100, SUMMONS[su.summonKey]?.initialGauge ?? 50);
+      applyHealToUnit(su, su.maxHp, Math.round(su.maxHp * 0.22), su);
+    }
     const ownerIdx = state.players.findIndex((p) => p.id === su.ownerId);
     let insertAt = ownerIdx >= 0 ? ownerIdx + 1 : state.players.length;
     while (
@@ -1356,7 +1610,26 @@ export function setupFloorBattle(state, floor) {
       insertAt += 1;
     }
     state.players.splice(insertAt, 0, su);
-    keptDolls.push(su);
+    if (su.isDoll) keptDolls.push(su);
+    else keptCarbuncles.push(su);
+  }
+
+  // 召喚士固有パッシブ『精霊契約』：バトル開始時にカーバンクルを自動召喚する（階層跨ぎで既に居れば重複召喚しない）
+  for (const p of humanPlayers) {
+    if (p.jobId === 'summoner' && p.alive) {
+      const alreadyHasCarbuncle = state.players.some(
+        (su) =>
+          su.isSummon &&
+          !su.isDoll &&
+          su.ownerId === p.id &&
+          (su.summonKey === 'carbuncle' || su.summonKey === 'pendant_carbuncle') &&
+          su.alive &&
+          su.hp > 0
+      );
+      if (!alreadyHasCarbuncle) {
+        spawnSummonForOwner(state, p, 'carbuncle');
+      }
+    }
   }
 
   const nextBossFloor = (loopIndex + 1) * interval;
@@ -1368,6 +1641,13 @@ export function setupFloorBattle(state, floor) {
     appendBattleLog(
       state,
       `🧸 身代わり人形 ×${keptDolls.length}体は壊れずに Floor ${floor} へ引き継がれた！（回復不可）`,
+      'system'
+    );
+  }
+  if (floor > 1 && keptCarbuncles.length > 0) {
+    appendBattleLog(
+      state,
+      `🦊 ガーネットの契約カーバンクル ×${keptCarbuncles.length}体が Floor ${floor} へ同行した！`,
       'system'
     );
   }
@@ -1495,8 +1775,9 @@ export function advanceToNextTurn(state) {
 /** ユニットの手番が回ってきた瞬間の処理 */
 function onUnitTurnStart(state, unit) {
   if (unit.side === 'enemy') {
-    // 敵のターンが来たら連続遅延耐性をリセットし、次回から最大値で遅延できるようにする
+    // 敵のターンが来たら連続遅延耐性と反撃態勢をリセット
     unit.delayStacks = 0;
+    unit.counterStance = false;
     if (unit.buffs && unit.buffs.length > 0) {
       unit.buffs = unit.buffs.flatMap((b) => {
         // 猛毒(poison)は敵ターン処理冒頭でダメージ発動と同時消費するためここでは減算しない
@@ -1511,7 +1792,14 @@ function onUnitTurnStart(state, unit) {
   }
   if (unit.buffs && unit.buffs.length > 0) {
     unit.buffs = unit.buffs.flatMap((b) => {
-      if (b.type === 'invincible_taunt') return [];
+      if (
+        b.type === 'invincible_taunt' ||
+        b.type === 'invincible_shield' ||
+        b.type === 'diamond_guard' ||
+        b.clearOnOwnTurnStart
+      ) {
+        return [];
+      }
       if (b.type === 'guard' || b.turnStartDecay) {
         const rem = Math.floor(Number(b.turns) || 1);
         if (rem <= 1) return [];
@@ -1611,7 +1899,11 @@ function applyPreviewSkillToSimUnits(simUnits, actorSim, skill, targetId) {
         rawDelay += skill.delayAmount + actorSim.extraSkillDelay;
       }
       if (rawDelay > 0) {
-        const dRes = computeDecayedDelay(rawDelay, t.delayStacks || 0);
+        const dRes = computeDecayedDelay(
+          rawDelay,
+          t.delayStacks || 0,
+          actorSim.delayResistPierce || 0
+        );
         if (dRes.appliedDelay > 0) {
           t.gauge = Math.max(0, t.gauge - dRes.appliedDelay);
         }
@@ -1651,6 +1943,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         isCharging: !!u.isCharging,
         isCasting: Boolean(u.pendingCast),
         pendingCastSkillId: u.pendingCast?.skillId || null,
+        pendingCastItemId: u.pendingCast?.itemId || null,
         pendingCastTargetId: u.pendingCast?.targetId || null,
         pendingCastRemTurns: Math.max(1, Math.floor(Number(u.pendingCast?.remainingTurns) || 1)),
         gauge: u.gauge,
@@ -1659,6 +1952,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         bonusDelayOnHit: eff.bonusDelayOnHit || 0,
         extraSkillDelay: eff.extraSkillDelay || 0,
         extraSkillHaste: eff.extraSkillHaste || 0,
+        delayResistPierce: eff.delayResistPierce || 0,
         freeTurnSim: false,
       };
     });
@@ -1691,7 +1985,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
   }
 
   const resolveSimCastTurnMeta = (unit) => {
-    const isCasting = Boolean(unit.isCasting && unit.pendingCastSkillId);
+    const isCasting = Boolean(unit.isCasting && (unit.pendingCastSkillId || unit.pendingCastItemId));
     if (!isCasting) return { isCastRelease: false, isCastContinue: false };
     const rem = Math.max(1, Math.floor(Number(unit.pendingCastRemTurns) || 1));
     return {
@@ -1700,8 +1994,23 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     };
   };
   const stepSimAfterCastTurn = (unit) => {
-    const cSkill = SKILLS[unit.pendingCastSkillId];
     const rem = Math.max(1, Math.floor(Number(unit.pendingCastRemTurns) || 1));
+    if (unit.pendingCastItemId) {
+      const itemDef = CONSUMABLE_ITEMS[unit.pendingCastItemId];
+      if (rem > 1) {
+        unit.pendingCastRemTurns = rem - 1;
+        unit.gauge = Math.max(-30, unit.gauge - (itemDef?.castGaugeCost ?? 85));
+        return;
+      }
+      unit.gauge = Math.max(-75, unit.gauge - 95);
+      unit.isCasting = false;
+      unit.pendingCastSkillId = null;
+      unit.pendingCastItemId = null;
+      unit.pendingCastTargetId = null;
+      unit.pendingCastRemTurns = 1;
+      return;
+    }
+    const cSkill = SKILLS[unit.pendingCastSkillId];
     if (rem > 1) {
       unit.pendingCastRemTurns = rem - 1;
       unit.gauge = Math.max(-30, unit.gauge - (cSkill?.castGaugeCost ?? 90));
@@ -1711,6 +2020,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
     unit.gauge = Math.max(-75, unit.gauge - (cSkill?.gaugeCost ?? 100));
     unit.isCasting = false;
     unit.pendingCastSkillId = null;
+    unit.pendingCastItemId = null;
     unit.pendingCastTargetId = null;
     unit.pendingCastRemTurns = 1;
   };
@@ -1718,8 +2028,35 @@ export function predictTimeline(state, previewAction = null, count = 9) {
   const result = [];
   const activeSim = simUnits.find((u) => u.id === state.activeUnitId) || null;
   const isItemPreview = Boolean(previewAction?.itemId);
+  const activeActorOrigin = activeSim
+    ? (state.players || []).find((u) => u.id === activeSim.id)
+    : null;
+  const isPendantCastPreview =
+    previewAction?.itemId === 'garnet_pendant' &&
+    activeSim &&
+    activeActorOrigin &&
+    activeActorOrigin.jobId !== 'summoner';
 
-  if ((!previewAction || isItemPreview) && activeSim) {
+  if (isPendantCastPreview) {
+    const itemDef = CONSUMABLE_ITEMS.garnet_pendant;
+    result.push({
+      unitId: activeSim.id,
+      name: activeSim.name,
+      icon: activeSim.icon,
+      side: activeSim.side,
+      isBoss: activeSim.isBoss,
+      isCharging: activeSim.isCharging,
+      isCasting: true,
+      isCurrent: true,
+      gaugeNow: Math.round(activeSim.gauge),
+    });
+    activeSim.gauge = Math.max(-30, activeSim.gauge - (itemDef?.castGaugeCost ?? 85));
+    activeSim.isCasting = true;
+    activeSim.pendingCastItemId = 'garnet_pendant';
+    activeSim.pendingCastSkillId = null;
+    activeSim.pendingCastTargetId = activeSim.id;
+    activeSim.pendingCastRemTurns = Math.max(1, Math.floor(Number(itemDef?.castTurnsOtherJob) || 1));
+  } else if ((!previewAction || isItemPreview) && activeSim) {
     const castMeta = resolveSimCastTurnMeta(activeSim);
     result.push({
       unitId: activeSim.id,
@@ -1734,13 +2071,13 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       isCurrent: true,
       gaugeNow: Math.round(activeSim.gauge),
     });
-    if (activeSim.isCasting && activeSim.pendingCastSkillId) {
+    if (activeSim.isCasting && (activeSim.pendingCastSkillId || activeSim.pendingCastItemId)) {
       stepSimAfterCastTurn(activeSim);
     } else {
       activeSim.gauge = Math.max(0, activeSim.gauge - 100);
     }
   } else if (previewAction && !isItemPreview && activeSim && previewAction.actorId === activeSim.id) {
-    const actorOrigin = (state.players || []).find((u) => u.id === activeSim.id);
+    const actorOrigin = activeActorOrigin;
     const skill = getEffectiveSkillForActor(actorOrigin, previewAction.skillId, state);
     if (skill) {
       const willCastStart = (skill.castTurns || 0) > 0;
@@ -1760,6 +2097,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         activeSim.gauge = Math.max(-30, activeSim.gauge - (skill.castGaugeCost ?? 90));
         activeSim.isCasting = true;
         activeSim.pendingCastSkillId = skill.id;
+        activeSim.pendingCastItemId = null;
         activeSim.pendingCastTargetId = previewAction.targetId;
         activeSim.pendingCastRemTurns = Math.max(1, Math.floor(Number(skill.castTurns) || 1));
       } else {
@@ -1833,14 +2171,14 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       side: pick.side,
       isBoss: pick.isBoss,
       isCharging: pick.isCharging,
-      isCasting: Boolean(pick.isCasting && pick.pendingCastSkillId),
+      isCasting: Boolean(pick.isCasting && (pick.pendingCastSkillId || pick.pendingCastItemId)),
       isCastRelease: pickCastMeta.isCastRelease,
       isCastContinue: pickCastMeta.isCastContinue,
       isCurrent: false,
       gaugeNow: Math.round(pick.gauge),
     });
 
-    if (pick.isCasting && pick.pendingCastSkillId) {
+    if (pick.isCasting && (pick.pendingCastSkillId || pick.pendingCastItemId)) {
       stepSimAfterCastTurn(pick);
     } else {
       pick.gauge = Math.max(0, pick.gauge - 100);
@@ -1869,8 +2207,8 @@ function resolveSimTargets(simUnits, actor, skill, targetId) {
 }
 
 /**
- * 自分のターン中にターン・CTゲージ消費なしで消費アイテムを使用する
- * （回復ポーション / 鷹の羽 / 呪いの札 / 身代わり人形）
+ * 自分のターン中に消費アイテムを使用する
+ * （回復ポーション / 鷹の羽 / 呪いの札 / 身代わり人形 / ガーネットのペンダント）
  */
 export function useBattleConsumable(state, clientId, itemId, targetId) {
   if (!state || state.phase !== 'battle') {
@@ -2055,6 +2393,110 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
       `🧸 ${actor.name}の『${itemDef.name}』使用（ターン消費なし・残 ${actor.items[itemId]}個）！`,
       'buff'
     );
+  } else if (itemId === 'garnet_pendant') {
+    if (actor.jobId === 'summoner') {
+      const spawned = spawnSummonForOwner(
+        state,
+        actor,
+        itemDef.summonerSummonKey || 'carbuncle',
+        { pendantResonance: true, persistAcrossFloors: true }
+      );
+      if (!spawned?.unit) {
+        return { ok: false, reason: 'カーバンクルの召喚に失敗しました。' };
+      }
+      actor.items[itemId] = currentCount - 1;
+      isSummonCall = true;
+      sfx = 'summon';
+      extraRes = {
+        summonedId: spawned.unit.id,
+        refreshed: Boolean(spawned.refreshed),
+        immediateAction: Boolean(spawned.immediateAction),
+      };
+      impacts = [
+        {
+          targetId: spawned.unit.id,
+          targetName: spawned.unit.name,
+          heal: spawned.refreshed ? spawned.unit.maxHp : 0,
+          haste: spawned.immediateAction ? 100 : 0,
+          buffName: spawned.refreshed
+            ? '📿再共鳴 全快+即行動+ATK+35%(3T)'
+            : '📿精霊召喚!',
+        },
+      ];
+      appendBattleLog(
+        state,
+        spawned.refreshed
+          ? `📿 ${actor.name}は『${itemDef.name}』を無詠唱発動（残 ${actor.items[itemId]}個）！ ${spawned.unit.name}と再共鳴した！`
+          : `📿 ${actor.name}は『${itemDef.name}』を無詠唱発動（残 ${actor.items[itemId]}個）！`,
+        'buff'
+      );
+    } else {
+      // 他ジョブは1ターン詠唱へ移行（次ターン開始時にカーバンクル(魔導)召喚／再共鳴）
+      const castTurns = Math.max(1, Math.floor(Number(itemDef.castTurnsOtherJob) || 1));
+      const castGaugeCost = itemDef.castGaugeCost ?? 85;
+      actor.items[itemId] = currentCount - 1;
+      actor.droppedItems = actor.droppedItems || {};
+      const curDrop = Math.max(0, Math.floor(Number(actor.droppedItems[itemId]) || 0));
+      if (curDrop > 0) actor.droppedItems[itemId] = curDrop - 1;
+
+      actor.pendingCast = {
+        kind: 'consumable',
+        itemId: 'garnet_pendant',
+        skillId: null,
+        skillName: itemDef.name,
+        icon: itemDef.icon,
+        targetId: actor.id,
+        remainingTurns: castTurns,
+        totalTurns: castTurns,
+        castGaugeCost,
+      };
+      actor.freeTurnActive = false;
+      actor.gauge = Math.min(140, Math.max(-30, actor.gauge - castGaugeCost));
+
+      appendBattleLog(
+        state,
+        `🕯 ${actor.icon} ${actor.name}は『${itemDef.name}』の召喚詠唱を開始した！（次ターン発動・残 ${actor.items[itemId]}個）`,
+        'buff'
+      );
+
+      state.actionSeq += 1;
+      state.lastActionEvent = {
+        seq: state.actionSeq,
+        actorId: actor.id,
+        actorClientId: actor.clientId,
+        actorName: actor.name,
+        side: 'player',
+        isConsumableUse: true,
+        isCastStart: true,
+        consumableId: itemId,
+        skillName: `${itemDef.icon} ${itemDef.name}`,
+        sfx: 'charge',
+        impacts: [
+          {
+            targetId: actor.id,
+            targetName: actor.name,
+            buffName: `🕯詠唱: ${itemDef.name}`,
+          },
+        ],
+        statsDelta: {
+          actorClientId: actor.clientId,
+          damage: 0,
+          skillUsed: 0,
+          partyKills: 0,
+        },
+      };
+
+      checkBattleOutcomeOrAdvance(state);
+      return {
+        ok: true,
+        itemId,
+        castingStarted: true,
+        remainingTurns: castTurns,
+        remainingCount: Math.max(0, Math.floor(Number(actor.items[itemId]) || 0)),
+        remainingPotions: actor.potions || 0,
+        event: state.lastActionEvent,
+      };
+    }
   }
 
   // ドロップ入手した一時在庫を優先消費し、持ち込み分の持ち帰り権利を保護する
@@ -2263,6 +2705,108 @@ export function executePendingCastTurn(state) {
   if (!actor) return null;
 
   const castInfo = actor.pendingCast;
+  const remTurns = Math.max(1, Math.floor(Number(castInfo.remainingTurns ?? 1)));
+
+  // 消費アイテム詠唱（ガーネットのペンダント等）の継続・完了処理
+  if (castInfo.itemId) {
+    const itemDef = CONSUMABLE_ITEMS[castInfo.itemId];
+    if (!itemDef) {
+      actor.pendingCast = null;
+      checkBattleOutcomeOrAdvance(state);
+      return null;
+    }
+    if (remTurns > 1) {
+      castInfo.remainingTurns = remTurns - 1;
+      actor.gauge = Math.min(
+        140,
+        Math.max(-30, actor.gauge - (castInfo.castGaugeCost ?? itemDef.castGaugeCost ?? 85))
+      );
+      const nextHint =
+        castInfo.remainingTurns === 1 ? '次ターン発動！' : `あと${castInfo.remainingTurns}T`;
+      appendBattleLog(
+        state,
+        `🕯 ${actor.icon} ${actor.name}は『${itemDef.name}』を詠唱集中…！（${nextHint}）`,
+        'buff'
+      );
+      state.actionSeq += 1;
+      state.lastActionEvent = {
+        seq: state.actionSeq,
+        actorId: actor.id,
+        actorClientId: actor.clientId,
+        actorName: actor.name,
+        side: 'player',
+        isConsumableUse: true,
+        isCastStart: true,
+        isCastContinue: true,
+        consumableId: itemDef.id,
+        skillName: `${itemDef.icon} ${itemDef.name}`,
+        sfx: 'charge',
+        impacts: [
+          {
+            targetId: actor.id,
+            targetName: actor.name,
+            buffName: `🕯詠唱集中(残${castInfo.remainingTurns}T)`,
+          },
+        ],
+        statsDelta: {
+          actorClientId: actor.clientId,
+          damage: 0,
+          skillUsed: 0,
+          partyKills: 0,
+        },
+      };
+      checkBattleOutcomeOrAdvance(state);
+      return state.lastActionEvent;
+    }
+
+    actor.pendingCast = null;
+    const summonKey =
+      actor.jobId === 'summoner'
+        ? itemDef.summonerSummonKey || 'carbuncle'
+        : itemDef.summonKey || 'pendant_carbuncle';
+    const spawned = spawnSummonForOwner(state, actor, summonKey, {
+      pendantResonance: true,
+      persistAcrossFloors: true,
+    });
+    actor.gauge = Math.min(140, Math.max(-75, actor.gauge - 95));
+    const itemImpacts = spawned?.unit
+      ? [
+          {
+            targetId: spawned.unit.id,
+            targetName: spawned.unit.name,
+            heal: spawned.refreshed ? spawned.unit.maxHp : 0,
+            haste: spawned.immediateAction ? 100 : 0,
+            buffName: spawned.refreshed
+              ? '📿再共鳴 全快+即行動+ATK+35%(3T)'
+              : '📿精霊召喚!',
+          },
+        ]
+      : [];
+    state.actionSeq += 1;
+    state.lastActionEvent = {
+      seq: state.actionSeq,
+      actorId: actor.id,
+      actorClientId: actor.clientId,
+      actorName: actor.name,
+      side: 'player',
+      isConsumableUse: true,
+      isCastRelease: true,
+      isSummonCall: Boolean(spawned?.unit),
+      consumableId: itemDef.id,
+      skillName: `${itemDef.icon} ${itemDef.name}`,
+      sfx: 'summon',
+      impacts: itemImpacts,
+      statsDelta: {
+        actorClientId: actor.clientId,
+        damage: 0,
+        skillUsed: 0,
+        partyKills: 0,
+      },
+    };
+    checkBattleOutcomeOrAdvance(state);
+    return state.lastActionEvent;
+  }
+
   const skill = SKILLS[castInfo.skillId];
   if (!skill) {
     actor.pendingCast = null;
@@ -2270,7 +2814,6 @@ export function executePendingCastTurn(state) {
     return null;
   }
 
-  const remTurns = Math.max(1, Math.floor(Number(castInfo.remainingTurns ?? 1)));
   if (remTurns > 1) {
     castInfo.remainingTurns = remTurns - 1;
     actor.gauge = Math.min(140, Math.max(-30, actor.gauge - (skill.castGaugeCost ?? 90)));
@@ -2321,6 +2864,322 @@ export function executePendingCastTurn(state) {
     isCastRelease: true,
   });
   return res.event || state.lastActionEvent;
+}
+
+/** 召喚獣または味方の攻撃ヒット時に『絆の首輪』保有者をHP回復する */
+function triggerBondCollarHeal(state, attackerUnit, impacts = []) {
+  if (!state || !attackerUnit) return;
+  for (const p of state.players || []) {
+    if (!p || p.isSummon || !p.alive || p.hp <= 0 || p.unhealable) continue;
+    if (p.id === attackerUnit.id) continue;
+    const pEff = getEffectiveStats(p);
+    if ((pEff.bondCollarRatio || 0) <= 0) continue;
+    p.maxHp = pEff.maxHp;
+    const healRes = applyHealToUnit(
+      p,
+      pEff.maxHp,
+      Math.max(1, Math.round(pEff.maxHp * pEff.bondCollarRatio)),
+      p
+    );
+    if (healRes.heal > 0) {
+      impacts.push({
+        targetId: p.id,
+        targetName: p.name,
+        heal: healRes.heal,
+        overhealed: healRes.overhealed,
+        overhealCap: healRes.cap,
+      });
+      appendBattleLog(
+        state,
+        `🎀 [絆の首輪] ${attackerUnit.name}の攻撃に呼応し ${p.name} のHPが ${healRes.heal} 回復した！`,
+        'heal'
+      );
+    }
+  }
+}
+
+/** 反撃態勢中の敵に直接攻撃を当てたときの反撃処理（間接ダメージ・毒では発動しない） */
+function triggerEnemyCounterIfActive(state, enemy, attackerUnit, impacts = []) {
+  if (
+    !enemy ||
+    !enemy.alive ||
+    enemy.hp <= 0 ||
+    !enemy.counterStance ||
+    !attackerUnit ||
+    !attackerUnit.alive ||
+    attackerUnit.hp <= 0
+  ) {
+    return;
+  }
+  const eDef = ENEMIES[enemy.enemyKey];
+  const effE = getEffectiveStats(enemy);
+  const counterMul = eDef?.counterMul ?? 0.75;
+  const cRes = applyDamageToPlayer(attackerUnit, effE.atk * counterMul, effE.accuracy, {
+    isChargeAttack: false,
+    isCounterAttack: true,
+    attacker: enemy,
+    state,
+    impacts,
+  });
+  impacts.push({
+    targetId: attackerUnit.id,
+    targetName: attackerUnit.name,
+    damage: cRes.damage,
+    guarded: cRes.guarded,
+    evaded: cRes.evaded,
+    invincible: Boolean(cRes.invincible),
+    counterHit: true,
+    survivedBy: cRes.survivedBy || null,
+    defeated: !attackerUnit.alive,
+  });
+  if (cRes.invincible) {
+    appendBattleLog(
+      state,
+      `🛡️ ${attackerUnit.name}は無敵で ${enemy.name}の反撃を完全に防いだ！(0ダメージ)`,
+      'buff'
+    );
+  } else if (cRes.evaded) {
+    appendBattleLog(
+      state,
+      `💨 ${attackerUnit.name}は ${enemy.name}の反撃を華麗に回避した！`,
+      'buff'
+    );
+  } else {
+    appendBattleLog(
+      state,
+      `⚔️ ${enemy.icon} ${enemy.name}の反撃！ ${attackerUnit.name}に ${cRes.damage} ダメージ！${
+        cRes.guarded ? '（軽減！）' : ''
+      }${cRes.survivedBy ? `（${cRes.survivedBy}で踏みとどまった！）` : ''}`,
+      'danger'
+    );
+    if (!attackerUnit.alive) {
+      appendBattleLog(state, `💫 ${attackerUnit.name} は反撃により戦闘不能になった…！`, 'danger');
+    }
+  }
+}
+
+/** 通常スキル発動時の誕生石の指輪シリーズ（1月ガーネット〜12月ターコイズ）効果を一括適用する */
+function applyBirthstoneRingEffects(state, actor, impacts, justAppliedBuffs) {
+  if (!actor || actor.isSummon || !actor.alive || actor.hp <= 0) return;
+  const relics = actor.relics || {};
+  actor.ringFloorBonus = actor.ringFloorBonus || {};
+  const logParts = [];
+
+  // 1月: ガーネットの指輪（味方全体の最大HP +1%）
+  const garnetCnt = relics.relic_ring_garnet || 0;
+  if (garnetCnt > 0) {
+    let anyUp = false;
+    let samplePct = 0;
+    for (const p of state.players || []) {
+      if (!p || !p.alive || p.hp <= 0 || p.isDoll) continue;
+      p.ringFloorBonus = p.ringFloorBonus || {};
+      const prev = Number(p.ringFloorBonus.hpPct) || 0;
+      const next = Math.min(0.50, Number((prev + 0.01 * garnetCnt).toFixed(4)));
+      if (next > prev) {
+        const oldMax = getEffectiveStats(p).maxHp;
+        p.ringFloorBonus.hpPct = next;
+        const newMax = getEffectiveStats(p).maxHp;
+        p.maxHp = newMax;
+        const hpGain = Math.max(0, newMax - oldMax);
+        if (hpGain > 0 && !p.unhealable) {
+          p.hp = Math.min(getUnitHealCap(p, newMax, p), p.hp + hpGain);
+        }
+        anyUp = true;
+        samplePct = Math.round(next * 100);
+        impacts.push({
+          targetId: p.id,
+          targetName: p.name,
+          buffName: `🔴最大HP+${samplePct}%`,
+        });
+      }
+    }
+    if (anyUp) logParts.push(`🔴味方最大HP+${samplePct}%`);
+  }
+
+  // 2月: アメジストの指輪（自身のデバフ抵抗確率 +3%）
+  const amethystCnt = relics.relic_ring_amethyst || 0;
+  if (amethystCnt > 0) {
+    const prev = Number(actor.ringFloorBonus.debuffResist) || 0;
+    const next = Math.min(0.75, Number((prev + 0.03 * amethystCnt).toFixed(4)));
+    if (next > prev) {
+      actor.ringFloorBonus.debuffResist = next;
+      const pct = Math.round(next * 100);
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `🟣抵抗+${pct}%` });
+      logParts.push(`🟣デバフ抵抗+${pct}%`);
+    }
+  }
+
+  // 3月: アクアマリンの指輪（SPD +2% 3T、最大10重複）
+  const aquaCnt = relics.relic_ring_aquamarine || 0;
+  if (aquaCnt > 0) {
+    actor.aquamarineStacks = Math.min(10, (actor.aquamarineStacks || 0) + 1);
+    const spdVal = Number((actor.aquamarineStacks * 0.02 * aquaCnt).toFixed(4));
+    const pct = Math.round(spdVal * 100);
+    const res = applyUnitBuff(
+      actor,
+      {
+        type: 'spd_up',
+        buffKey: 'ring_aquamarine',
+        name: `アクアマリン(SPD+${pct}%)`,
+        value: spdVal,
+        turns: 3,
+      },
+      'ring_aquamarine',
+      { forceReplace: true }
+    );
+    if (res.applied && res.buff) justAppliedBuffs.add(res.buff);
+    impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `🩵SPD+${pct}%` });
+    logParts.push(`🩵SPD+${pct}%(3T)`);
+  }
+
+  // 4月: ダイヤモンドの指輪（次手番まで被ダメ -2% 軽減）
+  const diamondCnt = relics.relic_ring_diamond || 0;
+  if (diamondCnt > 0) {
+    const redVal = Math.min(0.40, Number((0.02 * diamondCnt).toFixed(4)));
+    const pct = Math.round(redVal * 100);
+    const res = applyUnitBuff(
+      actor,
+      {
+        type: 'diamond_guard',
+        buffKey: 'ring_diamond',
+        name: `ダイヤ守護(被ダメ-${pct}%)`,
+        value: redVal,
+        dmgReduction: redVal,
+        clearOnOwnTurnStart: true,
+        turns: 1,
+      },
+      'ring_diamond',
+      { forceReplace: true }
+    );
+    if (res.applied && res.buff) justAppliedBuffs.add(res.buff);
+    impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `💎被ダメ-${pct}%` });
+    logParts.push(`💎被ダメ-${pct}%`);
+  }
+
+  // 5月: エメラルドの指輪（自身のHPを最大HPの 2% 回復）
+  const emeraldCnt = relics.relic_ring_emerald || 0;
+  if (emeraldCnt > 0) {
+    const effNow = getEffectiveStats(actor);
+    actor.maxHp = effNow.maxHp;
+    const rawHeal = Math.max(1, Math.round(effNow.maxHp * 0.02 * emeraldCnt));
+    const healRes = applyHealToUnit(actor, effNow.maxHp, rawHeal, actor);
+    if (healRes.heal > 0) {
+      impacts.push({
+        targetId: actor.id,
+        targetName: actor.name,
+        heal: healRes.heal,
+        overhealed: healRes.overhealed,
+        overhealCap: healRes.cap,
+      });
+      logParts.push(`💚HP+${healRes.heal}`);
+    }
+  }
+
+  // 6月: ムーンストーンの指輪（ランダムなCT中スキルの残りCTが10%で -1T）
+  const moonstoneCnt = relics.relic_ring_moonstone || 0;
+  if (moonstoneCnt > 0) {
+    const chance = Math.min(0.80, 0.10 * moonstoneCnt);
+    const cdKeys = Object.keys(actor.cooldowns || {}).filter((k) => (actor.cooldowns[k] || 0) > 0);
+    if (cdKeys.length > 0 && Math.random() < chance) {
+      const targetKey = cdKeys[Math.floor(Math.random() * cdKeys.length)];
+      actor.cooldowns[targetKey] -= 1;
+      if (actor.cooldowns[targetKey] <= 0) delete actor.cooldowns[targetKey];
+      const skName = SKILLS[targetKey]?.name || targetKey;
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `🌙${skName} CT-1T` });
+      logParts.push(`🌙『${skName}』CT-1T`);
+    }
+  }
+
+  // 7月: ルビーの指輪（ATK +2%）
+  const rubyCnt = relics.relic_ring_ruby || 0;
+  if (rubyCnt > 0) {
+    const prev = Number(actor.ringFloorBonus.atkPct) || 0;
+    const next = Math.min(0.60, Number((prev + 0.02 * rubyCnt).toFixed(4)));
+    if (next > prev) {
+      actor.ringFloorBonus.atkPct = next;
+      const pct = Math.round(next * 100);
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `♦️ATK+${pct}%` });
+      logParts.push(`♦️ATK+${pct}%`);
+    }
+  }
+
+  // 8月: ペリドットの指輪（命中率 +2%）
+  const peridotCnt = relics.relic_ring_peridot || 0;
+  if (peridotCnt > 0) {
+    const prev = Number(actor.ringFloorBonus.accPct) || 0;
+    const next = Math.min(0.60, Number((prev + 0.02 * peridotCnt).toFixed(4)));
+    if (next > prev) {
+      actor.ringFloorBonus.accPct = next;
+      const pct = Math.round(next * 100);
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `🟢命中+${pct}%` });
+      logParts.push(`🟢命中+${pct}%`);
+    }
+  }
+
+  // 9月: サファイアの指輪（デバフを5%の確率で1つ解除）
+  const sapphireCnt = relics.relic_ring_sapphire || 0;
+  if (sapphireCnt > 0) {
+    const chance = Math.min(0.80, 0.05 * sapphireCnt);
+    const isRemovableDebuff = (b) =>
+      b &&
+      b.type !== 'late_join_debuff' &&
+      (b.isDebuff ||
+        b.type === 'poison' ||
+        b.type === 'curse_charm' ||
+        b.type === 'spd_down' ||
+        b.type === 'atk_down' ||
+        (Number(b.spdMulDelta) || 0) < 0 ||
+        (Number(b.atkMulDelta) || 0) < 0);
+    const debuffIdx = (actor.buffs || []).findIndex(isRemovableDebuff);
+    if (debuffIdx >= 0 && Math.random() < chance) {
+      const removed = actor.buffs.splice(debuffIdx, 1)[0];
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: '🔵デバフ解除!' });
+      logParts.push(`🔵デバフ解除(${removed?.name || '弱体'})`);
+    }
+  }
+
+  // 10月: オパールの指輪（会心率 +2%）
+  const opalCnt = relics.relic_ring_opal || 0;
+  if (opalCnt > 0) {
+    const prev = Number(actor.ringFloorBonus.critPct) || 0;
+    const next = Math.min(0.40, Number((prev + 0.02 * opalCnt).toFixed(4)));
+    if (next > prev) {
+      actor.ringFloorBonus.critPct = next;
+      const pct = Math.round(next * 100);
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `🤍会心+${pct}%` });
+      logParts.push(`🤍会心+${pct}%`);
+    }
+  }
+
+  // 11月: トパーズの指輪（次の特殊スキル[CTあり]ダメージ +2% 蓄積）
+  const topazCnt = relics.relic_ring_topaz || 0;
+  if (topazCnt > 0) {
+    const prev = Number(actor.ringFloorBonus.nextSpecialDmgPct) || 0;
+    const next = Math.min(0.60, Number((prev + 0.02 * topazCnt).toFixed(4)));
+    if (next > prev) {
+      actor.ringFloorBonus.nextSpecialDmgPct = next;
+      const pct = Math.round(next * 100);
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `🟡次特殊+${pct}%` });
+      logParts.push(`🟡次特殊+${pct}%`);
+    }
+  }
+
+  // 12月: ターコイズの指輪（強撃[CHARGE]被ダメージ -3% 軽減）
+  const turquoiseCnt = relics.relic_ring_turquoise || 0;
+  if (turquoiseCnt > 0) {
+    const prev = Number(actor.ringFloorBonus.chargeDmgRed) || 0;
+    const next = Math.min(0.60, Number((prev + 0.03 * turquoiseCnt).toFixed(4)));
+    if (next > prev) {
+      actor.ringFloorBonus.chargeDmgRed = next;
+      const pct = Math.round(next * 100);
+      impacts.push({ targetId: actor.id, targetName: actor.name, buffName: `💠強撃-${pct}%` });
+      logParts.push(`💠強撃軽減-${pct}%`);
+    }
+  }
+
+  if (logParts.length > 0) {
+    appendBattleLog(state, `💍 [誕生石の指輪] ${actor.name}: ${logParts.join(' / ')}`, 'buff');
+  }
 }
 
 /** スキルの実効効果（ダメージ・遅延・回復・バフ・召喚）を解決してターンを進める共通ヘルパー */
@@ -2380,6 +3239,23 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       effectivePower += missingRatio * skill.missingHpBonusScale;
     }
 
+    // 司祭『ホーリーレイ』：自身の超過HP（オーバーヒール分）に応じて威力アップ（最大+60%）
+    let overhealBonusMul = 1.0;
+    if (skill.overhealDamageScale && effActor.maxHp > 0 && actor.hp > effActor.maxHp) {
+      const overRatio = (actor.hp - effActor.maxHp) / effActor.maxHp;
+      const bonus = Math.min(skill.overhealDamageCap ?? 0.60, overRatio * skill.overhealDamageScale);
+      overhealBonusMul = 1 + Math.max(0, bonus);
+    }
+
+    // トパーズの指輪（次のCTあり特殊スキルダメージUP）＆ 戦友の狼煙（次の攻撃ダメージUP）
+    const isCooldownSpecial = (skill.cooldown || 0) > 0;
+    const specialSkillMul =
+      isCooldownSpecial && (effActor.nextSpecialDmgBonus || 0) > 0
+        ? 1 + effActor.nextSpecialDmgBonus
+        : 1.0;
+    const beaconMul =
+      (effActor.nextAttackDmgBonus || 0) > 0 ? 1 + effActor.nextAttackDmgBonus : 1.0;
+
     const maxCrit = effActor.maxCritRate ?? 0.75;
     const rawAttackCrit = (effActor.rawCritRate ?? effActor.critRate) + (skill.bonusCritRate || 0);
     const totalCritRate = Math.min(maxCrit, Math.max(0, rawAttackCrit));
@@ -2395,6 +3271,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         : hitMin + Math.floor(Math.random() * (hitMax - hitMin + 1));
 
     const attackerAcc = (effActor.accuracy ?? 1.0) + (skill.bonusAccuracy || 0);
+    const delayPierce = effActor.delayResistPierce || 0;
 
     for (const target of targets) {
       const effTarget = getEffectiveStats(target);
@@ -2410,6 +3287,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       const bossSlayerMul =
         target.isBoss && (effActor.bossDamageBonus || 0) > 0
           ? 1 + effActor.bossDamageBonus
+          : 1.0;
+      const debuffTypeCount = countEnemyDebuffTypes(target);
+      const venomCatMul =
+        debuffTypeCount > 0 && (effActor.venomCatalystBonus || 0) > 0
+          ? 1 + debuffTypeCount * effActor.venomCatalystBonus
           : 1.0;
 
       for (let h = 0; h < plannedHits; h++) {
@@ -2428,6 +3310,10 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           effActor.atk *
           effectivePower *
           (effActor.damageBonusMul || 1) *
+          overhealBonusMul *
+          specialSkillMul *
+          beaconMul *
+          venomCatMul *
           chargeBreakMul *
           bossSlayerMul *
           variance;
@@ -2449,8 +3335,8 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       }
       const delayRes =
         rawDelayTotal > 0 && target.hp > 0
-          ? applyDelayWithDecay(target, rawDelayTotal)
-          : { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false };
+          ? applyDelayWithDecay(target, rawDelayTotal, delayPierce)
+          : { appliedDelay: 0, rawDelay: 0, decayPct: 100, resisted: false, pierced: false };
       const totalDelayApplied = delayRes.appliedDelay;
 
       let defeated = false;
@@ -2458,6 +3344,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         target.alive = false;
         target.gauge = 0;
         target.isCharging = false;
+        target.counterStance = false;
         defeated = true;
         killsThisAction += 1;
         state.runStats.kills += 1;
@@ -2512,6 +3399,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
 
       const castTag = isCastRelease ? '[詠唱発動] ' : '';
       const sureHitText = !missed && isSureHit ? ' [必中]' : '';
+      const starRingTag = skill.isBirthstoneAoE ? ' [十二の星環]' : '';
+      const overhealTag =
+        !missed && overhealBonusMul > 1
+          ? ` (超過強化+${Math.round((overhealBonusMul - 1) * 100)}%)`
+          : '';
       const bossSlayerText =
         !missed && bossSlayerMul > 1
           ? ` (👑ボス特攻+${Math.round(effActor.bossDamageBonus * 100)}%)`
@@ -2519,7 +3411,9 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       const delayText = delayRes.resisted
         ? ' (遅延耐性により無効!)'
         : totalDelayApplied > 0
-        ? delayRes.decayPct < 100
+        ? delayRes.pierced
+          ? ` (ゲージ-${totalDelayApplied} / 耐性貫通${delayRes.decayPct}%)`
+          : delayRes.decayPct < 100
           ? ` (ゲージ-${totalDelayApplied} / 耐性${delayRes.decayPct}%)`
           : ` (ゲージ-${totalDelayApplied})`
         : '';
@@ -2538,20 +3432,37 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         const multiCritText = critCount > 0 ? `【CRITICAL ×${critCount}!】` : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』${sureHitText}(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${bossSlayerText}${delayText}${poisonText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』${sureHitText}${starRingTag}(${landedHits}/${plannedHits}命中)！ ${target.name}に計 ${dmg} ダメージ！${multiCritText}${overhealTag}${bossSlayerText}${delayText}${poisonText}`,
           isCrit ? 'crit' : 'player'
         );
       } else {
         const critText = isCrit ? '【CRITICAL!】' : '';
         appendBattleLog(
           state,
-          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』${sureHitText}！ ${target.name}に ${dmg} ダメージ！${critText}${bossSlayerText}${delayText}${poisonText}`,
+          `${actor.icon} ${castTag}${actor.name}の『${skill.name}』${sureHitText}${starRingTag}！ ${target.name}に ${dmg} ダメージ！${critText}${overhealTag}${bossSlayerText}${delayText}${poisonText}`,
           isCrit ? 'crit' : 'player'
         );
       }
       if (defeated) {
         appendBattleLog(state, `✨ ${target.name} を撃破した！`, 'kill');
       }
+
+      // 敵が反撃態勢中かつ生存していれば直接攻撃ヒット時に反撃を発動
+      if (!missed && target.alive && target.hp > 0 && target.counterStance && actor.alive && actor.hp > 0) {
+        triggerEnemyCounterIfActive(state, target, actor, impacts);
+      }
+    }
+
+    // 攻撃で消費される1回限りボーナスをリセット
+    if (specialSkillMul > 1 && actor.ringFloorBonus) {
+      actor.ringFloorBonus.nextSpecialDmgPct = 0;
+    }
+    if (beaconMul > 1) {
+      actor.nextAttackDmgBonus = 0;
+    }
+    if ((actor.mirageDodgeStacks || 0) > 0 || (actor.mirageCritDmgBonus || 0) > 0) {
+      actor.mirageDodgeStacks = 0;
+      actor.mirageCritDmgBonus = 0;
     }
 
     // 弓兵固有パッシブ『鷹の目』：攻撃ごとに照準が定まり会心率と命中率が蓄積上昇（最大3重複）
@@ -2636,6 +3547,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
             if (re.hp <= 0) {
               re.alive = false;
               re.gauge = 0;
+              re.counterStance = false;
               chaseDefeated = true;
               killsThisAction += 1;
               state.runStats.kills += 1;
@@ -2664,7 +3576,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           targets.find((t) => t.alive && t.hp > 0) ||
           state.enemies.find((e) => e.alive && e.hp > 0);
         if (aliveTarget) {
-          const dRes = computeDecayedDelay(35 + (effActor.extraSkillDelay || 0), aliveTarget.delayStacks || 0);
+          const dRes = computeDecayedDelay(
+            35 + (effActor.extraSkillDelay || 0),
+            aliveTarget.delayStacks || 0,
+            effActor.delayResistPierce || 0
+          );
           if (dRes.appliedDelay > 0) {
             aliveTarget.gauge = Math.max(0, aliveTarget.gauge - dRes.appliedDelay);
           }
@@ -2698,6 +3614,27 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       }
     }
 
+    // 狂戦士『ギガクラッシュ』などの撃破時HP吸収
+    if (skill.killHealRatio && killsThisAction > 0 && actor.alive && actor.hp > 0) {
+      const killHealRaw = Math.max(1, Math.round(effActor.maxHp * skill.killHealRatio));
+      actor.maxHp = effActor.maxHp;
+      const killHealRes = applyHealToUnit(actor, actor.maxHp, killHealRaw, actor);
+      if (killHealRes.heal > 0) {
+        impacts.push({
+          targetId: actor.id,
+          targetName: actor.name,
+          heal: killHealRes.heal,
+          overhealed: killHealRes.overhealed,
+          overhealCap: killHealRes.cap,
+        });
+        appendBattleLog(
+          state,
+          `🌋 『${skill.name}』の撃破吸収で ${actor.name} のHPが ${killHealRes.heal} 回復した！`,
+          'heal'
+        );
+      }
+    }
+
     // 吸血レリック回復（司祭のみオーバーヒール150%対応）
     if (effActor.lifesteal > 0 && totalDamageDealt > 0 && actor.alive) {
       const vampRaw = Math.max(1, Math.round(totalDamageDealt * effActor.lifesteal));
@@ -2717,6 +3654,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           'heal'
         );
       }
+    }
+
+    // 絆の首輪（味方の攻撃に呼応して保有者をHP回復）
+    if (totalDamageDealt > 0) {
+      triggerBondCollarHeal(state, actor, impacts);
     }
 
     // スキル固有の自己回復（紅蓮の蝕光など）
@@ -2867,8 +3809,40 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
           buffName: buffToApply?.name || null,
         });
       }
+
+      // 戦友の狼煙：味方対象のバフまたは回復スキル使用時、対象の味方と自分へ「次の攻撃ダメージ +2%/スタック」を付与
+      if (
+        (effActor.comradeBeaconBonus || 0) > 0 &&
+        (skill.targetType === 'ally_all' || skill.targetType === 'ally_single') &&
+        (skill.healRatio || skill.targetBuff || skill.hasteAmount)
+      ) {
+        const bBonus = effActor.comradeBeaconBonus;
+        const recipients = new Map();
+        for (const t of targets) {
+          if (t && t.alive && t.hp > 0 && !t.isDoll) recipients.set(t.id, t);
+        }
+        if (actor.alive && actor.hp > 0) recipients.set(actor.id, actor);
+        for (const rec of recipients.values()) {
+          rec.nextAttackDmgBonus = Math.min(
+            1.0,
+            Number(((rec.nextAttackDmgBonus || 0) + bBonus).toFixed(4))
+          );
+          impacts.push({
+            targetId: rec.id,
+            targetName: rec.name,
+            buffName: `🏮次攻撃+${Math.round(rec.nextAttackDmgBonus * 100)}%`,
+          });
+        }
+        appendBattleLog(
+          state,
+          `🏮 [戦友の狼煙] ${actor.name}の支援に呼応し、対象と自身の次の攻撃ダメージ +${Math.round(
+            bBonus * 100
+          )}%！`,
+          'buff'
+        );
+      }
     } else if (skill.selfBuff && actor.alive) {
-      // 敵対象スキル（例：エイムショット／コピーした陽炎の斬撃など）に付随する自己バフを他の種別と重ねがけで付与
+      // 敵対象スキル（例：一閃・エイムショット・コピーした陽炎の斬撃など）に付随する自己バフを他の種別と重ねがけで付与
       const selfBuffKey = skill.isCopiedSkill
         ? `copied:${skill.name}:${skill.selfBuff.type}`
         : skill.id;
@@ -2896,7 +3870,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     } else if (skill.id === 'arcana_mimic' && !skill.isCopiedSkill) {
       appendBattleLog(
         state,
-        `🪞 ${actor.name}は『${skill.name}』を構えた！（被ダメ-25%・次に受けた敵の攻撃を2Tコピー！）`,
+        `🪞 ${actor.name}は『${skill.name}』を構えた！（被ダメ-40%・ヘイトUP・次に受けた敵の攻撃を威力+20%強化コピー！）`,
         'buff'
       );
     } else if (skill.id === 'mana_barrier') {
@@ -2990,6 +3964,11 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     }
   }
 
+  // 2.6. 通常攻撃スキル発動時の誕生石の指輪シリーズ効果
+  if (isBasicAttackSkill(skill.id) && actor.alive && actor.hp > 0 && !actor.isSummon) {
+    applyBirthstoneRingEffects(state, actor, impacts, justAppliedBuffs);
+  }
+
   // 2.8. 行動終了時のターンバフ経過 ＆ 奇術師のコピー技残ターン管理
   if (!skill.freeTurn) {
     actor.buffs = (actor.buffs || []).filter((b) => {
@@ -2998,12 +3977,18 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         b.type === 'guard' ||
         b.turnStartDecay ||
         b.type === 'invincible_taunt' ||
+        b.type === 'invincible_shield' ||
+        b.type === 'diamond_guard' ||
+        b.clearOnOwnTurnStart ||
         b.type === 'mimic_copied' ||
         justAppliedBuffs.has(b)
       ) {
         return true;
       }
-      if ((b.turns || 1) <= 1) return false;
+      if ((b.turns || 1) <= 1) {
+        if (b.buffKey === 'ring_aquamarine') actor.aquamarineStacks = 0;
+        return false;
+      }
       b.turns -= 1;
       return true;
     });
@@ -3032,15 +4017,56 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     actor.cooldowns[skill.id] = skill.cooldown;
   }
 
-  // 4. 行動後ゲージ処理（即時行動スキル / 双翼のフェザー / 奇術師判定 / 高コスト硬直）
+  // 3.5. 即興のダイス：ターン終了時、確率でいずれかのCT中スキルのCTが即座に完了する
+  if (!skill.freeTurn && actor.alive && actor.hp > 0 && (effActor.improvDiceChance || 0) > 0) {
+    const cdKeys = Object.keys(actor.cooldowns || {}).filter((k) => (actor.cooldowns[k] || 0) > 0);
+    if (cdKeys.length > 0 && Math.random() < effActor.improvDiceChance) {
+      const resetId = cdKeys[Math.floor(Math.random() * cdKeys.length)];
+      delete actor.cooldowns[resetId];
+      const resetName = SKILLS[resetId]?.name || resetId;
+      impacts.push({
+        targetId: actor.id,
+        targetName: actor.name,
+        buffName: `🎲CT完了:${resetName}`,
+      });
+      appendBattleLog(
+        state,
+        `🎲 [即興のダイス] ${actor.name}の『${resetName}』のクールダウンが即座に完了した！`,
+        'buff'
+      );
+    }
+  }
+
+  // 4. 行動後ゲージ処理（残光の懐中時計 / 即時行動スキル / 双翼のフェザー / 奇術師判定 / 高コスト硬直）
+  const afterglowGain =
+    killsThisAction > 0 && (effActor.afterglowGauge || 0) > 0 && actor.alive && actor.hp > 0
+      ? effActor.afterglowGauge * killsThisAction
+      : 0;
+  if (afterglowGain > 0) {
+    impacts.push({
+      targetId: actor.id,
+      targetName: actor.name,
+      haste: afterglowGain,
+      buffName: `⌚撃破加速+${afterglowGain}`,
+    });
+    appendBattleLog(
+      state,
+      `⌚ [残光の懐中時計] 撃破の余韻で ${actor.name} の行動ゲージが +${afterglowGain} 進んだ！`,
+      'buff'
+    );
+  }
+
   let triggeredFeather = false;
   if (skill.freeTurn) {
     actor.freeTurnActive = true;
-    if (skill.selfHasteAmount) {
-      actor.gauge = Math.min(145, actor.gauge + skill.selfHasteAmount);
+    if (skill.selfHasteAmount || afterglowGain > 0) {
+      actor.gauge = Math.min(145, actor.gauge + (skill.selfHasteAmount || 0) + afterglowGain);
     }
   } else {
     let nextGauge = Math.max(-75, actor.gauge - (skill.gaugeCost ?? 100));
+    if (afterglowGain > 0) {
+      nextGauge += afterglowGain;
+    }
     if (tarotBonusGauge > 0) {
       nextGauge += tarotBonusGauge;
     }
@@ -3070,15 +4096,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
   }
 
   const basicActionIds = new Set([
-    'slash',
-    'twin_fang',
-    'shield_bash',
-    'chrono_bolt',
-    'holy_ray',
-    'wild_swing',
-    'trick_card',
-    'spirit_shot',
-    'quick_arrow',
+    ...BASIC_ATTACK_SKILL_IDS,
     'guard',
     'mana_barrier',
   ]);
@@ -3135,7 +4153,7 @@ function resolveActualTargets(state, actor, skill, targetId) {
   }
 }
 
-/** 敵の攻撃を受けた（対象にされた）生存味方に『コピー待機』バフがあれば、その敵技を2T複製させる */
+/** 敵の攻撃を受けた（対象にされた）生存味方に『コピー待機』バフがあれば、その敵技を威力+20%強化して2T複製させる */
 function tryCopyEnemyAttackOnTargets(state, enemyActor, targets, copyMeta, impacts = []) {
   if (!enemyActor || !copyMeta || !Array.isArray(targets)) return;
   for (const t of targets) {
@@ -3143,11 +4161,12 @@ function tryCopyEnemyAttackOnTargets(state, enemyActor, targets, copyMeta, impac
     const hasWait = (t.buffs || []).some((b) => b.type === 'mimic_wait');
     if (!hasWait) continue;
 
+    const boostedPower = Number(((copyMeta.power ?? 1.0) * 1.2).toFixed(2));
     const copied = {
       name: copyMeta.name || '敵の攻撃',
       icon: copyMeta.icon || enemyActor.icon || '⚔️',
       targetType: copyMeta.targetType || 'enemy_single',
-      power: copyMeta.power ?? 1.0,
+      power: boostedPower,
       delayAmount: copyMeta.delayAmount || 0,
       selfBuff: copyMeta.selfBuff ? { ...copyMeta.selfBuff } : null,
       gaugeCost: 95,
@@ -3165,11 +4184,13 @@ function tryCopyEnemyAttackOnTargets(state, enemyActor, targets, copyMeta, impac
     impacts.push({
       targetId: t.id,
       targetName: t.name,
-      buffName: `🪞 コピー:${copied.name}`,
+      buffName: `🪞 強化コピー:${copied.name}`,
     });
     appendBattleLog(
       state,
-      `🪞 ${t.name}は ${enemyActor.name}の『${copied.name}』を複製した！（2ターン発動可能！）`,
+      `🪞 ${t.name}は ${enemyActor.name}の『${copied.name}』を威力+20%強化(ATK×${boostedPower.toFixed(
+        2
+      )})して複製した！（2ターン発動可能！）`,
       'buff'
     );
   }
@@ -3211,6 +4232,7 @@ export function executeEnemyTurn(state) {
       actor.alive = false;
       actor.gauge = 0;
       actor.isCharging = false;
+      actor.counterStance = false;
       state.runStats.kills += 1;
     }
     impacts.push({
@@ -3246,9 +4268,24 @@ export function executeEnemyTurn(state) {
 
   actor.aiTurnCount = (actor.aiTurnCount || 0) + 1;
   actor.delayStacks = 0;
+  actor.counterStance = false;
   const effEnemy = getEffectiveStats(actor);
   let actionName = '体当たり';
   let sfx = 'enemy_hit';
+  const aliveEnemyCount = state.enemies.filter((e) => e.alive && e.hp > 0).length;
+
+  const tryResistPlayerDelay = (target) => {
+    const resist = getEffectiveStats(target).debuffResist || 0;
+    if (resist > 0 && Math.random() < resist) {
+      appendBattleLog(
+        state,
+        `🟣 [アメジストの指輪] ${target.name}はゲージ遅延デバフを抵抗した！`,
+        'buff'
+      );
+      return true;
+    }
+    return false;
+  };
 
   if (actor.isCharging) {
     actor.isCharging = false;
@@ -3256,9 +4293,15 @@ export function executeEnemyTurn(state) {
     if (actor.isBoss) {
       actionName = '時空崩壊ブレス';
       for (const target of alivePlayers) {
-        const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.65, effEnemy.accuracy);
-        const delayApplied = dmg.evaded || dmg.invincible ? 0 : 20;
-        if (!dmg.evaded && !dmg.invincible) {
+        const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.65, effEnemy.accuracy, {
+          isChargeAttack: true,
+          attacker: actor,
+          state,
+          impacts,
+        });
+        let delayApplied = 0;
+        if (!dmg.evaded && !dmg.invincible && target.alive && !tryResistPlayerDelay(target)) {
+          delayApplied = 20;
           target.gauge = Math.max(0, target.gauge - delayApplied);
         }
         impacts.push({
@@ -3268,11 +4311,13 @@ export function executeEnemyTurn(state) {
           guarded: dmg.guarded,
           evaded: dmg.evaded,
           invincible: Boolean(dmg.invincible),
+          survivedBy: dmg.survivedBy || null,
           delay: delayApplied,
           defeated: !target.alive,
         });
       }
       const detailText = impacts
+        .filter((i) => !i.thornCounter && !i.buffName)
         .map((i) =>
           i.invincible
             ? `${i.targetName}:無敵(0)`
@@ -3296,7 +4341,12 @@ export function executeEnemyTurn(state) {
     } else {
       actionName = 'メガトン粉砕撃';
       const target = pickWeightedPlayerTarget(alivePlayers);
-      const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.85, effEnemy.accuracy);
+      const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.85, effEnemy.accuracy, {
+        isChargeAttack: true,
+        attacker: actor,
+        state,
+        impacts,
+      });
       if (dmg.invincible) sfx = 'guard';
       else if (dmg.evaded) sfx = 'evade';
       impacts.push({
@@ -3306,6 +4356,7 @@ export function executeEnemyTurn(state) {
         guarded: dmg.guarded,
         evaded: dmg.evaded,
         invincible: Boolean(dmg.invincible),
+        survivedBy: dmg.survivedBy || null,
         defeated: !target.alive,
       });
       if (dmg.invincible) {
@@ -3363,6 +4414,66 @@ export function executeEnemyTurn(state) {
       `⚠️ ${actor.name}が大きく腕を振り上げた！（次の手番に強攻撃！）`,
       'danger'
     );
+  } else if (
+    (actor.enemyKey === 'thorn_knight' || actor.enemyKey === 'mirror_golem') &&
+    actor.aiTurnCount % 2 === 1
+  ) {
+    actor.counterStance = true;
+    actionName = actor.enemyKey === 'mirror_golem' ? '鏡面反撃の構え' : '棘の反撃態勢';
+    sfx = 'guard';
+    impacts.push({
+      targetId: actor.id,
+      targetName: actor.name,
+      buffName: '⚔️反撃態勢(直接攻撃に反撃)',
+    });
+    appendBattleLog(
+      state,
+      `⚠️ ${actor.icon} ${actor.name}は『${actionName}』に入った！（次の手番まで直接攻撃すると反撃！）`,
+      'danger'
+    );
+  } else if (
+    actor.enemyKey === 'goblin_summoner' &&
+    aliveEnemyCount < 4 &&
+    actor.aiTurnCount % 2 === 1
+  ) {
+    const summoned = spawnReinforcementEnemy(state, 'goblin_minion');
+    if (summoned) {
+      actionName = '増援召喚';
+      sfx = 'summon';
+      impacts.push({
+        targetId: summoned.id,
+        targetName: summoned.name,
+        buffName: '📣増援出現!',
+      });
+      appendBattleLog(
+        state,
+        `🧙 ${actor.name}は『${actionName}』を唱えた！ ${summoned.icon} ${summoned.name}（HP ${summoned.maxHp}）が戦場に現れた！`,
+        'enemy'
+      );
+    }
+  } else if (
+    actor.enemyKey === 'slime_mother' &&
+    aliveEnemyCount < 4 &&
+    actor.hp > Math.max(12, Math.round(actor.maxHp * 0.20)) &&
+    actor.aiTurnCount % 2 === 1
+  ) {
+    const splitCost = Math.max(1, Math.round(actor.hp * 0.12));
+    actor.hp = Math.max(1, actor.hp - splitCost);
+    const summoned = spawnReinforcementEnemy(state, 'mini_slime');
+    if (summoned) {
+      actionName = '分裂増殖';
+      sfx = 'summon';
+      impacts.push({
+        targetId: summoned.id,
+        targetName: summoned.name,
+        buffName: '🫧分裂出現!',
+      });
+      appendBattleLog(
+        state,
+        `🫧 ${actor.name}は自身の体力を分け与えて『${actionName}』した！ ${summoned.icon} ${summoned.name}（HP ${summoned.maxHp}）が誕生！`,
+        'enemy'
+      );
+    }
   } else if (
     actor.enemyKey === 'wisp' &&
     state.enemies.filter((e) => e.alive).length > 1 &&
@@ -3426,7 +4537,12 @@ export function executeEnemyTurn(state) {
       'mirage_haze'
     );
     const target = pickWeightedPlayerTarget(alivePlayers);
-    const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.0, effEnemy.accuracy);
+    const dmg = applyDamageToPlayer(target, effEnemy.atk * 1.0, effEnemy.accuracy, {
+      isChargeAttack: false,
+      attacker: actor,
+      state,
+      impacts,
+    });
     if (dmg.invincible) sfx = 'guard';
     else if (dmg.evaded) sfx = 'evade';
     impacts.push({
@@ -3436,6 +4552,7 @@ export function executeEnemyTurn(state) {
       guarded: dmg.guarded,
       evaded: dmg.evaded,
       invincible: Boolean(dmg.invincible),
+      survivedBy: dmg.survivedBy || null,
       defeated: !target.alive,
     });
     if (dmg.invincible) {
@@ -3477,7 +4594,12 @@ export function executeEnemyTurn(state) {
     actionName = 'クロノテイル';
     sfx = 'enemy_hit';
     for (const target of alivePlayers) {
-      const dmg = applyDamageToPlayer(target, effEnemy.atk * 0.9, effEnemy.accuracy);
+      const dmg = applyDamageToPlayer(target, effEnemy.atk * 0.9, effEnemy.accuracy, {
+        isChargeAttack: false,
+        attacker: actor,
+        state,
+        impacts,
+      });
       impacts.push({
         targetId: target.id,
         targetName: target.name,
@@ -3485,10 +4607,12 @@ export function executeEnemyTurn(state) {
         guarded: dmg.guarded,
         evaded: dmg.evaded,
         invincible: Boolean(dmg.invincible),
+        survivedBy: dmg.survivedBy || null,
         defeated: !target.alive,
       });
     }
     const detailText = impacts
+      .filter((i) => !i.thornCounter && !i.buffName)
       .map((i) =>
         i.invincible
           ? `${i.targetName}:無敵(0)`
@@ -3520,16 +4644,34 @@ export function executeEnemyTurn(state) {
       ? '茨の鞭'
       : actor.enemyKey === 'mirage'
       ? '幻影斬り'
+      : actor.enemyKey === 'thorn_knight'
+      ? '棘の突き'
+      : actor.enemyKey === 'mirror_golem'
+      ? '鏡面の一撃'
+      : actor.enemyKey === 'goblin_summoner'
+      ? '魔導の杖撃'
+      : actor.enemyKey === 'slime_mother'
+      ? '大粘液プレス'
+      : actor.enemyKey === 'goblin_minion'
+      ? '小太刀斬り'
+      : actor.enemyKey === 'mini_slime'
+      ? 'ぷよぷよ体当たり'
       : 'クロノクロー';
     const dmg = applyDamageToPlayer(
       target,
       effEnemy.atk * (isSlimeSlow ? 0.85 : 1.0),
-      effEnemy.accuracy
+      effEnemy.accuracy,
+      {
+        isChargeAttack: false,
+        attacker: actor,
+        state,
+        impacts,
+      }
     );
     if (dmg.invincible) sfx = 'guard';
     else if (dmg.evaded) sfx = 'evade';
     let delayVal = 0;
-    if (!dmg.evaded && !dmg.invincible && isSlimeSlow && target.alive) {
+    if (!dmg.evaded && !dmg.invincible && isSlimeSlow && target.alive && !tryResistPlayerDelay(target)) {
       delayVal = 20;
       target.gauge = Math.max(0, target.gauge - delayVal);
     }
@@ -3540,6 +4682,7 @@ export function executeEnemyTurn(state) {
       guarded: dmg.guarded,
       evaded: dmg.evaded,
       invincible: Boolean(dmg.invincible),
+      survivedBy: dmg.survivedBy || null,
       delay: delayVal,
       defeated: !target.alive,
     });
@@ -3579,12 +4722,14 @@ export function executeEnemyTurn(state) {
   }
 
   for (const imp of impacts) {
-    if (imp.defeated) {
+    if (imp.defeated && !imp.thornCounter) {
       appendBattleLog(state, `💫 ${imp.targetName} は戦闘不能になった…！`, 'danger');
     }
   }
 
-  actor.gauge = Math.max(0, actor.gauge - (actor.isCharging ? 85 : 100));
+  if (actor.alive) {
+    actor.gauge = Math.max(0, actor.gauge - (actor.isCharging ? 85 : 100));
+  }
 
   state.actionSeq += 1;
   state.lastActionEvent = {
@@ -3707,6 +4852,7 @@ export function executeSummonTurn(state) {
       target.alive = false;
       target.gauge = 0;
       target.isCharging = false;
+      target.counterStance = false;
       defeated = true;
       killsThisAction += 1;
       state.runStats.kills += 1;
@@ -3739,6 +4885,16 @@ export function executeSummonTurn(state) {
     if (defeated) {
       appendBattleLog(state, `✨ ${target.name} を撃破した！`, 'kill');
     }
+
+    // 反撃態勢中の敵に召喚獣が直接攻撃を当てた場合も反撃を受ける
+    if (target.alive && target.hp > 0 && target.counterStance && actor.alive && actor.hp > 0) {
+      triggerEnemyCounterIfActive(state, target, actor, impacts);
+    }
+  }
+
+  // 絆の首輪：召喚獣の攻撃ヒット時に保有者をHP回復
+  if (totalDamageDealt > 0) {
+    triggerBondCollarHeal(state, actor, impacts);
   }
 
   // パーティ撃破連動のラン内累積成長（召喚獣による撃破もカウント）
@@ -3746,8 +4902,9 @@ export function executeSummonTurn(state) {
     applyPartyEnemyDefeatGrowth(state, impacts, killsThisAction);
   }
 
-  // カーバンクルは攻撃後に最も傷ついた味方を15%癒やす（回復不可の人形は除外）
-  if (carbuncleHealAlly) {
+  // カーバンクルは攻撃後に最も傷ついた味方を召喚定義の healRatio 分（召喚士16% / ペンダント12%）癒やす
+  if (carbuncleHealAlly && actor.alive && actor.hp > 0) {
+    const healRatio = SUMMONS[actor.summonKey]?.healRatio ?? 0.15;
     const hurtAllies = state.players.filter(
       (p) => p.alive && p.hp > 0 && !p.unhealable && p.hp < getEffectiveStats(p).maxHp
     );
@@ -3756,7 +4913,12 @@ export function executeSummonTurn(state) {
       const ally = hurtAllies[0];
       const effAlly = getEffectiveStats(ally);
       ally.maxHp = effAlly.maxHp;
-      const healRes = applyHealToUnit(ally, effAlly.maxHp, Math.max(1, Math.round(effAlly.maxHp * 0.15)), actor);
+      const healRes = applyHealToUnit(
+        ally,
+        effAlly.maxHp,
+        Math.max(1, Math.round(effAlly.maxHp * healRatio)),
+        actor
+      );
       const healAmt = healRes.heal;
       if (healAmt > 0) {
         impacts.push({
@@ -3778,6 +4940,7 @@ export function executeSummonTurn(state) {
       b.persistentFloor ||
       b.type === 'guard' ||
       b.type === 'invincible_taunt' ||
+      b.type === 'invincible_shield' ||
       b.type === 'mimic_copied'
     ) {
       return [b];
@@ -3786,7 +4949,9 @@ export function executeSummonTurn(state) {
     return [{ ...b, turns: b.turns - 1 }];
   });
 
-  actor.gauge = Math.min(140, Math.max(0, actor.gauge - 100));
+  if (actor.alive) {
+    actor.gauge = Math.min(140, Math.max(0, actor.gauge - 100));
+  }
 
   state.actionSeq += 1;
   state.lastActionEvent = {
@@ -3823,21 +4988,28 @@ function hasTauntBuff(player) {
 
 /** 無敵バフを保持しているか判定 */
 function hasInvincibleBuff(player) {
-  return (player?.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
+  return (player?.buffs || []).some(
+    (b) => b.invincible || b.type === 'invincible_taunt' || b.type === 'invincible_shield'
+  );
 }
 
-/** 挑発バフ（確定ターゲット引きつけ）・身代わり人形（高ヘイト重み）・騎士の挑発特性（2倍）を考慮したターゲット選出 */
+/** 挑発バフ（確定ターゲット引きつけ）・身代わり人形・ミミック待機（ヘイトUP）・騎士の挑発特性（2倍）を考慮したターゲット選出 */
 function pickWeightedPlayerTarget(alivePlayers) {
   const tauntingPlayers = alivePlayers.filter((p) => hasTauntBuff(p));
   const pool = tauntingPlayers.length > 0 ? tauntingPlayers : alivePlayers;
   let totalWeight = 0;
   const weights = pool.map((p) => {
-    const w =
+    const baseW =
       p.tauntWeight > 0
         ? Number(p.tauntWeight)
         : p.jobId === 'aegisknight'
         ? 2.0
         : 1.0;
+    const buffBonus = (p.buffs || []).reduce(
+      (sum, b) => sum + (Number(b.tauntWeightBonus) || 0),
+      0
+    );
+    const w = Math.max(0.1, baseW + buffBonus);
     totalWeight += w;
     return w;
   });
@@ -3849,35 +5021,165 @@ function pickWeightedPlayerTarget(alivePlayers) {
   return pool[pool.length - 1];
 }
 
-function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0) {
+function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0, opts = {}) {
+  const effP = getEffectiveStats(player);
+
+  const triggerThornSealIfApplicable = () => {
+    if ((effP.thornSealRatio || 0) <= 0) return;
+    const attacker = opts.attacker;
+    if (!attacker || attacker.side !== 'enemy' || !attacker.alive || attacker.hp <= 0) return;
+    const thornDmg = Math.max(1, Math.round(effP.maxHp * effP.thornSealRatio));
+    attacker.hp = Math.max(0, attacker.hp - thornDmg);
+    let thornDefeated = false;
+    if (attacker.hp <= 0 && attacker.alive) {
+      attacker.alive = false;
+      attacker.gauge = 0;
+      attacker.isCharging = false;
+      attacker.counterStance = false;
+      thornDefeated = true;
+      if (opts.state?.runStats) {
+        opts.state.runStats.kills += 1;
+      }
+    }
+    if (Array.isArray(opts.impacts)) {
+      opts.impacts.push({
+        targetId: attacker.id,
+        targetName: attacker.name,
+        damage: thornDmg,
+        thornCounter: true,
+        defeated: thornDefeated,
+      });
+    }
+    if (opts.state) {
+      appendBattleLog(
+        opts.state,
+        `🌹 [棘の聖印] ${player.name}の聖印が反撃！ ${attacker.name}に ${thornDmg} の固定ダメージ！`,
+        'player'
+      );
+      if (thornDefeated) {
+        appendBattleLog(opts.state, `✨ ${attacker.name} を棘の聖印の反撃で撃破した！`, 'kill');
+        applyPartyEnemyDefeatGrowth(opts.state, opts.impacts, 1);
+      }
+    }
+  };
+
   if (hasInvincibleBuff(player)) {
-    return { damage: 0, guarded: true, evaded: false, invincible: true };
+    triggerThornSealIfApplicable();
+    return { damage: 0, guarded: true, evaded: false, invincible: true, survivedBy: null };
   }
 
-  const effP = getEffectiveStats(player);
   const hitChance = resolveHitChance(attackerAccuracy, effP.evadeRate || 0);
   const effectiveEvade = 1 - hitChance;
   if (Math.random() < effectiveEvade) {
-    return { damage: 0, guarded: false, evaded: true };
+    // 陽炎のマント：回避するたびゲージ+2＆次の攻撃の会心威力+3%（最大3重複・スタックごとに加算）
+    if ((effP.mirageMantleCnt || 0) > 0 && !player.isSummon) {
+      const cnt = effP.mirageMantleCnt;
+      const gaugeGain = 2 * cnt;
+      player.gauge = Math.min(150, (player.gauge || 0) + gaugeGain);
+      player.mirageDodgeStacks = Math.min(3, (player.mirageDodgeStacks || 0) + 1);
+      player.mirageCritDmgBonus = Number((player.mirageDodgeStacks * 0.03 * cnt).toFixed(4));
+      const pct = Math.round(player.mirageCritDmgBonus * 100);
+      if (Array.isArray(opts.impacts)) {
+        opts.impacts.push({
+          targetId: player.id,
+          targetName: player.name,
+          haste: gaugeGain,
+          buffName: `🧥陽炎×${player.mirageDodgeStacks}(会心威力+${pct}%)`,
+        });
+      }
+      if (opts.state) {
+        appendBattleLog(
+          opts.state,
+          `🧥 [陽炎のマント] 回避反発！ ${player.name}のゲージ+${gaugeGain} ＆ 次の攻撃の会心威力+${pct}%（${player.mirageDodgeStacks}/3重複）！`,
+          'buff'
+        );
+      }
+    }
+    return { damage: 0, guarded: false, evaded: true, survivedBy: null };
   }
 
   const variance = 0.92 + Math.random() * 0.16;
   const guardMul = effP.guardMul ?? 1.0;
   const hasGuard = (effP.guardDmgReduction || 0) > 0;
   const passiveMul = 1 - (effP.passiveDmgReduction || 0);
-  const damage = Math.max(1, Math.round(rawAtk * variance * guardMul * passiveMul));
+  const chargeMul =
+    opts.isChargeAttack && (effP.chargeDmgReduction || 0) > 0
+      ? Math.max(0.2, 1 - effP.chargeDmgReduction)
+      : 1.0;
+  const isReduced = hasGuard || (effP.passiveDmgReduction || 0) > 0 || chargeMul < 1;
+
+  const damage = Math.max(1, Math.round(rawAtk * variance * guardMul * passiveMul * chargeMul));
   player.hp = Math.max(0, player.hp - damage);
+
+  let survivedBy = null;
   if (player.hp <= 0) {
-    player.alive = false;
-    player.gauge = 0;
-    player.freeTurnActive = false;
-    player.pendingCast = null;
-    player.copiedSkill = null;
+    // 3層食いしばり判定（1:狂戦士固有 -> 2:身代わりの藁人形 -> 3:背水の護符）
+    if (!player.isSummon && JOBS[player.jobId]?.hasFloorGuts && !player.berserkerGutsUsed) {
+      player.berserkerGutsUsed = true;
+      player.hp = 1;
+      survivedBy = '不屈の闘志';
+      if (opts.state) {
+        appendBattleLog(
+          opts.state,
+          `🪓 [不屈の闘志] ${player.name}は致死ダメージを HP 1 で食いしばった！！`,
+          'buff'
+        );
+      }
+    } else if (!player.isSummon && (effP.strawDollGauge || 0) > 0 && !player.strawDollGutsUsed) {
+      player.strawDollGutsUsed = true;
+      player.hp = 1;
+      player.gauge = Math.min(150, (player.gauge || 0) + effP.strawDollGauge);
+      survivedBy = `藁人形(+${effP.strawDollGauge}CT)`;
+      if (opts.state) {
+        appendBattleLog(
+          opts.state,
+          `🎎 [身代わりの藁人形] 藁人形が身代わりとなり ${player.name} は HP 1 で踏みとどまり、行動ゲージ +${effP.strawDollGauge} 加速！！`,
+          'buff'
+        );
+      }
+    } else if (!player.isSummon && effP.hasLastStandCharm && !player.lastStandUsed) {
+      player.lastStandUsed = true;
+      player.hp = Math.max(1, Math.round(effP.maxHp * 0.01));
+      applyUnitBuff(
+        player,
+        {
+          type: 'invincible_shield',
+          buffKey: 'last_stand_invincible',
+          name: '背水無敵(次行動まで無敵)',
+          invincible: true,
+          clearOnOwnTurnStart: true,
+          turns: 1,
+        },
+        'last_stand_invincible',
+        { forceReplace: true }
+      );
+      survivedBy = '背水の護符(無敵)';
+      if (opts.state) {
+        appendBattleLog(
+          opts.state,
+          `🛡️ [背水の護符] ${player.name}は HP ${player.hp} で踏みとどまり、次の行動まで無敵を得た！！`,
+          'buff'
+        );
+      }
+    } else {
+      player.alive = false;
+      player.gauge = 0;
+      player.freeTurnActive = false;
+      player.pendingCast = null;
+      player.copiedSkill = null;
+    }
   }
+
+  // 被ダメ軽減状態で攻撃を受けた場合は『棘の聖印』の固定ダメージ反撃が発動
+  if (isReduced) {
+    triggerThornSealIfApplicable();
+  }
+
   return {
     damage,
-    guarded: hasGuard || effP.passiveDmgReduction > 0,
+    guarded: isReduced,
     evaded: false,
+    survivedBy,
   };
 }
 
@@ -4006,6 +5308,21 @@ export function isRelicAtEffectCap(player, relicId) {
   if (relicId === 'relic_twin_feather') {
     return getEffectiveStats(player).featherChance >= 0.85;
   }
+  if (relicId === 'relic_silent_rosary') {
+    return stacks >= 20;
+  }
+  if (relicId === 'relic_improv_dice') {
+    return stacks >= 5;
+  }
+  if (relicId === 'relic_ring_diamond') {
+    return stacks >= 20;
+  }
+  if (relicId === 'relic_ring_moonstone') {
+    return stacks >= 8;
+  }
+  if (relicId === 'relic_ring_sapphire') {
+    return stacks >= 16;
+  }
   return false;
 }
 
@@ -4080,6 +5397,9 @@ function applyRewardObjectToPlayer(player, chosen) {
       applyHealToUnit(player, player.maxHp, gain, player);
     } else if (player.maxHp > oldMax) {
       applyHealToUnit(player, player.maxHp, player.maxHp - oldMax, player);
+    } else if (player.maxHp < oldMax && player.alive && player.hp > 0) {
+      const cap = getUnitHealCap(player, player.maxHp, player);
+      player.hp = Math.max(1, Math.min(player.hp, cap));
     }
   } else if (chosen.kind === 'skill') {
     if (!player.skills.includes(chosen.id)) {
@@ -4091,14 +5411,30 @@ function applyRewardObjectToPlayer(player, chosen) {
   }
 }
 
+/** 誕生石の指輪12種が揃った瞬間を検知して状態へ記録し、戦闘ログへ祝福メッセージを追加する */
+function checkAndRecordBirthstoneCompletion(state, player) {
+  if (!state || !player || player.isSummon || !player.clientId) return false;
+  if (!hasCompletedBirthstoneRings(player)) return false;
+  state.birthstoneCompletedBy = state.birthstoneCompletedBy || {};
+  if (state.birthstoneCompletedBy[player.clientId]) return false;
+  state.birthstoneCompletedBy[player.clientId] = true;
+  appendBattleLog(
+    state,
+    `🌟✨ ${player.name}が誕生石の指輪12種すべてを揃えた！【十二の星環】発動 — 通常攻撃が敵全体ヒットに進化！！`,
+    'kill'
+  );
+  return true;
+}
+
 /** 指定プレイヤー1人分の報酬3択リストを構築する（通常報酬・途中参加合流時共用） */
 function buildRewardChoicesForPlayer(state, p, isBossDrop = false) {
   const pool = buildRewardCandidatePool(state, p, isBossDrop);
 
-  // 全4種の消費アイテムを報酬候補へ抽選（通常約35%・ボス約50%で1枠提示／探索中のみスタック可・持ち帰り不可）
+  // 全5種の消費アイテムを報酬候補へ抽選（通常約35%・ボス約50%で1枠提示／探索中のみスタック可・持ち帰り不可）
   const dropPoolOrder = isBossDrop
     ? [
         CONSUMABLE_ITEMS.substitute_doll,
+        CONSUMABLE_ITEMS.garnet_pendant,
         CONSUMABLE_ITEMS.curse_charm,
         CONSUMABLE_ITEMS.hawk_feather,
         CONSUMABLE_ITEMS.potion,
@@ -4192,6 +5528,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
 
   state.rewardSelections[clientId] = chosen;
   appendBattleLog(state, `🎁 ${player.name}は『${chosen.icon} ${chosen.name}』を獲得した！`, 'buff');
+  const birthstoneCompleted = checkAndRecordBirthstoneCompletion(state, player);
 
   const allSelected = humanPlayers.every((p) => Boolean(state.rewardSelections[p.clientId]));
   if (allSelected) {
@@ -4212,7 +5549,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
     }
   }
 
-  return { ok: true, allSelected };
+  return { ok: true, allSelected, birthstoneCompleted };
 }
 
 /**
@@ -4381,6 +5718,12 @@ function rollRareChestDrop(state, player, legendaryBoost = false) {
       rarity: 'rare',
     });
   }
+  if (CONSUMABLE_ITEMS.garnet_pendant) {
+    pool.push({
+      ...buildConsumableDropEntry('garnet_pendant', legendaryBoost ? 2 : 1),
+      rarity: 'rare',
+    });
+  }
   const source = pool.length > 0 ? pool : buildRewardCandidatePool(state, player, true);
   const picked = pickWeightedWithoutReplacement(source, 1, (it) => {
     if (it.rarity === 'legendary') return legendaryBoost ? 36 : 16;
@@ -4428,7 +5771,12 @@ function rollChaosRandomChestDrop(state, player) {
   }
   if (pickedType === 'consumable' && consumableDefs.length > 0) {
     const def = consumableDefs[Math.floor(Math.random() * consumableDefs.length)];
-    const qty = def.id === 'substitute_doll' ? 1 : Math.random() < 0.45 ? 2 : 1;
+    const qty =
+      def.id === 'substitute_doll' || def.id === 'garnet_pendant'
+        ? 1
+        : Math.random() < 0.45
+        ? 2
+        : 1;
     return buildConsumableDropEntry(def.id, qty);
   }
   const amount = 3 + Math.floor(Math.random() * 4);
@@ -4649,6 +5997,7 @@ export function openPreBossChest(state, clientId, chestIndex) {
   for (const drop of drops) {
     applyChestDropToPlayer(state, player, drop);
   }
+  const birthstoneCompleted = checkAndRecordBirthstoneCompletion(state, player);
 
   const resultObj = {
     chestIndex,
@@ -4680,7 +6029,7 @@ export function openPreBossChest(state, clientId, chestIndex) {
     );
   }
 
-  return { ok: true, result: resultObj };
+  return { ok: true, result: resultObj, birthstoneCompleted };
 }
 
 /**
@@ -5119,6 +6468,7 @@ export function remapClientIdInRunState(state, oldClientId, newClientId) {
   remapObjectKey(state.continueVotes, oldClientId, newClientId);
   remapObjectKey(state.playerRunGemsSpent, oldClientId, newClientId);
   remapObjectKey(state.playerRunGemsBonus, oldClientId, newClientId);
+  remapObjectKey(state.birthstoneCompletedBy, oldClientId, newClientId);
 
   if (state.preBossEvent && typeof state.preBossEvent === 'object') {
     remapObjectKey(state.preBossEvent.completedPlayers, oldClientId, newClientId);
