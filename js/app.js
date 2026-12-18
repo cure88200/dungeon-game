@@ -375,8 +375,13 @@ function initPwaSupport() {
   if ('serviceWorker' in navigator && (window.isSecureContext || isLocalHost)) {
     const registerSw = () => {
       navigator.serviceWorker
-        .register('./sw.js', { scope: './' })
+        .register('./sw.js', { scope: './', updateViaCache: 'none' })
         .then((reg) => {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              reg.update().catch(() => {});
+            }
+          });
           reg.addEventListener('updatefound', () => {
             const installing = reg.installing;
             if (!installing) return;

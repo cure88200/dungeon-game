@@ -3710,12 +3710,17 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   const swVerMatch = swSrc.match(/const SW_VERSION\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(swVerMatch, 'sw.js に SW_VERSION 定数があること');
   assert.equal(swVerMatch[1], dataMod.GAME_CONFIG.APP_VERSION, 'sw.js の SW_VERSION が APP_VERSION と一致していること');
+  const swRevMatch = swSrc.match(/const SW_CACHE_REV\s*=\s*['"]([^'"]+)['"]/);
+  assert.ok(swRevMatch, 'sw.js に内部キャッシュリビジョン SW_CACHE_REV 定数があること');
+  const expectedCacheName = `dungeon-pwa-v${swVerMatch[1]}-r${swRevMatch[1]}`;
+  assert.ok(appJs.includes("updateViaCache: 'none'"), 'app.js が updateViaCache: none で sw.js を登録すること');
 
   // モック ServiceWorkerGlobalScope で sw.js を実行して install / activate / fetch を動作検証
   const swListeners = {};
   const cacheStore = new Map();
-  // 古いキャッシュと別アプリのキャッシュを仕込んでおき、activate で古い dungeon-pwa-* のみ消えることを検証
+  // 古いキャッシュ（旧バージョン・旧リビジョン）と別アプリのキャッシュを仕込んでおき、activate で古い dungeon-pwa-* のみ消えることを検証
   cacheStore.set('dungeon-pwa-v1.0.34', new Map([['./index.html', new Response('OLD')]]));
+  cacheStore.set(`dungeon-pwa-v${swVerMatch[1]}`, new Map([['./index.html', new Response('OLD_REV')]]));
   cacheStore.set('unrelated-cache-v1', new Map([['./other', new Response('KEEP')]]));
 
   let skipWaitingCalled = false;
@@ -3788,7 +3793,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   swListeners.install({ waitUntil(p) { installPromise = p; } });
   await installPromise;
   assert.equal(skipWaitingCalled, true, 'install で skipWaiting() が呼ばれること');
-  assert.ok(cacheStore.has(`dungeon-pwa-v${dataMod.GAME_CONFIG.APP_VERSION}`), '現行バージョン名のキャッシュが作成されること');
+  assert.ok(cacheStore.has(expectedCacheName), '現行バージョン＋内部リビジョン名のキャッシュが作成されること');
 
   // activate 実行
   let activatePromise;
@@ -3796,6 +3801,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   await activatePromise;
   assert.equal(clientsClaimed, true, 'activate で clients.claim() が呼ばれること');
   assert.equal(cacheStore.has('dungeon-pwa-v1.0.34'), false, '古い dungeon-pwa-* キャッシュが自動削除されること');
+  assert.equal(cacheStore.has(`dungeon-pwa-v${swVerMatch[1]}`), false, '同バージョン旧リビジョンのキャッシュも自動削除されること');
   assert.equal(cacheStore.has('unrelated-cache-v1'), true, '無関係なキャッシュは削除されないこと');
 
   // クロスオリジン（PeerJS CDN等）は SW が横取りしないこと
@@ -3805,6 +3811,16 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     respondWith() { responded = true; },
   });
   assert.equal(responded, false, 'クロスオリジン通信は Service Worker で横取りしないこと');
+
+  // オンライン時は同バージョンJS資産でもネットワーク優先で最新を取得しキャッシュも更新されること
+  let onlineAssetPromise = null;
+  swListeners.fetch({
+    request: { method: 'GET', mode: 'cors', url: `https://cure88200.github.io/dungeon-game/js/data.js?v=${dataMod.GAME_CONFIG.APP_VERSION}` },
+    respondWith(p) { onlineAssetPromise = p; },
+  });
+  assert.ok(onlineAssetPromise, 'オンライン時のバージョン付きJS資産を SW が処理すること');
+  const onlineAssetRes = await onlineAssetPromise;
+  assert.equal(await onlineAssetRes.text(), 'ONLINE', 'オンライン時は最新資産をネットワークから取得すること');
 
   // オフライン時の招待URLアクセス（?room=ABCDEF）でもキャッシュ済み index.html へフォールバックすること
   mockFetchImpl = async () => { throw new Error('Network offline'); };

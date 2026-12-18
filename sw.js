@@ -6,8 +6,9 @@
  */
 
 const SW_VERSION = '1.1.0';
+const SW_CACHE_REV = '2';
 const CACHE_PREFIX = 'dungeon-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}v${SW_VERSION}`;
+const CACHE_NAME = `${CACHE_PREFIX}v${SW_VERSION}-r${SW_CACHE_REV}`;
 
 const PRECACHE_URLS = [
   './',
@@ -76,7 +77,7 @@ self.addEventListener('fetch', (event) => {
   // ページ遷移（?room=... 招待URL含む）はオンライン優先・オフライン時はキャッシュ済み index.html へフォールバック
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -95,17 +96,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 現バージョン固定クエリ付き資産（?v=SW_VERSION）はキャッシュ優先で高速＆オフライン完全動作
+  // 現バージョン固定クエリ付き資産（?v=SW_VERSION）もオンライン優先（ETag再検証＋キャッシュ更新）・オフライン時はキャッシュから即起動
   if (reqUrl.searchParams.get('v') === SW_VERSION) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const res = await fetch(request, { cache: 'no-cache' });
+          if (res && res.ok) {
+            cache.put(request, res.clone()).catch(() => {});
+            return res;
+          }
+        } catch (_) {}
         const cached = await cache.match(request);
         if (cached) return cached;
-        const res = await fetch(request);
-        if (res && res.ok) {
-          cache.put(request, res.clone()).catch(() => {});
-        }
-        return res;
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
       })
     );
     return;
@@ -113,7 +117,7 @@ self.addEventListener('fetch', (event) => {
 
   // その他同一オリジン資産（アイコン・マニフェスト・新バージョン移行直後の資産等）はネットワーク優先＋キャッシュフォールバック
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
