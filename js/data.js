@@ -4,7 +4,7 @@
 
 export const GAME_CONFIG = {
   APP_VERSION: '1.1.0',
-  BOSS_INTERVAL: 5,
+  BOSS_INTERVAL: 10,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
   BASE_PLAYER_STATS: {
@@ -20,7 +20,7 @@ export const GAME_CONFIG = {
 };
 
 /**
- * ダンジョン難易度設定（5階層ごとにボス出現・全滅まで周回続行または帰還クリア選択可能）
+ * ダンジョン難易度設定（10階層ごとにボス出現・全滅まで周回続行または帰還クリア選択可能）
  * ※ NORMAL を 1.0 倍基準とし、プレイヤーの強化・成長に合わせて動的スケーリングも適用する
  */
 export const DIFFICULTIES = {
@@ -28,49 +28,49 @@ export const DIFFICULTIES = {
     id: 'casual',
     label: 'CASUAL',
     nameJa: 'カジュアル',
-    bossInterval: 5,
+    bossInterval: 10,
     enemyHpMul: 0.7,
     enemyAtkMul: 0.75,
     enemySpdMul: 0.9,
     gemMul: 0.6,
     playerScaleExp: { hp: 0.52, atk: 0.36, spd: 0.40 },
-    description: '5階層ごとにボス出現 ／ 敵HP 0.7倍・ATK 0.75倍・成長適応控えめで遊びやすい ／ 獲得魔石 ×0.6',
+    description: '10階層ごとにボス出現 ／ 敵HP 0.7倍・ATK 0.75倍・成長適応控えめで遊びやすい ／ 獲得魔石 ×0.6',
   },
   normal: {
     id: 'normal',
     label: 'NORMAL',
     nameJa: 'ノーマル',
-    bossInterval: 5,
+    bossInterval: 10,
     enemyHpMul: 1.0,
     enemyAtkMul: 1.0,
     enemySpdMul: 1.0,
     gemMul: 1.0,
     playerScaleExp: { hp: 0.68, atk: 0.48, spd: 0.54 },
-    description: '5階層ごとにボス出現 ／ 敵HP 1.0倍・ATK 1.0倍・成長適応ありの標準バランス ／ 獲得魔石 ×1.0',
+    description: '10階層ごとにボス出現 ／ 敵HP 1.0倍・ATK 1.0倍・成長適応ありの標準バランス ／ 獲得魔石 ×1.0',
   },
   hard: {
     id: 'hard',
     label: 'HARD',
     nameJa: 'ハード',
-    bossInterval: 5,
+    bossInterval: 10,
     enemyHpMul: 1.4,
     enemyAtkMul: 1.3,
     enemySpdMul: 1.08,
     gemMul: 1.4,
     playerScaleExp: { hp: 0.78, atk: 0.56, spd: 0.62 },
-    description: '5階層ごとにボス出現 ／ 敵HP 1.4倍・ATK 1.3倍・高成長適応の熟練者向け ／ 獲得魔石 ×1.4',
+    description: '10階層ごとにボス出現 ／ 敵HP 1.4倍・ATK 1.3倍・高成長適応の熟練者向け ／ 獲得魔石 ×1.4',
   },
   inferno: {
     id: 'inferno',
     label: 'INFERNO',
     nameJa: 'インフェルノ',
-    bossInterval: 5,
+    bossInterval: 10,
     enemyHpMul: 1.9,
     enemyAtkMul: 1.6,
     enemySpdMul: 1.16,
     gemMul: 2.0,
     playerScaleExp: { hp: 0.86, atk: 0.64, spd: 0.70 },
-    description: '5階層ごとにボス出現 ／ 敵HP 1.9倍・ATK 1.6倍・極限成長適応＆強敵護衛 ／ 獲得魔石 ×2.0',
+    description: '10階層ごとにボス出現 ／ 敵HP 1.9倍・ATK 1.6倍・極限成長適応＆強敵護衛 ／ 獲得魔石 ×2.0',
   },
 };
 
@@ -1796,7 +1796,7 @@ export const ENEMIES = {
     isBoss: false,
     roleTag: '反撃態勢',
     counterMul: 0.75,
-    description: '棘の鎧を纏う反撃型の魔物。反撃態勢中に直接攻撃すると鋭い棘で反撃してくるため、ガード・バフ・毒ダメージでやり過ごそう！',
+    description: '棘の鎧を纏う反撃型の魔物。反撃態勢中に直接攻撃した相手へ鋭い棘で反撃してくるため、ガード・バフ・毒ダメージでやり過ごそう！',
   },
   mirror_golem: {
     id: 'mirror_golem',
@@ -1810,7 +1810,7 @@ export const ENEMIES = {
     isBoss: false,
     roleTag: '鏡面反撃',
     counterMul: 0.90,
-    description: '鏡面装甲を持つ反撃型ゴーレム。鏡面反撃の構え中に直接攻撃を当てると強力な反射一撃を返してくる！',
+    description: '鏡面装甲を持つ反撃型ゴーレム。鏡面反撃の構え中に直接攻撃した相手へ強力な反射一撃を返してくる！',
   },
   goblin_summoner: {
     id: 'goblin_summoner',
@@ -1883,7 +1883,7 @@ export const ENEMIES = {
 };
 
 /**
- * 通常階層エンカウントパターン（序盤は少数敵が出やすく、階層が進むごとに複数戦・新エネミーへ段階的に増加）
+ * 通常階層エンカウントパターン（1〜9層は基礎敵中心・段階的に敵数増加、10層以降は回復・高回避・反撃・増援型エネミーが登場）
  */
 export const FLOOR_ENCOUNTERS = {
   1: [
@@ -1906,20 +1906,19 @@ export const FLOOR_ENCOUNTERS = {
   ],
   4: [
     ['golem', 'wisp'],
-    ['thorn_knight', 'goblin'],
-    ['goblin_summoner', 'slime'],
+    ['golem', 'goblin'],
+    ['golem', 'slime', 'wisp'],
     ['golem', 'goblin', 'goblin'],
-    ['thorn_knight', 'wisp', 'slime'],
+    ['goblin', 'goblin', 'wisp'],
   ],
   deep: [
-    ['golem', 'wisp', 'lifesprout'],
-    ['mirage', 'golem', 'goblin'],
-    ['mirage', 'lifesprout', 'wisp'],
-    ['thorn_knight', 'wisp', 'lifesprout'],
-    ['mirror_golem', 'mirage', 'goblin'],
-    ['goblin_summoner', 'thorn_knight', 'goblin'],
-    ['slime_mother', 'wisp', 'slime'],
-    ['golem', 'golem', 'lifesprout'],
+    ['golem', 'wisp', 'goblin'],
+    ['golem', 'golem', 'wisp'],
+    ['golem', 'goblin', 'goblin'],
+    ['golem', 'wisp', 'slime'],
+    ['goblin', 'goblin', 'wisp'],
+    ['golem', 'wisp', 'wisp'],
+    ['golem', 'golem', 'goblin'],
   ],
   abyss: [
     ['thorn_knight', 'mirage', 'lifesprout', 'wisp'],
@@ -1927,6 +1926,9 @@ export const FLOOR_ENCOUNTERS = {
     ['slime_mother', 'thorn_knight', 'mirage', 'wisp'],
     ['golem', 'mirror_golem', 'lifesprout', 'wisp'],
     ['goblin_summoner', 'slime_mother', 'mirage', 'goblin'],
+    ['golem', 'lifesprout', 'wisp', 'goblin'],
+    ['thorn_knight', 'golem', 'wisp', 'goblin'],
+    ['slime_mother', 'mirage', 'wisp', 'slime'],
   ],
 };
 
@@ -2200,32 +2202,32 @@ export const ACHIEVEMENTS = [
   },
   {
     id: 'ach_clear_floor_5',
-    title: '古竜の試練突破',
-    description: 'Floor 5（ボス階層）をクリアする',
+    title: '迷宮中層突破',
+    description: 'Floor 5 をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 5,
     unlockKind: 'milestone',
     unlockId: null,
     unlockName: '5Fクリア記念魔石',
-    unlockEffectDesc: '最初のボス階層を突破した証として魔石を獲得！',
+    unlockEffectDesc: 'Floor 5 を突破した証として魔石を獲得！',
     rewardGems: 10,
   },
   {
     id: 'ach_clear_floor_10',
-    title: '深層制覇の嚆矢',
-    description: 'Floor 10（深層ボス階層）をクリアする',
+    title: '古竜の試練突破',
+    description: 'Floor 10（ボス階層）をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 10,
     unlockKind: 'milestone',
     unlockId: null,
     unlockName: '10Fクリア記念魔石',
-    unlockEffectDesc: 'Floor 10 の強大な古竜を撃破した栄誉の報酬！',
+    unlockEffectDesc: '最初のボス階層（Floor 10）の古竜を撃破した栄誉の報酬！',
     rewardGems: 20,
   },
   {
     id: 'ach_clear_floor_15',
     title: '蒼穹の踏破者',
-    description: 'Floor 15（深層ボス階層）をクリアする',
+    description: 'Floor 15 をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 15,
     unlockKind: 'milestone',
@@ -2237,7 +2239,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_floor_20',
     title: '星海を渡る者',
-    description: 'Floor 20 をクリアする',
+    description: 'Floor 20（深層ボス階層）をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 20,
     unlockKind: 'milestone',
@@ -2877,7 +2879,8 @@ export const RELEASE_NOTES = [
     items: [
       '新レリック11種（残光の懐中時計・静寂のロザリオ・即興のダイス・諸刃の契り・背水の護符・猛毒の触媒・陽炎のマント・棘の聖印・絆の首輪・戦友の狼煙・身代わりの藁人形）と、通常スキル発動ごとに多彩な効果を得る指輪シリーズ12種を追加しました（既存「剛力のルビー」は「剛力の腕輪」へ改名）',
       'レア消費アイテム「📿 ガーネットのペンダント」を追加しました（1Tの詠唱後、召喚士は詠唱せず階層跨ぎ同行するカーバンクルを召喚。召喚士は通常のカーバンクルとは別枠でもう1体召喚でき、召喚済みならペンダントのカーバンクルがHP全快＋即行動＋3T攻撃力UPで再共鳴）。',
-      'カウンター型エネミー（棘の騎士・ミラーゴーレム）と召喚・増援型エネミー（ゴブリン召喚師・スライムマザー）を追加し、序盤は少数・深層ほど複数戦になりやすい段階的エンカウントへ刷新しました。',
+      'カウンター型エネミー（棘の騎士・ミラーゴーレム）と召喚・増援型エネミー（ゴブリン召喚師・スライムマザー）を追加し、序盤は少数・深層ほど複数戦になりやすい段階的エンカウントへ刷新しました（回復・高回避・反撃・増援型エネミーは10層以降から登場）。',
+      'ボス戦の出現間隔を 10層ごと（10F, 20F, 30F...）に変更し、ボス部屋前イベント（旅の商人・宝箱部屋）も各ボス階層の直前に出現するよう調整しました。',
       '6ジョブを調整しました：剣士『一閃』の必中を命中+20%へ変更 ／ 魔術師『クロノボルト』を単体化＆敵の連続遅延耐性を50%貫通する特性を追加 ／ 召喚士のカーバンクルをペンダント召喚より強化 ／ 奇術師『アルカナ・ミミック』の待機被ダメ-40%＆ヘイトUP＆複製技威力+20% ／ 狂戦士に1フロア1度の食いしばり＆『ギガクラッシュ』撃破時HP25%吸収を追加 ／ 司祭の超過HPに応じた『ホーリーレイ』威力UPを追加。',
       'UI・演出を改善しました：複数バフ／ダメージ同時発動時のフローティング表示を縦スタック化して重なりを解消し、PCワイド画面では左にバトル画面・右に作戦チャット＆ログを並べるコンパクトな2カラムレイアウトに対応しました。',
     ],

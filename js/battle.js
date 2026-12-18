@@ -336,7 +336,7 @@ export function computePartyAdaptiveScaling(
 ) {
   const base = GAME_CONFIG.BASE_PLAYER_STATS;
   const exps = diff?.playerScaleExp || { hp: 0.74, atk: 0.68, spd: 0.58 };
-  const interval = diff?.bossInterval || 5;
+  const interval = diff?.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
   const inCycleFloor = ((Math.max(1, floor) - 1) % interval) + 1;
 
   let offenseSum = 0;
@@ -984,7 +984,7 @@ export function createRunState(
   difficultyId = 'normal'
 ) {
   const diff = DIFFICULTIES[difficultyId] || DIFFICULTIES.normal;
-  const bossInterval = diff.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 5;
+  const bossInterval = diff.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
 
   const players = participants.map((p, idx) => createHumanPlayerObject(p, idx));
 
@@ -1361,7 +1361,7 @@ function spawnReinforcementEnemy(state, enemyKey, opts = {}) {
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
   const floor = Math.max(1, Number(state.floor) || 1);
   const floorStep = floor - 1;
-  const interval = state.bossInterval || 5;
+  const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
   const loopIndex = meta.loopIndex ?? Math.floor((floor - 1) / interval);
   const partySize = Math.max(1, getHumanPlayers(state).length);
   const preAdaptHpScale =
@@ -1440,7 +1440,7 @@ export function setupFloorBattle(state, floor) {
   state.players = getHumanPlayers(state);
 
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
-  const interval = state.bossInterval || 5;
+  const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
   const loopIndex = Math.floor((floor - 1) / interval);
   const inCycleFloor = ((floor - 1) % interval) + 1;
   const isBossFloor = floor % interval === 0;
@@ -1474,7 +1474,7 @@ export function setupFloorBattle(state, floor) {
       chosenPattern.push(loopIndex >= 2 ? 'golem' : 'goblin');
     }
   } else {
-    // 序盤(1〜2F)は少数敵、階層が深くなるほど複数戦（deep: 5〜9F、abyss: 10F〜）へ段階的増加
+    // 1〜9層は基礎敵中心（1〜2F少数→3〜4F中盤→5〜9F deep 3体）、10層以降は回復・高回避・反撃・増援型を含む abyss 4体編成
     const patterns =
       floor >= 10
         ? FLOOR_ENCOUNTERS.abyss || FLOOR_ENCOUNTERS.deep
@@ -2939,6 +2939,8 @@ function triggerEnemyCounterIfActive(state, enemy, attackerUnit, impacts = []) {
   impacts.push({
     targetId: attackerUnit.id,
     targetName: attackerUnit.name,
+    counterById: enemy.id,
+    counterByName: enemy.name,
     damage: cRes.damage,
     guarded: cRes.guarded,
     evaded: cRes.evaded,
@@ -3576,6 +3578,9 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
               isCrit: chaseCrit,
               defeated: chaseDefeated,
             });
+            if (re.alive && re.hp > 0 && re.counterStance && actor.alive && actor.hp > 0) {
+              triggerEnemyCounterIfActive(state, re, actor, impacts);
+            }
           } else {
             impacts.push({ targetId: re.id, targetName: re.name, damage: 0, missed: true });
           }
@@ -4439,11 +4444,11 @@ export function executeEnemyTurn(state) {
     impacts.push({
       targetId: actor.id,
       targetName: actor.name,
-      buffName: '⚔️反撃態勢(直接攻撃に反撃)',
+      buffName: '⚔️反撃態勢(攻撃者へ反撃)',
     });
     appendBattleLog(
       state,
-      `⚠️ ${actor.icon} ${actor.name}は『${actionName}』に入った！（次の手番まで直接攻撃すると反撃！）`,
+      `⚠️ ${actor.icon} ${actor.name}は『${actionName}』に入った！（次の手番まで直接攻撃した相手へ反撃！）`,
       'danger'
     );
   } else if (
@@ -5227,7 +5232,7 @@ function checkBattleOutcomeOrAdvance(state) {
   }
 
   if (aliveEnemies.length === 0) {
-    const interval = state.bossInterval || 5;
+    const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
     const isBossFloor = state.floor % interval === 0;
     state.maxClearedFloor = Math.max(state.maxClearedFloor || 0, state.floor);
 
@@ -5557,7 +5562,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
         'system'
       );
     } else if (shouldTriggerPreBossEvent(state)) {
-      // ボス部屋の直前（例：4F→5Fボス前）では商人または宝箱部屋が出現
+      // ボス部屋の直前（例：9F→10Fボス前）では商人または宝箱部屋が出現
       enterPreBossEvent(state);
     } else {
       setupFloorBattle(state, state.floor + 1);
@@ -5621,7 +5626,7 @@ export function computePlayerFinalGems(state, unit, returnMode = null) {
 /** 次の階層がボス部屋直前イベントの対象になるか判定する（次がボス部屋かつ直前が通常戦） */
 export function shouldTriggerPreBossEvent(state) {
   if (!state || state.lastBossReward) return false;
-  const interval = Math.max(1, Number(state.bossInterval) || GAME_CONFIG.BOSS_INTERVAL || 5);
+  const interval = Math.max(1, Number(state.bossInterval) || GAME_CONFIG.BOSS_INTERVAL || 10);
   return (Math.max(1, Number(state.floor) || 1) + 1) % interval === 0;
 }
 
@@ -5635,9 +5640,9 @@ export function getMerchantOfferCurrentPrice(offer, clientId) {
 }
 
 /** 商人オファー2種（在庫1〜3個・深層および購入数に応じて段階値上がり）を構築する */
-function buildMerchantOffers(humanPlayers, nextFloor = 5, bossInterval = 5) {
-  const interval = Math.max(1, Number(bossInterval) || GAME_CONFIG.BOSS_INTERVAL || 5);
-  const tier = Math.max(0, Math.floor((Math.max(1, Number(nextFloor) || 5) - 1) / interval));
+function buildMerchantOffers(humanPlayers, nextFloor = 10, bossInterval = 10) {
+  const interval = Math.max(1, Number(bossInterval) || GAME_CONFIG.BOSS_INTERVAL || 10);
+  const tier = Math.max(0, Math.floor((Math.max(1, Number(nextFloor) || 10) - 1) / interval));
   const tierMul = 1 + tier * 0.5;
 
   const candidates = [];

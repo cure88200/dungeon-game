@@ -3190,8 +3190,19 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
   }
 
   const remainingLogs = [...pendingLogs];
-  const emitMatchingLogs = (targetName) => {
-    if (!targetName || remainingLogs.length === 0) return;
+  const emitMatchingLogs = (targetName, imp = null) => {
+    if (remainingLogs.length === 0) return;
+    if (imp?.counterHit) {
+      const cIdx = remainingLogs.findIndex(
+        (item) => item.text.includes('反撃') && (!targetName || item.text.includes(targetName))
+      );
+      if (cIdx >= 0) {
+        const [matched] = remainingLogs.splice(cIdx, 1);
+        appendFeedItem(matched.text, matched.logType);
+        return;
+      }
+    }
+    if (!targetName) return;
     const idx = remainingLogs.findIndex((item) => item.text.includes(targetName));
     if (idx >= 0) {
       const [matched] = remainingLogs.splice(idx, 1);
@@ -3237,13 +3248,19 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
     const stepAt = speedCfg.seqActionLeadMs + idx * speedCfg.seqImpactStepMs;
     const tid = setTimeout(() => {
       applyImpactToSimUnit(simState, finalState, imp);
-      appState.sequenceFocus = {
-        actingId: ev.actorId,
-        impactFocusId: imp.targetId,
-        bannerText: `▶ ${ev.actorName}『${actionLabel}』 → ${imp.targetName}`,
-      };
+      appState.sequenceFocus = imp.counterHit
+        ? {
+            actingId: imp.counterById || ev.actorId,
+            impactFocusId: imp.targetId,
+            bannerText: `⚔️ ${imp.counterByName || '敵'}の反撃！ → ${imp.targetName}`,
+          }
+        : {
+            actingId: ev.actorId,
+            impactFocusId: imp.targetId,
+            bannerText: `▶ ${ev.actorName}『${actionLabel}』 → ${imp.targetName}`,
+          };
       renderBattleUI(simState, { suppressOverlays: true });
-      emitMatchingLogs(imp.targetName);
+      emitMatchingLogs(imp.targetName, imp);
       playSingleImpactVisual(ev, imp, idx === 0);
     }, stepAt);
     appState.sequenceTimers.push(tid);
@@ -3280,7 +3297,7 @@ function processIncomingGameState(state) {
     appState.lastSnapshotUnits = null;
     appState.lastObservedFloor = state.floor;
     handleStatProgress({ floor: state.floor });
-    const interval = state.bossInterval || 5;
+    const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
     if (
       state.floor % interval === 0 &&
       state.phase !== 'result' &&
@@ -4231,7 +4248,7 @@ function renderDifficultySelector() {
   const isGuest = net.role === 'guest';
   hostHint.textContent = isGuest
     ? 'マルチプレイの難易度はホストが決定します'
-    : '5階層ごとにボス登場 ／ 倒すごとにクリア帰還か深層続行かを選択できます';
+    : '10階層ごとにボス登場 ／ 倒すごとにクリア帰還か深層続行かを選択できます';
 
   for (const diff of Object.values(DIFFICULTIES)) {
     const isSelected = diff.id === appState.selectedDifficulty;
@@ -4786,8 +4803,8 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
     badgeItems.push({
       css: 'charge-warning-chip enemy-counter-chip',
       label: '⚔️ 反撃態勢',
-      title: '反撃態勢中（直接攻撃に反撃）',
-      desc: '次の敵の手番まで、直接攻撃を当てると強力な反撃が飛んできます。ガード・バフ・毒ダメージでやり過ごすのが安全です。',
+      title: '反撃態勢中（攻撃者へ反撃）',
+      desc: '次の敵の手番まで、直接攻撃した相手へ強力な反撃が飛んできます。ガード・バフ・毒ダメージでやり過ごすのが安全です。',
     });
   }
 
@@ -4848,7 +4865,7 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       css: 'enemy-badge-btn',
       label: `🛡️ ${tmpl?.roleTag || '反撃型'}`,
       title: 'カウンター型エネミー',
-      desc: '特定ターンに反撃態勢へ入り、直接攻撃を当てると反撃してきます。ガード・バフ・毒の持続ダメージで対処しましょう。',
+      desc: '特定ターンに反撃態勢へ入り、直接攻撃した相手へ反撃してきます。ガード・バフ・毒の持続ダメージで対処しましょう。',
     });
   } else if (eKey === 'goblin_summoner' || eKey === 'slime_mother') {
     badgeItems.push({
@@ -5248,7 +5265,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
           : `${baseDiffLabel} (適応×${curHpMul.toFixed(2)})`
         : baseDiffLabel;
   }
-  const interval = state.bossInterval || 5;
+  const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
   const isBossFloor = state.floor % interval === 0;
   const nextBossFloor = Math.ceil(state.floor / interval) * interval;
   const floorBadge = $('battle-floor-badge');
@@ -5663,7 +5680,7 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
       parts.push(`被回復量 ${Math.round(eff.healTakenMul * 100)}%`);
     }
     if (unit.isCharging) parts.push('⚠ 強撃チャージ中');
-    if (unit.counterStance) parts.push('⚔️ 反撃態勢中（直接攻撃に反撃）');
+    if (unit.counterStance) parts.push('⚔️ 反撃態勢中（直接攻撃した相手へ反撃）');
     const adapt = state?.adaptiveScaling;
     if (adapt && adapt.powerRating > 1.05) {
       const curHpX = (Number(adapt.currentHpMul ?? adapt.hpMul) || 1).toFixed(2);
@@ -6496,7 +6513,7 @@ function renderPreBossEventOverlay(state) {
 
 /** ボス討伐後の「帰還クリア or さらに潜る」選択オーバーレイ描画 */
 function renderContinueOverlay(state) {
-  const interval = state.bossInterval || 5;
+  const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
   const nextBossFloor = state.floor + interval;
   const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
   const estClearGems = computePlayerFinalGems(state, myUnit, 'boss_clear');
@@ -6690,6 +6707,7 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   } else {
     if (imp.evaded || imp.missed) sound.play('evade');
     else if (imp.invincible) sound.play('guard');
+    else if (imp.counterHit && imp.damage > 0) sound.play('enemy_hit');
     else if (imp.isCrit) sound.play('crit');
     else if (imp.heal > 0) sound.play('heal');
     else if (imp.damage > 0) sound.play(ev.sfx === 'heavy' ? 'heavy' : 'attack');
@@ -6698,8 +6716,8 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   const safeId = escapeSelector(imp.targetId);
   const unitEl = document.querySelector(`[data-unit-id="${safeId}"]`);
 
-  // 自分が敵から狙われた時の被弾・回避・無敵ブロック振動
-  if (ev.side === 'enemy' && imp.targetId === clientId) {
+  // 自分が敵から狙われた時（および反撃を受けた時）の被弾・回避・無敵ブロック振動
+  if ((ev.side === 'enemy' || imp.counterHit) && imp.targetId === clientId) {
     if (imp.evaded) {
       sound.haptic('evade');
     } else if (imp.invincible) {
@@ -6707,7 +6725,7 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
     } else if (imp.damage > 0) {
       if (imp.guarded) {
         sound.haptic('hit_guard');
-      } else if (ev.sfx === 'heavy') {
+      } else if (!imp.counterHit && ev.sfx === 'heavy') {
         sound.haptic('hit_heavy');
       } else {
         sound.haptic('hit');
@@ -6723,12 +6741,12 @@ function playSingleImpactVisual(ev, imp, playLeadAudio = false) {
   }
 
   if (imp.evaded) {
-    spawnFloatingText(unitEl, 'MISS! 回避', 'pop-evade');
+    spawnFloatingText(unitEl, imp.counterHit ? '💨 反撃回避' : 'MISS! 回避', 'pop-evade');
     return;
   }
 
   if (imp.invincible) {
-    spawnFloatingText(unitEl, '🛡️ 無敵! 0', 'pop-invincible');
+    spawnFloatingText(unitEl, imp.counterHit ? '🛡️ 反撃無効! 0' : '🛡️ 無敵! 0', 'pop-invincible');
     return;
   }
 

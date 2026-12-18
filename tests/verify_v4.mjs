@@ -97,23 +97,26 @@ loopRun.players[0].baseMaxHp = 9999;
 loopRun.players[0].baseSpd = 999;
 loopRun.players[0].hp = 9999;
 
-// 1F -> 5Fボス撃破 -> 6F深層へ続行 -> 10Fボス撃破 -> クリア帰還までシミュレーション
+// 1F -> 10Fボス撃破 -> 11F深層へ続行 -> 20Fボス撃破 -> クリア帰還までシミュレーション
 let guardLoop = 0;
-let sawFloor5Boss = false;
 let sawFloor10Boss = false;
-let choseContinueAt5 = false;
+let sawFloor20Boss = false;
+let choseContinueAt10 = false;
 let preBossEventCount = 0;
 
-while (loopRun.phase !== 'result' && guardLoop < 300) {
+while (loopRun.phase !== 'result' && guardLoop < 600) {
   guardLoop += 1;
   if (loopRun.phase === 'battle') {
-    if (loopRun.floor === 5 && loopRun.enemies.some((e) => e.isBoss)) {
-      sawFloor5Boss = true;
-      // 階層スケーリングで1Fより5FボスのHPが圧倒的に高いことを確認
-      assert.ok(loopRun.enemies[0].maxHp > floor1EnemyHp * 3);
+    if (loopRun.floor === 5) {
+      assert.equal(loopRun.enemies.some((e) => e.isBoss), false, 'Floor 5 は通常階層であること');
     }
     if (loopRun.floor === 10 && loopRun.enemies.some((e) => e.isBoss)) {
       sawFloor10Boss = true;
+      // 階層スケーリングで1Fより10FボスのHPが圧倒的に高いことを確認
+      assert.ok(loopRun.enemies[0].maxHp > floor1EnemyHp * 3);
+    }
+    if (loopRun.floor === 20 && loopRun.enemies.some((e) => e.isBoss)) {
+      sawFloor20Boss = true;
       assert.ok(loopRun.enemies[0].name.includes('深度Lv.2'), '2周目ボスに深度表記が付くこと');
     }
 
@@ -124,7 +127,7 @@ while (loopRun.phase !== 'result' && guardLoop < 300) {
       battleMod.executePlayerAction(loopRun, 'P1', 'slash', aliveEnemy.id);
     }
   } else if (loopRun.phase === 'reward') {
-    if (loopRun.floor === 5 || loopRun.floor === 10) {
+    if (loopRun.floor === 10 || loopRun.floor === 20) {
       assert.equal(loopRun.lastBossReward, true, 'ボス階撃破後はボスレアドロップ枠になること');
       assert.equal(loopRun.rewardChoices.P1[0].isBossDrop, true);
     }
@@ -132,30 +135,30 @@ while (loopRun.phase !== 'result' && guardLoop < 300) {
   } else if (loopRun.phase === 'pre_boss_event') {
     preBossEventCount += 1;
     assert.ok(
-      loopRun.floor === 4 || loopRun.floor === 9,
-      `ボス直前イベントは4F/9Fクリア時に発生すること (floor=${loopRun.floor})`
+      loopRun.floor === 9 || loopRun.floor === 19,
+      `ボス直前イベントは9F/19Fクリア時に発生すること (floor=${loopRun.floor})`
     );
     battleMod.finishPreBossEvent(loopRun, 'P1');
   } else if (loopRun.phase === 'continue_choice') {
-    if (!choseContinueAt5 && loopRun.floor === 5) {
-      choseContinueAt5 = true;
+    if (!choseContinueAt10 && loopRun.floor === 10) {
+      choseContinueAt10 = true;
       battleMod.chooseContinueOrClear(loopRun, 'P1', 'continue', true);
       assert.equal(loopRun.phase, 'battle');
-      assert.equal(loopRun.floor, 6, '深層続行でFloor 6へ進むこと');
+      assert.equal(loopRun.floor, 11, '深層続行でFloor 11へ進むこと');
     } else {
       battleMod.chooseContinueOrClear(loopRun, 'P1', 'clear', true);
     }
   }
 }
 
-assert.equal(preBossEventCount, 2, '5F直前と10F直前の2回イベント部屋を経由すること');
-assert.equal(sawFloor5Boss, true, 'Floor 5でボスが出現したこと');
-assert.equal(sawFloor10Boss, true, '深層続行後のFloor 10で2体目のボスが出現したこと');
+assert.equal(preBossEventCount, 2, '10F直前と20F直前の2回イベント部屋を経由すること');
+assert.equal(sawFloor10Boss, true, 'Floor 10でボスが出現したこと');
+assert.equal(sawFloor20Boss, true, '深層続行後のFloor 20で2体目のボスが出現したこと');
 assert.equal(loopRun.phase, 'result');
 assert.equal(loopRun.resultSummary.victory, true);
-assert.equal(loopRun.resultSummary.reachedFloor, 10);
+assert.equal(loopRun.resultSummary.reachedFloor, 20);
 assert.equal(loopRun.resultSummary.bossesDefeated, 2);
-console.log('✅ 階層敵スケーリング・5F毎ボス・レアドロップ・深層続行/帰還選択ループ検証合格');
+console.log('✅ 階層敵スケーリング・10F毎ボス・レアドロップ・深層続行/帰還選択ループ検証合格');
 
 // 4. スマホ振動メソッド安全性テスト
 sound.haptic('turn');

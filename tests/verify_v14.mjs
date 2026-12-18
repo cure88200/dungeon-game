@@ -2210,7 +2210,7 @@ for (const txt of [dataRaw, html, readme]) {
     runI.enemies = [
       { ...sproutE, id: 'E-LAST', alive: true, hp: 1, maxHp: 100, baseSpd: 1, gauge: 0 },
     ];
-    runI.floor = 5;
+    runI.floor = 10; // ボス階層報酬
     runI.activeUnitId = sActor.id;
     sActor.gauge = 100;
     pActor.gauge = 0;
@@ -2453,14 +2453,28 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(normalFlowState.phase, 'battle', '1F->2Fでは通常戦闘へ直行すること');
   assert.equal(normalFlowState.floor, 2, '2Fへ進んでいること');
 
-  // 38-2: ボス直前 (4F -> 5Fボス前) では必ず pre_boss_event へ遷移し、merchant / chest 両方が出ること
+  // 38-2: ボス直前 (9F -> 10Fボス前) では必ず pre_boss_event へ遷移し、merchant / chest 両方が出ること（4F->5Fは通常戦闘へ直行）
+  const floor4State = battleMod.createRunState([hostP], [], {}, 'normal');
+  floor4State.floor = 4;
+  floor4State.maxClearedFloor = 4;
+  floor4State.lastBossReward = false;
+  floor4State.phase = 'reward';
+  floor4State.rewardChoices = {
+    pb_host: [{ kind: 'relic', id: 'relic_whetstone', name: '研ぎ石', icon: '🪨', rarity: 'common', description: 'ATK+10%' }],
+  };
+  floor4State.rewardSelections = {};
+  battleMod.selectPlayerReward(floor4State, 'pb_host', 0);
+  assert.equal(floor4State.phase, 'battle', '4F報酬完了後はボス前イベントに入らず5F通常戦へ直行すること');
+  assert.equal(floor4State.floor, 5, '4F->5Fへ進んでいること');
+  assert.equal(floor4State.enemies.some((e) => e.isBoss), false, 'Floor 5はボス階ではないこと');
+
   let sawMerchant = false;
   let sawChest = false;
   for (let trial = 0; trial < 40 && !(sawMerchant && sawChest); trial++) {
     const preState = battleMod.createRunState([hostP], [], {}, 'normal');
-    preState.floor = 4;
-    preState.maxClearedFloor = 4;
-    preState.runStats.kills = 10;
+    preState.floor = 9;
+    preState.maxClearedFloor = 9;
+    preState.runStats.kills = 20;
     preState.lastBossReward = false;
     preState.phase = 'reward';
     preState.rewardChoices = {
@@ -2468,7 +2482,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     };
     preState.rewardSelections = {};
     battleMod.selectPlayerReward(preState, 'pb_host', 0);
-    assert.equal(preState.phase, 'pre_boss_event', '4F報酬完了後にボス前イベントフェーズへ入ること');
+    assert.equal(preState.phase, 'pre_boss_event', '9F報酬完了後にボス前イベントフェーズへ入ること');
     assert.ok(
       preState.preBossEvent?.kind === 'merchant' || preState.preBossEvent?.kind === 'chest',
       '商人か宝箱部屋のどちらかが出現すること'
@@ -2480,9 +2494,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 38-3: 旅の商人（品揃え2種・在庫1〜3個・取得魔石で買い物・持ち帰り不可＆上限超スタック・マルチ同期）
   const mState = battleMod.createRunState([hostP, guestP], [], {}, 'normal');
-  mState.floor = 4;
-  mState.maxClearedFloor = 4;
-  mState.runStats.kills = 12; // 4*2 + 12 = ◆20 取得済み
+  mState.floor = 9;
+  mState.maxClearedFloor = 9;
+  mState.runStats.kills = 20;
   battleMod.enterPreBossEvent(mState, 'merchant');
   assert.equal(mState.phase, 'pre_boss_event');
   assert.equal(mState.preBossEvent.kind, 'merchant');
@@ -2497,7 +2511,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   const hostBeforeGems = battleMod.getAvailableRunGems(mState, 'pb_host');
   const guestBeforeGems = battleMod.getAvailableRunGems(mState, 'pb_guest');
-  assert.ok(hostBeforeGems >= 18, `4F到達時に十分な探索魔石を取得していること (got ${hostBeforeGems})`);
+  assert.ok(hostBeforeGems >= 18, `9F到達時に十分な探索魔石を取得していること (got ${hostBeforeGems})`);
 
   // 在庫限界まで購入して在庫0売り切れ＆探索内スタック＆持ち帰り対象外を確認
   const firstOffer = mState.preBossEvent.offers[0];
@@ -2547,20 +2561,20 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     '別メンバーの購入価格までは値上がりしないこと'
   );
 
-  // 深層 (9F->10F前, 14F->15F前) では商人の基本価格も段々と高くなること
-  const deepState10 = battleMod.createRunState([hostP], [], {}, 'normal');
-  deepState10.floor = 9;
-  battleMod.enterPreBossEvent(deepState10, 'merchant');
-  const deepState15 = battleMod.createRunState([hostP], [], {}, 'normal');
-  deepState15.floor = 14;
-  battleMod.enterPreBossEvent(deepState15, 'merchant');
-  for (const off10 of deepState10.preBossEvent.offers) {
-    const cfgBase = dataMod.MERCHANT_OFFER_CONFIG[off10.itemId].price;
-    assert.ok(off10.basePrice > cfgBase, `10F前商人は5F前より高額になること (${off10.itemId}: ${cfgBase} -> ${off10.basePrice})`);
+  // 深層 (19F->20F前, 29F->30F前) では商人の基本価格も段々と高くなること
+  const deepState20 = battleMod.createRunState([hostP], [], {}, 'normal');
+  deepState20.floor = 19;
+  battleMod.enterPreBossEvent(deepState20, 'merchant');
+  const deepState30 = battleMod.createRunState([hostP], [], {}, 'normal');
+  deepState30.floor = 29;
+  battleMod.enterPreBossEvent(deepState30, 'merchant');
+  for (const off20 of deepState20.preBossEvent.offers) {
+    const cfgBase = dataMod.MERCHANT_OFFER_CONFIG[off20.itemId].price;
+    assert.ok(off20.basePrice > cfgBase, `20F前商人は10F前より高額になること (${off20.itemId}: ${cfgBase} -> ${off20.basePrice})`);
   }
-  for (const off15 of deepState15.preBossEvent.offers) {
-    const cfgBase = dataMod.MERCHANT_OFFER_CONFIG[off15.itemId].price;
-    assert.ok(off15.basePrice >= Math.round(cfgBase * 2), `15F前商人はさらに高額になること (${off15.itemId}: ${off15.basePrice})`);
+  for (const off30 of deepState30.preBossEvent.offers) {
+    const cfgBase = dataMod.MERCHANT_OFFER_CONFIG[off30.itemId].price;
+    assert.ok(off30.basePrice >= Math.round(cfgBase * 2), `30F前商人はさらに高額になること (${off30.itemId}: ${off30.basePrice})`);
   }
   assert.equal(
     battleMod.getAvailableRunGems(mState, 'pb_guest'),
@@ -2572,15 +2586,15 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   const poorBuy = battleMod.buyPreBossMerchantItem(mState, 'pb_guest', 0);
   assert.equal(poorBuy.ok, false, '探索魔石不足時は商人から購入できないこと');
 
-  // ホストだけ完了してもまだ次階層へ進まず、両者完了で5Fボス戦へ進む
+  // ホストだけ完了してもまだ次階層へ進まず、両者完了で10Fボス戦へ進む
   const doneHost = battleMod.finishPreBossEvent(mState, 'pb_host');
   assert.ok(doneHost.ok && !doneHost.allDone, '片方完了だけではまだボスへ進まないこと');
   assert.equal(mState.phase, 'pre_boss_event');
   const doneGuest = battleMod.finishPreBossEvent(mState, 'pb_guest');
   assert.ok(doneGuest.ok && doneGuest.allDone, '全員完了で進行すること');
-  assert.equal(mState.phase, 'battle', '全員完了後に5Fバトルへ突入すること');
-  assert.equal(mState.floor, 5, 'ボス階 Floor 5 へ到達していること');
-  assert.ok(mState.enemies.some((e) => e.isBoss), 'Floor 5 にボスが出現していること');
+  assert.equal(mState.phase, 'battle', '全員完了後に10Fバトルへ突入すること');
+  assert.equal(mState.floor, 10, 'ボス階 Floor 10 へ到達していること');
+  assert.ok(mState.enemies.some((e) => e.isBoss), 'Floor 10 にボスが出現していること');
 
   // 帰還清算計算で消費魔石が控除され、0未満にはならないこと
   const hostClearGems = battleMod.computePlayerFinalGems(mState, hostUnit, 'boss_clear');
@@ -2595,9 +2609,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 38-4: 宝箱部屋（魔石消費レア箱・無料レアor空箱・無料完全ランダム箱）の検証
   const cState = battleMod.createRunState([hostP], [], {}, 'normal');
-  cState.floor = 4;
-  cState.maxClearedFloor = 4;
-  cState.runStats.kills = 12;
+  cState.floor = 9;
+  cState.maxClearedFloor = 9;
+  cState.runStats.kills = 20;
   battleMod.enterPreBossEvent(cState, 'chest');
   assert.equal(cState.phase, 'pre_boss_event');
   assert.equal(cState.preBossEvent.kind, 'chest');
@@ -3053,34 +3067,51 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(adapt.currentAtkMul, adapt.atkMul, '最終ATK適応倍率が目標値と一致すること');
   assert.equal(adapt.currentSpdMul, adapt.spdMul, '最終SPD適応倍率が目標値と一致すること');
 
-  // B. 回復敵(lifesprout)・高回避敵(mirage)は階層5以降のみ出現
-  for (const fl of [1, 2, 3, 4]) {
-    const pool = (dataMod.FLOOR_ENCOUNTERS[fl] || []).flat();
-    assert.equal(pool.includes('lifesprout'), false, `FLOOR_ENCOUNTERS[${fl}] に lifesprout が含まれないこと`);
-    assert.equal(pool.includes('mirage'), false, `FLOOR_ENCOUNTERS[${fl}] に mirage が含まれないこと`);
+  // B. 回復敵(lifesprout)・高回避敵(mirage)・反撃敵(thorn_knight/mirror_golem)・増援敵(goblin_summoner/slime_mother)は階層10以降のみ出現
+  const specialFloor10PlusEnemies = [
+    'lifesprout',
+    'mirage',
+    'thorn_knight',
+    'mirror_golem',
+    'goblin_summoner',
+    'slime_mother',
+  ];
+  for (const key of [1, 2, 3, 4, 'deep']) {
+    const pool = (dataMod.FLOOR_ENCOUNTERS[key] || []).flat();
+    for (const spKey of specialFloor10PlusEnemies) {
+      assert.equal(
+        pool.includes(spKey),
+        false,
+        `FLOOR_ENCOUNTERS[${key}] (1〜9層) に ${spKey} が含まれないこと`
+      );
+    }
   }
-  const deepPool = (dataMod.FLOOR_ENCOUNTERS.deep || []).flat();
-  assert.ok(deepPool.includes('lifesprout') && deepPool.includes('mirage'), 'deep テーブルに両敵が含まれること');
+  const abyssPool = (dataMod.FLOOR_ENCOUNTERS.abyss || []).flat();
+  for (const spKey of specialFloor10PlusEnemies) {
+    assert.ok(abyssPool.includes(spKey), `abyss(10層以降) テーブルに ${spKey} が含まれること`);
+  }
 
   const testRun = battleMod.createRunState([vetProf], [], {}, 'normal');
-  for (let fl = 1; fl <= 4; fl++) {
+  for (let fl = 1; fl <= 9; fl++) {
     for (let trial = 0; trial < 25; trial++) {
       battleMod.setupFloorBattle(testRun, fl);
       const keys = testRun.enemies.map((e) => e.enemyKey);
-      assert.equal(keys.includes('lifesprout'), false, `${fl}F抽選に回復敵が出ないこと`);
-      assert.equal(keys.includes('mirage'), false, `${fl}F抽選に高回避敵が出ないこと`);
+      for (const spKey of specialFloor10PlusEnemies) {
+        assert.equal(keys.includes(spKey), false, `${fl}F抽選に ${spKey} が出ないこと`);
+      }
     }
   }
-  const seen5Plus = new Set();
-  testRun.bossInterval = 99; // 5F以降の非ボス抽選を直接試行
-  for (let trial = 0; trial < 45; trial++) {
-    battleMod.setupFloorBattle(testRun, 5);
-    testRun.enemies.forEach((e) => seen5Plus.add(e.enemyKey));
+  const seen10Plus = new Set();
+  for (let trial = 0; trial < 80; trial++) {
+    battleMod.setupFloorBattle(testRun, 11);
+    testRun.enemies.forEach((e) => seen10Plus.add(e.enemyKey));
   }
-  assert.ok(
-    seen5Plus.has('lifesprout') && seen5Plus.has('mirage'),
-    `階層5以降では回復敵と高回避敵が出現すること (seen=${[...seen5Plus].join(',')})`
-  );
+  for (const spKey of specialFloor10PlusEnemies) {
+    assert.ok(
+      seen10Plus.has(spKey),
+      `階層10以降(11F抽選)では ${spKey} が出現すること (seen=${[...seen10Plus].join(',')})`
+    );
+  }
 
   // C. アサシンのヘビースマッシュ廃止＆毒持続ダメージスキル（ヴェノムエッジ）検証
   const assassinSkills = dataMod.JOBS.shadowrunner.starterSkills;
@@ -3885,8 +3916,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(run1.phase, 'battle', 'ホストが選択した瞬間に次階層へ進むこと');
   assert.equal(run1.floor, 2);
 
-  // 48-2. Floor 4 報酬→ボス部屋前イベント(pre_boss_event) への連鎖遷移でも代理中ゲストが自動代行されること
-  battleMod.setupFloorBattle(run1, 4);
+  // 48-2. Floor 9 報酬→ボス部屋前イベント(pre_boss_event) への連鎖遷移でも代理中ゲストが自動代行されること
+  battleMod.setupFloorBattle(run1, 9);
   run1.enemies.forEach((e, idx) => {
     if (idx === 0) {
       e.hp = 1;
@@ -3913,8 +3944,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   const hostProceed4 = battleMod.finishPreBossEvent(run1, 'H-PX');
   assert.equal(hostProceed4.ok, true);
   assert.equal(hostProceed4.allDone, true);
-  assert.equal(run1.phase, 'battle', 'ホスト準備完了で即5Fボス戦へ進むこと');
-  assert.equal(run1.floor, 5);
+  assert.equal(run1.phase, 'battle', 'ホスト準備完了で即10Fボス戦へ進むこと');
+  assert.equal(run1.floor, 10);
 
   // 48-3. 選択肢が空のエッジケースでも代理進行がデッドロックせずスキップ完了すること
   run1.phase = 'reward';
@@ -4619,22 +4650,41 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(smPendantFloor2 && smPendantFloor2.alive, '召喚士のガーネットのペンダントのカーバンクルも次階層へ引き継がれること');
     assert.ok(smNormalFloor2 && smNormalFloor2.alive, '次階層でも召喚士自身の通常カーバンクルが別枠で自動召喚されること');
 
-    // 51-5. カウンター型エネミー ＆ 召喚・増援型エネミー ＆ 階層別敵数スケーリング
+    // 51-5. カウンター型エネミー（攻撃した相手へ確実に反撃） ＆ 召喚・増援型エネミー ＆ 階層別敵数スケーリング ＆ 10層ごとボス更新履歴
+    assert.equal(dataMod.GAME_CONFIG.BOSS_INTERVAL, 10, 'GAME_CONFIG.BOSS_INTERVAL が10であること');
+    for (const d of Object.values(dataMod.DIFFICULTIES)) {
+      assert.equal(d.bossInterval, 10, `難易度 ${d.id} の bossInterval が10であること`);
+    }
+    const v110NoteForBoss = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
+    assert.ok(
+      v110NoteForBoss && v110NoteForBoss.items.some((s) => s.includes('ボス戦') && s.includes('10層ごと')),
+      'v1.1.0 更新履歴にボス戦10層ごと変更が記載されていること'
+    );
     assert.ok(dataMod.FLOOR_ENCOUNTERS[1].every((pat) => pat.length <= 2), '1Fは最大2体以下であること');
     assert.ok(dataMod.FLOOR_ENCOUNTERS.deep.every((pat) => pat.length === 3), 'deep(5〜9F)は3体編成であること');
     assert.ok(dataMod.FLOOR_ENCOUNTERS.abyss.every((pat) => pat.length === 4), 'abyss(10F〜)は4体編成であること');
 
     const aiRun = battleMod.createRunState(
-      [{ clientId: 'AI-1', name: '検証暗殺者', jobId: 'shadowrunner', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } }],
+      [
+        { clientId: 'AI-1', name: '検証暗殺者', jobId: 'shadowrunner', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+        { clientId: 'AI-2', name: '検証騎士', jobId: 'aegisknight', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+        { clientId: 'AI-3', name: '検証召喚士', jobId: 'summoner', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } },
+      ],
       [],
       {},
       'normal'
     );
-    const aHero = aiRun.players[0];
-    aHero.baseEvadeRate = 0;
-    aHero.baseAccuracy = 2.0;
-    aHero.hp = 500;
-    aHero.maxHp = 500;
+    const aHero = aiRun.players.find((p) => p.clientId === 'AI-1');
+    const aKnight = aiRun.players.find((p) => p.clientId === 'AI-2');
+    const aSummon = aiRun.players.find((p) => p.isSummon && p.ownerId === aiRun.players.find((x) => x.clientId === 'AI-3').id);
+    for (const u of [aHero, aKnight, aSummon]) {
+      u.baseEvadeRate = 0;
+      u.baseAccuracy = 2.0;
+      u.hp = 500;
+      u.maxHp = 500;
+    }
+    // 騎士が挑発バフを持っていても、暗殺者が攻撃したときの反撃は暗殺者本人に返ること
+    aKnight.buffs.push({ type: 'invincible_taunt', name: '聖盾挑発', taunt: true, turns: 2 });
     aiRun.enemies = [
       {
         id: 'E-THORN',
@@ -4683,12 +4733,32 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     aiRun.activeUnitId = 'E-THORN';
     battleMod.executeEnemyTurn(aiRun);
     assert.equal(aiRun.enemies[0].counterStance, true, '棘の騎士が1T目に反撃態勢へ入ること');
-    // 直接攻撃すると反撃ダメージを受ける
+    // 暗殺者が直接攻撃 -> 挑発騎士や召喚獣ではなく攻撃した暗殺者本人へ反撃すること
     const hpBeforeCounter = aHero.hp;
+    const knightHpBefore = aKnight.hp;
+    const summonHpBefore = aSummon.hp;
     aiRun.activeUnitId = aHero.id;
     aHero.gauge = 100;
-    battleMod.executePlayerAction(aiRun, aHero.clientId, 'twin_fang', 'E-THORN');
-    assert.ok(aHero.hp < hpBeforeCounter, '反撃態勢中の敵へ直接攻撃すると反撃ダメージを受けること');
+    const counterActRes = battleMod.executePlayerAction(aiRun, aHero.clientId, 'twin_fang', 'E-THORN');
+    assert.ok(aHero.hp < hpBeforeCounter, '反撃態勢中の敵へ直接攻撃すると攻撃した本人へ反撃ダメージが返ること');
+    assert.equal(aKnight.hp, knightHpBefore, '攻撃していない挑発騎士には反撃が飛ばないこと');
+    assert.equal(aSummon.hp, summonHpBefore, '攻撃していない召喚獣には反撃が飛ばないこと');
+    const cImp = counterActRes.event.impacts.find((i) => i.counterHit);
+    assert.ok(
+      cImp && cImp.targetId === aHero.id && cImp.counterById === 'E-THORN',
+      '反撃インパクトに攻撃者 targetId と反撃元 counterById が記録されること'
+    );
+    // 召喚獣が直接攻撃 -> 攻撃した召喚獣本人へ反撃すること
+    const heroHpAfter1 = aHero.hp;
+    aiRun.enemies[1].alive = false;
+    aiRun.enemies[1].hp = 0; // 召喚獣が確実に棘の騎士を攻撃するようにする
+    aiRun.activeUnitId = aSummon.id;
+    aSummon.gauge = 100;
+    battleMod.executeSummonTurn(aiRun);
+    assert.ok(aSummon.hp < summonHpBefore, '召喚獣が攻撃したときは召喚獣本人へ反撃が返ること');
+    assert.equal(aHero.hp, heroHpAfter1, '召喚獣の攻撃に対する反撃が他メンバーへ飛ばないこと');
+    aiRun.enemies[1].alive = true;
+    aiRun.enemies[1].hp = 2000;
     // ゴブリン召喚師 1T目 -> ゴブリン子分を増援召喚
     const countBeforeSummon = aiRun.enemies.length;
     aiRun.activeUnitId = 'E-GSUM';
