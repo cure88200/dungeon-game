@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.0', 'APP_VERSION が 1.1.0 であること');
-assert.ok(html.includes('v1.1.0'), 'index.html に v1.1.0 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.0'), 'CSSキャッシュバスターが v1.1.0 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.0'), 'JSキャッシュバスターが v1.1.0 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.1', 'APP_VERSION が 1.1.1 であること');
+assert.ok(html.includes('v1.1.1'), 'index.html に v1.1.1 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.1'), 'CSSキャッシュバスターが v1.1.1 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.1'), 'JSキャッシュバスターが v1.1.1 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.0)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.1)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.0', `${file} のモジュールインポートバージョンが 1.1.0 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.1', `${file} のモジュールインポートバージョンが 1.1.1 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.0)
-assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 18, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.0', '最新リリースノートが 1.1.0 であること');
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.1)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 19, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.1', '最新リリースノートが 1.1.1 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4845,25 +4845,26 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
       `150%オーバーヒール時のホーリーレイ威力(${overDmg})が通常時(${normalDmg})より約+60%上昇すること`
     );
 
-    // 51-7. UI・レイアウト・PWA（フローティング縦積み上げ・PC 2カラム・SW 1.1.0・更新履歴）
+    // 51-7. UI・レイアウト・PWA（フローティング縦積み上げ・PC 2カラム・更新履歴）
     assert.ok(css.includes('--pop-stack: 0;'), 'CSSに --pop-stack 変数が定義されていること');
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 1080px)') && css.includes('grid-template-columns: minmax(0, 1fr) 350px'), 'PCワイド画面向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.0'"), 'sw.js のバージョンが 1.1.0 であること');
-    assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.0', '最新更新履歴が 1.1.0 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.1'"), 'sw.js のバージョンが 1.1.1 であること');
+    const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
+    assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
-      dataMod.RELEASE_NOTES[0].title,
+      v110NoteCheck.title,
       '大型アップデート：新レリック23種・新エネミー・ジョブ＆UI刷新',
       'v1.1.0のアップデートタイトルが指定文言であること'
     );
     assert.equal(
-      dataMod.RELEASE_NOTES[0].items.some((s) => s.includes('誕生石') || s.includes('十二の星環')),
+      v110NoteCheck.items.some((s) => s.includes('誕生石') || s.includes('十二の星環')),
       false,
       'v1.1.0の更新履歴に誕生石や十二の星環の記載が含まれないこと'
     );
     assert.equal(
-      dataMod.RELEASE_NOTES[0].items[0],
+      v110NoteCheck.items[0],
       '新レリック11種（残光の懐中時計・静寂のロザリオ・即興のダイス・諸刃の契り・背水の護符・猛毒の触媒・陽炎のマント・棘の聖印・絆の首輪・戦友の狼煙・身代わりの藁人形）と、通常スキル発動ごとに多彩な効果を得る指輪シリーズ12種を追加しました（既存「剛力のルビー」は「剛力の腕輪」へ改名）',
       'v1.1.0の更新履歴1項目目が指定文言であること'
     );
@@ -4881,4 +4882,246 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   }
 }
 
-console.log('✅ v1.1.0 大型アップデート（採用38項目）を含む全検証に完全合格しました！');
+// 52. v1.1.1 マルチプレイ元キャラ復帰・追いつきレリック2回獲得・ソロ中ルーム開放 総合検証
+{
+  const networkMod = await import(pathToFileURL(path.join(ROOT, 'js/network.js')).href);
+
+  // 52-1. 永続クライアントID & 直近ルームセッション保存
+  localStorage.clear();
+  sessionStorage.clear();
+  const deviceId1 = storageMod.getPersistentClientId(false);
+  const deviceId2 = storageMod.getPersistentClientId(false);
+  assert.ok(deviceId1.startsWith('D-'), '永続クライアントIDが D- 接頭辞で発行されること');
+  assert.equal(deviceId1, deviceId2, '永続クライアントIDが再読込後も安定すること');
+
+  const guestTabId = storageMod.getPersistentClientId(true);
+  assert.notEqual(guestTabId, deviceId1, '2窓テストタブでは永続IDではなくセッション独立IDが使われること');
+
+  storageMod.saveLastRoomSession('ab12cd34', 'C-OLDGUEST', 'RUN-999');
+  const loadedRoom = storageMod.loadLastRoomSession('AB12CD34');
+  assert.ok(loadedRoom && loadedRoom.clientId === 'C-OLDGUEST' && loadedRoom.runId === 'RUN-999', '直近ルームセッションが大文字小文字非依存で復元できること');
+  assert.equal(storageMod.loadLastRoomSession('OTHER999'), null, '別ルームIDでは一致しないこと');
+  storageMod.clearLastRoomSession('OTHER999');
+  assert.ok(storageMod.loadLastRoomSession('AB12CD34'), '別ルームIDでのクリアは対象セッションを消さないこと');
+  storageMod.clearLastRoomSession('AB12CD34');
+  assert.equal(storageMod.loadLastRoomSession('AB12CD34'), null, '一致ルームIDでセッションをクリアできること');
+
+  // 52-2. findRejoinParticipantIndex & remapClientIdInRunState & NetworkManager.detachGuestConnection
+  const mockParts = [
+    { clientId: 'H-1', deviceClientId: 'D-HOST', isHost: true, disconnected: false },
+    { clientId: 'G-OLD', deviceClientId: 'D-GUEST1', isHost: false, disconnected: true },
+    { clientId: 'G-ACTIVE', deviceClientId: 'D-GUEST2', isHost: false, disconnected: false },
+  ];
+  assert.equal(
+    battleMod.findRejoinParticipantIndex(mockParts, { clientId: 'G-ACTIVE', deviceClientId: 'D-OTHER', isInDungeon: true }),
+    2,
+    '完全一致する clientId が最優先でマッチすること'
+  );
+  assert.equal(
+    battleMod.findRejoinParticipantIndex(mockParts, { clientId: 'G-NEW', resumeClientId: 'G-OLD', deviceClientId: 'D-OTHER', isInDungeon: true }),
+    1,
+    'resumeClientId 一致で抜けたゲスト枠にマッチすること'
+  );
+  assert.equal(
+    battleMod.findRejoinParticipantIndex(mockParts, { clientId: 'G-NEW2', resumeClientId: 'H-1', deviceClientId: 'D-HOST', isInDungeon: true }),
+    -1,
+    'ホスト枠は resumeClientId / deviceClientId で誤乗っ取りされないこと'
+  );
+  assert.equal(
+    battleMod.findRejoinParticipantIndex(mockParts, { clientId: 'G-NEW3', deviceClientId: 'D-GUEST1', isInDungeon: true }),
+    1,
+    '切断済みゲスト枠に永続 deviceClientId で復帰マッチすること'
+  );
+  assert.equal(
+    battleMod.findRejoinParticipantIndex(mockParts, { clientId: 'G-NEW4', deviceClientId: 'D-GUEST2', isInDungeon: true, isGuestTestTab: false }),
+    2,
+    'ラン中にWebRTC切断検知前の即再接続でも非テストタブなら deviceClientId で元キャラ復帰できること'
+  );
+  assert.equal(
+    battleMod.findRejoinParticipantIndex(mockParts, { clientId: 'G-NEW5', deviceClientId: 'D-GUEST2', isInDungeon: true, isGuestTestTab: true }),
+    -1,
+    '2窓テストタブでは非切断のアクティブ枠へ誤合流しないこと'
+  );
+
+  // remapClientIdInRunState が召喚の ownerClientId・追いつきマップ・イベントIDまで漏れなく付け替えること
+  const allUnlocks = dataMod.getInitialUnlockedIds();
+  const hProf = { clientId: 'HOST-1', name: 'ホスト', avatar: '🛡️', jobId: 'aegisknight', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 } };
+  const gProf = { clientId: 'GUEST-OLD', name: '召喚ゲスト', avatar: '🔮', jobId: 'summoner', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 } };
+  const remapRun = battleMod.createRunState([hProf, gProf], allUnlocks, {}, 'normal');
+  const summonUnit = remapRun.players.find((u) => u.isSummon);
+  assert.ok(summonUnit, '召喚士のカーバンクルが生成されていること');
+  remapRun.rewardPicksTotal = { 'HOST-1': 1, 'GUEST-OLD': 2 };
+  remapRun.rewardPicksDone = { 'HOST-1': 0, 'GUEST-OLD': 1 };
+  remapRun.rewardPickHistory = { 'HOST-1': [], 'GUEST-OLD': [{ kind: 'relic', id: 'rusty_dagger', name: '錆びた短剣', icon: '🗡️' }] };
+  remapRun.lastActionEvent = { actorId: 'GUEST-OLD', actorClientId: 'GUEST-OLD', impacts: [] };
+  remapRun.floorTransitionEvent = { heals: [{ id: 'GUEST-OLD', heal: 10 }] };
+
+  const remapped = battleMod.remapClientIdInRunState(remapRun, 'GUEST-OLD', 'GUEST-NEW');
+  assert.equal(remapped, remapRun, 'remapClientIdInRunState が更新済み state を返すこと');
+  const remappedGuest = remapRun.players.find((u) => !u.isSummon && u.clientId === 'GUEST-NEW');
+  assert.ok(remappedGuest && remappedGuest.id === 'GUEST-NEW', 'ゲストの clientId と id が新IDへ付け替わること');
+  assert.equal(summonUnit.ownerId, 'GUEST-NEW', '召喚ユニットの ownerId が新IDへ付け替わること');
+  assert.equal(summonUnit.ownerClientId, 'GUEST-NEW', '召喚ユニットの ownerClientId が新IDへ付け替わること');
+  assert.equal(remapRun.rewardPicksTotal['GUEST-NEW'], 2, 'rewardPicksTotal のキーが新IDへ付け替わること');
+  assert.equal(remapRun.rewardPicksDone['GUEST-NEW'], 1, 'rewardPicksDone のキーが新IDへ付け替わること');
+  assert.equal(remapRun.rewardPickHistory['GUEST-NEW'].length, 1, 'rewardPickHistory のキーが新IDへ付け替わること');
+  assert.equal(remapRun.lastActionEvent.actorClientId, 'GUEST-NEW', 'lastActionEvent.actorClientId が新IDへ付け替わること');
+  assert.equal(remapRun.floorTransitionEvent.heals[0].id, 'GUEST-NEW', 'floorTransitionEvent.heals のIDが新IDへ付け替わること');
+
+  // NetworkManager.detachGuestConnection が切断コールバックを発火させずに古い接続を切り離すこと
+  let disconnectCalled = false;
+  const fakeNet = new networkMod.NetworkManager({
+    onGuestDisconnected: () => {
+      disconnectCalled = true;
+    },
+  });
+  fakeNet.role = 'host';
+  let closedOld = false;
+  const oldRawConn = { peer: 'peer-old-1' };
+  fakeNet.peerToClientMap.set('peer-old-1', 'GUEST-OLD');
+  fakeNet.guestConns.set('GUEST-OLD', {
+    rawConn: oldRawConn,
+    send: () => {},
+    close: () => {
+      closedOld = true;
+      // 実際の PeerJS のように close() 時に on('close') ハンドラ相当が走っても切断通知が出ないこと
+      const cid = fakeNet.peerToClientMap.get(oldRawConn.peer);
+      if (cid && fakeNet.guestConns.get(cid)?.rawConn === oldRawConn) {
+        fakeNet.callbacks.onGuestDisconnected?.(cid);
+      }
+    },
+  });
+  fakeNet.detachGuestConnection('GUEST-OLD');
+  assert.equal(closedOld, true, 'detachGuestConnection が古いコネクションの close を呼ぶこと');
+  assert.equal(disconnectCalled, false, 'detachGuestConnection では onGuestDisconnected が誤発火しないこと');
+  assert.equal(fakeNet.guestConns.has('GUEST-OLD'), false, 'guestConns から古い clientId が削除されること');
+  assert.equal(fakeNet.peerToClientMap.has('peer-old-1'), false, 'peerToClientMap から古い peerId が削除されること');
+
+  // 52-3. レリック追いつき2回獲得ボーナス（ソロ・同数・格差あり・途中参加・代理進行）
+  const origRand52 = Math.random;
+  try {
+    Math.random = () => 0.42;
+
+    // 52-3a. ソロではレリック所持数に関わらず常に1回
+    const soloRun = battleMod.createRunState([hProf], allUnlocks, {}, 'normal');
+    soloRun.players[0].relics = { power_ruby: 2 };
+    assert.equal(battleMod.getPlayerTotalRelicCount(soloRun.players[0]), 2, '所持レリック総数が正しく集計されること');
+    soloRun.enemies.forEach((e) => { e.hp = 1; e.baseEvadeRate = 0; });
+    soloRun.activeUnitId = soloRun.players[0].id;
+    soloRun.players[0].gauge = 100;
+    battleMod.executePlayerAction(soloRun, soloRun.players[0].clientId, 'shield_bash', soloRun.enemies[0].id);
+    if (soloRun.phase !== 'reward') {
+      // 残敵がいれば一掃して報酬フェーズへ
+      for (const e of soloRun.enemies) {
+        if (e.alive) {
+          soloRun.activeUnitId = soloRun.players[0].id;
+          soloRun.players[0].gauge = 100;
+          battleMod.executePlayerAction(soloRun, soloRun.players[0].clientId, 'shield_bash', e.id);
+        }
+      }
+    }
+    assert.equal(soloRun.phase, 'reward', 'ソロで報酬フェーズへ遷移すること');
+    assert.equal(soloRun.rewardPicksTotal[hProf.clientId], 1, 'ソロでは常に1回取得であること');
+
+    // 52-3b. マルチプレイでレリック数が同数なら全員1回、少ないプレイヤーは2回獲得（2回目はレリック専用3択）
+    const gProf2 = { clientId: 'GUEST-CATCHUP', name: '後発ゲスト', avatar: '⚔️', jobId: 'swordmaster', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 } };
+    const multiRun = battleMod.createRunState([hProf, gProf2], allUnlocks, {}, 'normal');
+    const hostUnit = multiRun.players.find((u) => u.clientId === hProf.clientId);
+    const guestUnit = multiRun.players.find((u) => u.clientId === gProf2.clientId);
+    hostUnit.relics = { power_ruby: 2, agile_feather: 1 }; // 計3個
+    guestUnit.relics = {}; // 0個
+    multiRun.enemies = [multiRun.enemies[0]];
+    multiRun.enemies[0].hp = 1;
+    multiRun.enemies[0].baseEvadeRate = 0;
+    multiRun.activeUnitId = hostUnit.id;
+    hostUnit.gauge = 100;
+    battleMod.executePlayerAction(multiRun, hostUnit.clientId, 'shield_bash', multiRun.enemies[0].id);
+    assert.equal(multiRun.phase, 'reward', 'マルチ戦闘勝利で報酬フェーズへ遷移すること');
+    assert.equal(multiRun.rewardPicksTotal[hostUnit.clientId], 1, '最大レリック所持者(ホスト)は通常1回取得であること');
+    assert.equal(multiRun.rewardPicksTotal[guestUnit.clientId], 2, 'レリック数が少ないゲストは追いつき2回取得になること');
+
+    // ゲスト1回目選択 → まだ確定せず、2回目の追いつきレリック専用3択が提示される
+    const firstPick = battleMod.selectPlayerReward(multiRun, guestUnit.clientId, 0);
+    assert.equal(firstPick.ok, true, '追いつき1回目選択が成功すること');
+    assert.equal(firstPick.hasMorePicks, true, '1回目後に hasMorePicks: true が返ること');
+    assert.equal(firstPick.picksDone, 1);
+    assert.equal(firstPick.picksTotal, 2);
+    assert.equal(Boolean(multiRun.rewardSelections[guestUnit.clientId]), false, '1回目直後はまだ rewardSelections が確定しないこと');
+    const catchupOpts = multiRun.rewardChoices[guestUnit.clientId] || [];
+    assert.equal(catchupOpts.length, 3, '2回目の追いつき選択肢が3択生成されること');
+    assert.ok(catchupOpts.every((o) => o.kind === 'relic' && o.isCatchupRelic === true), '2回目の選択肢がすべて isCatchupRelic: true のレリックであること');
+
+    // ホストが1回選択してもゲスト2回目が終わるまで次階層へ進まない
+    const hostPick = battleMod.selectPlayerReward(multiRun, hostUnit.clientId, 0);
+    assert.equal(hostPick.ok, true);
+    assert.equal(hostPick.allSelected, false, 'ゲストの2回目未完了のうちは全員完了にならないこと');
+    assert.equal(multiRun.phase, 'reward');
+
+    // ゲスト2回目選択 → 完了して次階層へ進む
+    const guestRelicsBefore2nd = battleMod.getPlayerTotalRelicCount(guestUnit);
+    const secondPick = battleMod.selectPlayerReward(multiRun, guestUnit.clientId, 0);
+    assert.equal(secondPick.ok, true, '追いつき2回目選択が成功すること');
+    assert.equal(secondPick.hasMorePicks, false, '2回目完了で hasMorePicks: false になること');
+    assert.equal(secondPick.allSelected, true, '全員完了で次階層へ進むこと');
+    assert.equal(battleMod.getPlayerTotalRelicCount(guestUnit), guestRelicsBefore2nd + 1, '2回目の追いつき選択でレリックが確実に増えること');
+    assert.equal(multiRun.floor, 2, '報酬完了後に2階層へ進行すること');
+
+    // 52-3c. 報酬フェーズ中の途中参加 & 代理進行（2回分）で詰まらないこと
+    const soloToMultiRun = battleMod.createRunState([hProf], allUnlocks, {}, 'normal');
+    soloToMultiRun.players[0].relics = { power_ruby: 2 };
+    soloToMultiRun.enemies = [soloToMultiRun.enemies[0]];
+    soloToMultiRun.enemies[0].hp = 1;
+    soloToMultiRun.enemies[0].baseEvadeRate = 0;
+    soloToMultiRun.activeUnitId = soloToMultiRun.players[0].id;
+    soloToMultiRun.players[0].gauge = 100;
+    battleMod.executePlayerAction(soloToMultiRun, hProf.clientId, 'shield_bash', soloToMultiRun.enemies[0].id);
+    assert.equal(soloToMultiRun.phase, 'reward');
+    // ホストが先に選択を済ませた直後に途中参加しても、ホストのレリック基準で追いつき2回が付与される
+    const lateJoinRes = battleMod.addLateJoinerToRun(soloToMultiRun, gProf2);
+    assert.equal(lateJoinRes.ok, true, '報酬フェーズ中の途中参加が成功すること');
+    assert.equal(soloToMultiRun.rewardPicksTotal[gProf2.clientId], 2, '報酬フェーズ中の途中参加者にも追いつき2回が付与されること');
+
+    // ホストが先に選択し、途中参加者が切断・代理進行になっても2回分が自動消化されて次階層へ進める
+    battleMod.selectPlayerReward(soloToMultiRun, hProf.clientId, 0);
+    soloToMultiRun.proxyClientIds = [gProf2.clientId];
+    const proxyRes = battleMod.resolveProxyPendingPhases(soloToMultiRun, [gProf2.clientId]);
+    assert.ok(proxyRes.resolvedCount >= 1 && proxyRes.resolvedClientIds.includes(gProf2.clientId), '代理進行が追いつき2回選択を完了すること');
+    assert.equal(soloToMultiRun.floor, 2, '代理進行後に2階層へ進行して詰まらないこと');
+
+    // 52-3d. 同数レリック所持のマルチプレイでは全員通常1回取得であること
+    const tiedRun = battleMod.createRunState([hProf, gProf2], allUnlocks, {}, 'normal');
+    tiedRun.players[0].relics = { power_ruby: 2 };
+    tiedRun.players[1].relics = { agile_feather: 2 };
+    tiedRun.enemies = [tiedRun.enemies[0]];
+    tiedRun.enemies[0].hp = 1;
+    tiedRun.enemies[0].baseEvadeRate = 0;
+    tiedRun.activeUnitId = tiedRun.players[0].id;
+    tiedRun.players[0].gauge = 100;
+    battleMod.executePlayerAction(tiedRun, hProf.clientId, 'shield_bash', tiedRun.enemies[0].id);
+    assert.equal(tiedRun.phase, 'reward');
+    assert.equal(tiedRun.rewardPicksTotal[hProf.clientId], 1, '同数レリック時はホスト1回取得');
+    assert.equal(tiedRun.rewardPicksTotal[gProf2.clientId], 1, '同数レリック時はゲストも1回取得');
+  } finally {
+    Math.random = origRand52;
+  }
+
+  // 52-4. ソロ中ルーム開放・UI/プロトコル配線・更新履歴・README検証
+  assert.ok(htmlIds.has('btn-battle-open-room'), 'index.html にソロ中ルーム開放ボタン btn-battle-open-room があること');
+  assert.ok(html.includes('FLOOR 1 (ボス 10F)'), 'index.html の初期フロア表示がボス10F基準になっていること');
+  assert.ok(appJs.includes('async function openRoomFromSoloRun()'), 'js/app.js に openRoomFromSoloRun 関数が実装されていること');
+  assert.ok(appJs.includes("case 'RECLAIM_CONFIRMED':"), 'js/app.js に RECLAIM_CONFIRMED ハンドラが実装されていること');
+  assert.ok(appJs.includes('net.detachGuestConnection(oldCid)'), 'js/app.js が元キャラ復帰時に古い接続を切り離すこと');
+  assert.ok(appJs.includes('findRejoinParticipantIndex('), 'js/app.js が findRejoinParticipantIndex で復帰枠を判定すること');
+  assert.ok(appJs.includes('getPersistentClientId(') && appJs.includes('saveLastRoomSession('), 'js/app.js が永続クライアントIDと直近ルームセッションを使用すること');
+  assert.ok(appJs.includes('CATCH-UP BONUS'), '報酬画面に追いつきボーナス表示が組み込まれていること');
+
+  const v111Note = dataMod.RELEASE_NOTES[0];
+  assert.equal(v111Note.version, '1.1.1', '最新更新履歴が v1.1.1 であること');
+  assert.ok(v111Note.items.some((s) => s.includes('離脱前のキャラクター')), 'v1.1.1 更新履歴に元キャラ復帰が記載されていること');
+  assert.ok(v111Note.items.some((s) => s.includes('追いつきボーナス')), 'v1.1.1 更新履歴に追いつきレリック2回獲得が記載されていること');
+  assert.ok(v111Note.items.some((s) => s.includes('ルームを開く')), 'v1.1.1 更新履歴にソロ中ルーム開放が記載されていること');
+  assert.ok(readme.includes('離脱前の元キャラクター') && readme.includes('追いつきボーナス') && readme.includes('ルームを開く'), 'README.md に v1.1.1 の3機能が記載されていること');
+}
+
+console.log('✅ v1.1.1 マルチプレイ元キャラ復帰・追いつきレリック・ソロ中ルーム開放を含む全検証に完全合格しました！');
+

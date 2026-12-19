@@ -16,14 +16,18 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.1.0';
+} from './data.js?v=1.1.1';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.0';
+} from './emojis.js?v=1.1.1';
 import {
   getSessionClientId,
+  getPersistentClientId,
+  saveLastRoomSession,
+  loadLastRoomSession,
+  clearLastRoomSession,
   loadSaveData,
   saveDataToStorage,
   resetSaveData,
@@ -49,7 +53,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.0';
+} from './storage.js?v=1.1.1';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -70,6 +74,7 @@ import {
   executePendingCastTurn,
   executeEnemyTurn,
   executeSummonTurn,
+  getPlayerTotalRelicCount,
   selectPlayerReward,
   chooseContinueOrClear,
   retreatRun,
@@ -82,11 +87,12 @@ import {
   openPreBossChest,
   finishPreBossEvent,
   resolveProxyPendingPhases,
+  findRejoinParticipantIndex,
   remapClientIdInRunState,
   ensureBattleStateResumable,
-} from './battle.js?v=1.1.0';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.0';
-import { sound } from './audio.js?v=1.1.0';
+} from './battle.js?v=1.1.1';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.1';
+import { sound } from './audio.js?v=1.1.1';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -95,6 +101,7 @@ let saveData = loadSaveData();
 // 同一ブラウザ2窓テスト用パラメータがある場合、見分けやすいようセッション表示名と絵文字を自動調整
 const urlParams = new URLSearchParams(window.location.search);
 const isGuestTestTab = urlParams.get('guest_test') === '1';
+const deviceClientId = getPersistentClientId(isGuestTestTab);
 let sessionDisplayName = isGuestTestTab
   ? `${saveData.playerName.slice(0, 10)}(2P)`
   : saveData.playerName;
@@ -175,6 +182,7 @@ const appState = {
   lastAppliedInviteRoom: '',
   pendingGuestResumeRoomCode: '',
   isJoiningRoom: false,
+  isOpeningSoloRoom: false,
   kickTargetClientId: '',
   upgradeResetTarget: null,
 };
@@ -797,7 +805,7 @@ async function resumeSavedActiveRun() {
     if (saved.mode === 'guest') {
       const roomInput = $('input-room-code');
       if (roomInput) roomInput.value = saved.roomCode;
-      if (saved.localRunPotionsConsumed && saved.hostClientId === clientId) {
+      if (saved.localRunPotionsConsumed) {
         appState.pendingGuestResumeRoomCode = saved.roomCode;
       }
       const joined = await joinRoomFlow(saved.roomCode);
@@ -1289,6 +1297,11 @@ function bindUIEvents() {
   });
   $('btn-confirm-upgrade-reset')?.addEventListener('click', () => {
     executeConfirmedUpgradeReset();
+  });
+
+  $('btn-battle-open-room')?.addEventListener('click', () => {
+    sound.play('click');
+    openRoomFromSoloRun();
   });
 
   $('btn-battle-copy-url').addEventListener('click', () => {
@@ -2027,6 +2040,7 @@ function buildMyParticipantProfile(isHostFlag = false) {
 
   return {
     clientId,
+    deviceClientId,
     name: sessionDisplayName,
     avatar: sessionAvatar,
     jobId: validJobId,
@@ -2092,6 +2106,104 @@ async function createRoomFlow() {
   }
 }
 
+/** ソロ探索のラン中にそのままマルチルームを開放して途中参加を受け入れる */
+async function openRoomFromSoloRun() {
+  if (
+    appState.screen !== 'battle' ||
+    !appState.gameState ||
+    net.role !== 'solo' ||
+    appState.gameState.phase === 'result' ||
+    appState.isOpeningSoloRoom
+  ) {
+    return false;
+  }
+
+  appState.isOpeningSoloRoom = true;
+  const openBtn = $('btn-battle-open-room');
+  if (openBtn) {
+    openBtn.disabled = true;
+    openBtn.textContent = '🌐 開設中...';
+  }
+
+  try {
+    const res = await net.createRoom(clientId);
+    if (
+      appState.screen !== 'battle' ||
+      !appState.gameState ||
+      appState.gameState.phase === 'result'
+    ) {
+      net.startSolo(clientId);
+      appState.inWaitingRoom = false;
+      renderScreenVisibility();
+      return false;
+    }
+    appState.inWaitingRoom = true;
+    appState.selectedDifficulty =
+      appState.gameState.difficulty || appState.selectedDifficulty || 'normal';
+
+    const myUnit = (appState.gameState.players || []).find(
+      (p) => !p.isSummon && p.clientId === clientId
+    );
+    const baseHostProfile = buildMyParticipantProfile(true);
+    if (myUnit) {
+      baseHostProfile.name = myUnit.name || baseHostProfile.name;
+      baseHostProfile.avatar = myUnit.avatar || myUnit.icon || baseHostProfile.avatar;
+      baseHostProfile.jobId = JOBS[myUnit.jobId] ? myUnit.jobId : baseHostProfile.jobId;
+    }
+
+    const hostIdx = appState.roomParticipants.findIndex((p) => p && p.clientId === clientId);
+    if (hostIdx >= 0) {
+      appState.roomParticipants[hostIdx] = {
+        ...appState.roomParticipants[hostIdx],
+        ...baseHostProfile,
+        isHost: true,
+        disconnected: false,
+        proxyControlled: false,
+      };
+    } else {
+      appState.roomParticipants = [baseHostProfile];
+    }
+
+    recomputeHostUnionPool();
+    syncProxyClientIdsOnState(appState.gameState);
+    appState.gameState.roomPreferences = resolveRoomBattlePreferences(appState.roomParticipants);
+    appState.roomPreferences = appState.gameState.roomPreferences;
+
+    stripRoomParamFromCurrentUrl();
+    updateConnectionBadge(`ルーム [${res.roomCode}] 探索中`);
+
+    appendFeedItem(
+      `🌐 ソロ探索からマルチルーム [${res.roomCode}] を開放しました！招待URLまたはルームIDを共有すると途中参加できます。`,
+      'system'
+    );
+    showToast(
+      '🌐 ルームを開きました',
+      `ルームID [${res.roomCode}] を発行しました。「招待URL」ボタンから友達を呼べます！`,
+      false,
+      4200
+    );
+
+    renderScreenVisibility();
+    renderBattleUI();
+    updateBattlePrefButtonsUI();
+    persistCurrentActiveRunIfNeeded();
+    return true;
+  } catch (err) {
+    // 失敗時はソロ状態を安全に復元してランを継続できるようにする
+    net.startSolo(clientId);
+    appState.inWaitingRoom = false;
+    showToast('ルーム開設エラー', err?.message || 'ルームを開けませんでした。ソロ探索を継続します。');
+    renderScreenVisibility();
+    return false;
+  } finally {
+    appState.isOpeningSoloRoom = false;
+    if (openBtn) {
+      openBtn.disabled = false;
+      openBtn.textContent = '🌐 ルームを開く';
+    }
+  }
+}
+
 async function joinRoomFlow(rawCode) {
   const clean = normalizeRoomCode(rawCode);
   if (!clean) {
@@ -2109,8 +2221,33 @@ async function joinRoomFlow(rawCode) {
   if (btn) btn.disabled = true;
   try {
     const myProfile = buildMyParticipantProfile(false);
+    if (!isGuestTestTab) {
+      const savedRun = loadActiveRunSnapshot();
+      const savedRoomSession = loadLastRoomSession(clean);
+      const resumeClientId =
+        savedRun?.mode === 'guest' &&
+        String(savedRun.roomCode || '').toUpperCase() === clean &&
+        savedRun.hostClientId
+          ? savedRun.hostClientId
+          : savedRoomSession?.clientId || '';
+      if (resumeClientId) {
+        myProfile.resumeClientId = resumeClientId;
+      }
+      if (
+        savedRun?.mode === 'guest' &&
+        String(savedRun.roomCode || '').toUpperCase() === clean &&
+        savedRun.localRunPotionsConsumed
+      ) {
+        appState.pendingGuestResumeRoomCode = clean;
+      }
+    }
+    myProfile.isGuestTestTab = isGuestTestTab;
+
     await net.joinRoom(clientId, clean, myProfile);
     appState.inWaitingRoom = true;
+    if (!isGuestTestTab) {
+      saveLastRoomSession(clean, clientId);
+    }
     appendFeedItem(`🤝 ルーム [${clean}] に合流しました！`, 'system');
     refreshAllLobbyUI();
     return true;
@@ -2145,6 +2282,10 @@ function handleRoomExitAction() {
       !window.confirm('ルームを抜けてソロプレイ画面へ戻りますか？')
     ) {
       return;
+    }
+    if (!isGuestTestTab) {
+      clearLastRoomSession(net.roomCode);
+      clearSavedGuestRunIfMatching();
     }
     leaveToTitleLobby();
   }
@@ -2261,14 +2402,28 @@ function handleHostReceiveMessage(senderClientId, msg) {
     case 'JOIN_REQUEST': {
       // ホスト自身のIDなりすまし防止＆コネクション紐づけID(senderClientId)を強制採用
       if (!payload || senderClientId === clientId) return;
-      const existingIdx = appState.roomParticipants.findIndex(
-        (p) => p.clientId === senderClientId
-      );
+      const isInDungeon = Boolean(appState.screen === 'battle' && appState.gameState);
+      const guestDeviceClientId =
+        typeof payload.deviceClientId === 'string'
+          ? payload.deviceClientId.trim().slice(0, 32)
+          : '';
+      const guestResumeClientId =
+        typeof payload.resumeClientId === 'string'
+          ? payload.resumeClientId.trim().slice(0, 32)
+          : '';
 
-      const isInDungeon = appState.screen === 'battle' && appState.gameState;
+      const existingIdx = findRejoinParticipantIndex(appState.roomParticipants, {
+        clientId: senderClientId,
+        resumeClientId: guestResumeClientId,
+        deviceClientId: guestDeviceClientId,
+        isInDungeon,
+        isGuestTestTab: Boolean(payload.isGuestTestTab),
+      });
+
       const guestPlannedItems = sanitizePlannedItems(payload.plannedItems, payload.plannedPotions);
       const guestEntry = {
         clientId: senderClientId,
+        deviceClientId: guestDeviceClientId,
         name: String(payload.name || 'ゲスト').trim().slice(0, 14) || 'ゲスト',
         avatar: extractSingleEmoji(payload.avatar, '🗡️'),
         jobId: JOBS[payload.jobId] ? payload.jobId : 'swordmaster',
@@ -2284,23 +2439,40 @@ function handleHostReceiveMessage(senderClientId, msg) {
       };
 
       let joinedAsNewLateJoiner = false;
+      let reclaimedPreviousCharacter = false;
+      let reclaimedOldClientId = '';
 
       if (existingIdx >= 0) {
+        const existingP = appState.roomParticipants[existingIdx];
+        const oldCid = existingP.clientId;
+        if (oldCid && oldCid !== senderClientId) {
+          net.detachGuestConnection(oldCid);
+          existingP.clientId = senderClientId;
+          if (isInDungeon && appState.gameState) {
+            remapClientIdInRunState(appState.gameState, oldCid, senderClientId);
+          }
+          reclaimedOldClientId = oldCid;
+        }
         if (isInDungeon) {
-          appState.roomParticipants[existingIdx].disconnected = false;
-          appState.roomParticipants[existingIdx].proxyControlled = false;
-          appState.roomParticipants[existingIdx].unlockedIds = guestEntry.unlockedIds;
-          appState.roomParticipants[existingIdx].prefSpeed = guestEntry.prefSpeed;
-          appState.roomParticipants[existingIdx].prefDisplayMode = guestEntry.prefDisplayMode;
+          existingP.disconnected = false;
+          existingP.proxyControlled = false;
+          if (guestDeviceClientId) existingP.deviceClientId = guestDeviceClientId;
+          existingP.unlockedIds = guestEntry.unlockedIds;
+          existingP.prefSpeed = guestEntry.prefSpeed;
+          existingP.prefDisplayMode = guestEntry.prefDisplayMode;
           syncProxyClientIdsOnState(appState.gameState);
+          reclaimedPreviousCharacter = true;
         } else {
           appState.roomParticipants[existingIdx] = guestEntry;
         }
         const reName = appState.roomParticipants[existingIdx].name;
-        appendFeedItem(`🔄 ${reName} さんがルームに再接続しました！`, 'system');
+        const reMsg = isInDungeon
+          ? `🔄 ${reName} さんが元のキャラクターで復帰しました！`
+          : `🔄 ${reName} さんがルームに再接続しました！`;
+        appendFeedItem(reMsg, 'system');
         net.broadcastToGuests({
           type: 'SYSTEM_FEED',
-          payload: { text: `🔄 ${reName} さんがルームに再接続しました！` },
+          payload: { text: reMsg },
         });
       } else if (appState.roomParticipants.length < 4) {
         appState.roomParticipants.push(guestEntry);
@@ -2326,7 +2498,18 @@ function handleHostReceiveMessage(senderClientId, msg) {
       broadcastRoomState();
 
       if (isInDungeon) {
-        if (joinedAsNewLateJoiner && appState.gameState.phase !== 'result') {
+        if (reclaimedPreviousCharacter) {
+          net.sendToGuest(senderClientId, {
+            type: 'RECLAIM_CONFIRMED',
+            payload: {
+              roomCode: net.roomCode,
+              runId: appState.gameState.runId || '',
+              oldClientId: reclaimedOldClientId || senderClientId,
+              newClientId: senderClientId,
+            },
+          });
+          onHostGameStateUpdated();
+        } else if (joinedAsNewLateJoiner && appState.gameState.phase !== 'result') {
           const joinRes = addLateJoinerToRun(appState.gameState, guestEntry);
           if (joinRes.ok) {
             onHostGameStateUpdated();
@@ -2620,6 +2803,21 @@ function handleGuestReceiveMessage(msg) {
       break;
     }
 
+    case 'RECLAIM_CONFIRMED': {
+      appState.pendingGuestResumeRoomCode = net.roomCode || payload?.roomCode || '';
+      appState.localRunPotionsConsumed = true;
+      if (!isGuestTestTab && net.roomCode) {
+        saveLastRoomSession(net.roomCode, clientId, payload?.runId || '');
+      }
+      showToast(
+        '🔄 元のキャラへ復帰',
+        '抜ける前のキャラクターへそのまま復帰しました！',
+        false,
+        3600
+      );
+      break;
+    }
+
     case 'GAME_STATE': {
       const wasBattleScreen = appState.screen === 'battle';
       const isFreshEntry =
@@ -2663,6 +2861,9 @@ function handleGuestReceiveMessage(msg) {
       }
       processIncomingGameState(payload);
       persistCurrentActiveRunIfNeeded();
+      if (!isGuestTestTab && net.roomCode && payload.phase !== 'result') {
+        saveLastRoomSession(net.roomCode, clientId, payload.runId || '');
+      }
       break;
     }
 
@@ -2696,6 +2897,9 @@ function handleGuestReceiveMessage(msg) {
       const reason = String(payload?.reason || 'ホストによりルームから退出されました。');
       showToast('退出通知', reason);
       appendFeedItem(`🚪 ${reason}`, 'system');
+      if (!isGuestTestTab) {
+        clearLastRoomSession(net.roomCode);
+      }
       clearSavedGuestRunIfMatching();
       leaveToTitleLobby();
       break;
@@ -2704,6 +2908,9 @@ function handleGuestReceiveMessage(msg) {
     case 'ROOM_CLOSED': {
       showToast('ルーム解散', 'ホストがルームを閉じました。');
       appendFeedItem('🏠 ホストがルームを閉じました。ソロプレイ画面へ戻ります。', 'system');
+      if (!isGuestTestTab) {
+        clearLastRoomSession(net.roomCode);
+      }
       clearSavedGuestRunIfMatching();
       leaveToTitleLobby();
       break;
@@ -3128,6 +3335,7 @@ function finalizeBattleResultIfNeeded(state) {
       clearActiveRunSnapshot();
     } else if (net.role === 'guest') {
       clearSavedGuestRunIfMatching();
+      clearLastRoomSession(net.roomCode);
     }
   }
 
@@ -3952,11 +4160,24 @@ function renderScreenVisibility() {
     battleRetreatBtn.classList.toggle('hidden', !canRetreat);
   }
 
+  const canOpenRoomInSolo =
+    isBattle &&
+    net.role === 'solo' &&
+    Boolean(appState.gameState) &&
+    appState.gameState.phase !== 'result';
+  const battleOpenRoomBtn = $('btn-battle-open-room');
+  if (battleOpenRoomBtn) {
+    battleOpenRoomBtn.classList.toggle('hidden', !canOpenRoomInSolo);
+  }
+
   const isRoomInBattle =
     isBattle && (net.role === 'host' || net.role === 'guest') && Boolean(net.roomCode);
   const battleCopyBtn = $('btn-battle-copy-url');
   if (battleCopyBtn) {
     battleCopyBtn.classList.toggle('hidden', !isRoomInBattle);
+    if (isRoomInBattle) {
+      battleCopyBtn.textContent = `🔗 招待URL (${net.roomCode})`;
+    }
   }
   const battleExitBtn = $('btn-battle-room-exit');
   if (battleExitBtn) {
@@ -6199,16 +6420,38 @@ function appendOverlayMemberHostActions(wrap, member) {
 /** 報酬選択オーバーレイ描画 */
 function renderRewardOverlay(state) {
   const isBossDrop = Boolean(state.lastBossReward);
-  $('reward-kicker').textContent = isBossDrop ? 'BOSS RARE DROP!' : 'BATTLE CLEAR';
-  $('reward-title').textContent = isBossDrop
-    ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ選んで獲得しよう`
-    : `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
-  $('reward-sub').textContent = isBossDrop
-    ? '獲得後、「クリアして帰還する」か「さらに深層へ潜る」か選択できます（下のチャットで相談・共有が可能です）'
-    : '全員が選択を完了すると次の階層へ進みます（下のチャット欄で相談やリアクションが可能です）';
-
   const myOptions = state.rewardChoices?.[clientId] || [];
   const myPicked = state.rewardSelections?.[clientId] || null;
+  const myTotalPicks = Math.max(1, Math.floor(Number(state.rewardPicksTotal?.[clientId]) || 1));
+  const myDonePicks = Math.max(0, Math.floor(Number(state.rewardPicksDone?.[clientId]) || 0));
+  const isMyCatchupEligible = myTotalPicks > 1;
+  const isMyCatchupBonusStep = !myPicked && isMyCatchupEligible && myDonePicks >= 1;
+  const myUnit = (state.players || []).find((u) => !u.isSummon && u.clientId === clientId);
+  const myRelicCnt = myUnit ? getPlayerTotalRelicCount(myUnit) : 0;
+
+  if (isMyCatchupBonusStep) {
+    $('reward-kicker').textContent = `CATCH-UP BONUS (${myDonePicks + 1}/${myTotalPicks})!`;
+    $('reward-title').textContent = `✨ 追いつきボーナス（${myDonePicks + 1}/${myTotalPicks}）：追加レリックを1つ選んで獲得しよう！`;
+    $('reward-sub').textContent =
+      `所持レリック数（現在 ${myRelicCnt}個）がパーティ内最大より少ないため、追加でもう1つレリックを獲得できます！`;
+  } else if (isMyCatchupEligible && !myPicked) {
+    $('reward-kicker').textContent = isBossDrop
+      ? `BOSS RARE DROP! ・ 追いつき 1/${myTotalPicks}`
+      : `BATTLE CLEAR ・ 追いつき 1/${myTotalPicks}`;
+    $('reward-title').textContent = isBossDrop
+      ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ目を選択（✨追いつきで計${myTotalPicks}回獲得）`
+      : `Floor ${state.floor} 突破報酬：1つ目を選択（✨追いつきボーナスで計${myTotalPicks}回獲得！）`;
+    $('reward-sub').textContent =
+      `所持レリック数（現在 ${myRelicCnt}個）がパーティ最大より少ないため、この後に追加レリックをもう1つ選べます！`;
+  } else {
+    $('reward-kicker').textContent = isBossDrop ? 'BOSS RARE DROP!' : 'BATTLE CLEAR';
+    $('reward-title').textContent = isBossDrop
+      ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ選んで獲得しよう`
+      : `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
+    $('reward-sub').textContent = isBossDrop
+      ? '獲得後、「クリアして帰還する」か「さらに深層へ潜る」か選択できます（下のチャットで相談・共有が可能です）'
+      : '全員が選択を完了すると次の階層へ進みます（下のチャット欄で相談やリアクションが可能です）';
+  }
 
   const cardsGrid = $('reward-cards-grid');
   cardsGrid.innerHTML = '';
@@ -6237,6 +6480,7 @@ function renderRewardOverlay(state) {
           <div class="acc-right-group">
             <span class="rarity-badge rarity-${rarity}">${rarityLabel}</span>
             ${opt.isBossDrop ? '<span class="reward-shared-tag">👑 BOSS DROP</span>' : ''}
+            ${opt.isCatchupRelic ? '<span class="reward-shared-tag">✨ 追いつき追加</span>' : ''}
           </div>
         </div>
         <h3 class="reward-card-title">${escapeHtml(opt.name)}</h3>
@@ -6267,13 +6511,26 @@ function renderRewardOverlay(state) {
   statusRow.innerHTML = '';
   for (const p of state.players.filter((u) => !u.isSummon)) {
     const picked = state.rewardSelections?.[p.clientId];
+    const pTotal = Math.max(1, Math.floor(Number(state.rewardPicksTotal?.[p.clientId]) || 1));
+    const pDone = Math.max(0, Math.floor(Number(state.rewardPicksDone?.[p.clientId]) || 0));
+    const pHistory = Array.isArray(state.rewardPickHistory?.[p.clientId])
+      ? state.rewardPickHistory[p.clientId]
+      : [];
     const wrap = document.createElement('span');
     wrap.className = 'overlay-pill-wrap';
     const pill = document.createElement('span');
     pill.className = 'stat-pill';
-    pill.innerHTML = picked
-      ? `✓ ${escapeHtml(p.name)}: <strong>${escapeHtml(picked.icon)} ${escapeHtml(picked.name)}</strong>`
-      : `… ${escapeHtml(p.name)}: 選択中`;
+    if (picked) {
+      const summaryLabel =
+        pHistory.length >= 2
+          ? pHistory.map((h) => `${h.icon}${h.name}`).join(' ＋ ')
+          : `${picked.icon} ${picked.name}`;
+      pill.innerHTML = `✓ ${escapeHtml(p.name)}: <strong>${escapeHtml(summaryLabel)}</strong>`;
+    } else if (pTotal > 1) {
+      pill.innerHTML = `… ${escapeHtml(p.name)}: 追いつき選択中 (${pDone}/${pTotal})`;
+    } else {
+      pill.innerHTML = `… ${escapeHtml(p.name)}: 選択中`;
+    }
     wrap.appendChild(pill);
 
     if (net.role === 'host' && !picked && p.clientId !== clientId) {

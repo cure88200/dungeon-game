@@ -516,6 +516,20 @@ export class NetworkManager {
     }, 120);
   }
 
+  /** ホスト側：元キャラ復帰時に古いclientIdの残存コネクションを切断イベント発火なしで切り離す */
+  detachGuestConnection(oldClientId) {
+    if (this.role !== 'host' || !oldClientId) return;
+    const adapter = this.guestConns.get(oldClientId);
+    if (!adapter) return;
+    this.guestConns.delete(oldClientId);
+    if (adapter.rawConn?.peer) {
+      this.peerToClientMap.delete(adapter.rawConn.peer);
+    }
+    try {
+      adapter.close?.();
+    } catch (_) {}
+  }
+
   _emitStatus(text) {
     this.callbacks.onStatusChange?.(text);
   }

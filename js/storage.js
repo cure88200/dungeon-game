@@ -11,11 +11,13 @@ import {
   SHOP_ITEMS,
   CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.1.0';
-import { extractSingleEmoji } from './emojis.js?v=1.1.0';
+} from './data.js?v=1.1.1';
+import { extractSingleEmoji } from './emojis.js?v=1.1.1';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
+const DEVICE_CLIENT_KEY = 'yuru_rogue_device_client_id_v1';
+const LAST_ROOM_SESSION_KEY = 'yuru_rogue_last_room_session_v1';
 const ACTIVE_RUN_STORAGE_KEY = 'yuru_rogue_active_run_v1';
 
 /** ランダムな短いIDを生成 */
@@ -36,6 +38,69 @@ export function getSessionClientId() {
     sessionStorage.setItem(SESSION_CLIENT_KEY, cid);
   }
   return cid;
+}
+
+/** ブラウザ終了やPWA再起動を跨いでも同一クライアントを識別する永続ID（2窓テストタブでは独立ID） */
+export function getPersistentClientId(isGuestTestTab = false) {
+  if (isGuestTestTab) {
+    return getSessionClientId();
+  }
+  try {
+    let did = localStorage.getItem(DEVICE_CLIENT_KEY);
+    if (!did) {
+      did = 'D-' + randomId(10);
+      localStorage.setItem(DEVICE_CLIENT_KEY, did);
+    }
+    return did;
+  } catch (_) {
+    return getSessionClientId();
+  }
+}
+
+/** ゲストが最後に参加していたルームとクライアントIDの対応を記録（誤終了後の元キャラ復帰用） */
+export function saveLastRoomSession(roomCode, clientId, runId = '') {
+  const cleanRoom = String(roomCode || '').trim().toUpperCase();
+  const cleanCid = String(clientId || '').trim();
+  if (!cleanRoom || !cleanCid) return null;
+  const payload = {
+    roomCode: cleanRoom,
+    clientId: cleanCid,
+    runId: String(runId || ''),
+    savedAt: Date.now(),
+  };
+  try {
+    localStorage.setItem(LAST_ROOM_SESSION_KEY, JSON.stringify(payload));
+  } catch (_) {}
+  return payload;
+}
+
+/** 指定ルーム（省略時は最新）の前回参加セッションを読み込む */
+export function loadLastRoomSession(roomCode = '') {
+  try {
+    const raw = localStorage.getItem(LAST_ROOM_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.roomCode || !parsed.clientId) return null;
+    const cleanRoom = String(roomCode || '').trim().toUpperCase();
+    if (cleanRoom && String(parsed.roomCode).toUpperCase() !== cleanRoom) return null;
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** 前回参加ルームセッション記録を削除する */
+export function clearLastRoomSession(roomCode = '') {
+  try {
+    if (!roomCode) {
+      localStorage.removeItem(LAST_ROOM_SESSION_KEY);
+      return;
+    }
+    const cur = loadLastRoomSession(roomCode);
+    if (cur) {
+      localStorage.removeItem(LAST_ROOM_SESSION_KEY);
+    }
+  } catch (_) {}
 }
 
 function createEmptyUpgrades() {

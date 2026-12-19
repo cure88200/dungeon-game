@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.1.0" />
+  <link rel="stylesheet" href="./css/style.css?v=1.1.1" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -428,10 +428,18 @@
           <div class="battle-top-meta">
             <div class="floor-pill">
               <span id="battle-difficulty-badge" class="diff-badge">NORMAL</span>
-              <span id="battle-floor-badge" class="floor-number">FLOOR 1 / 5</span>
+              <span id="battle-floor-badge" class="floor-number">FLOOR 1 (ボス 10F)</span>
               <span id="battle-turn-badge" class="turn-number">Turn 1</span>
             </div>
             <div class="battle-meta-actions">
+              <button
+                id="btn-battle-open-room"
+                class="btn btn-primary btn-sm hidden"
+                type="button"
+                title="このソロ探索のままマルチルームを開いて途中参加を受け入れます"
+              >
+                🌐 ルームを開く
+              </button>
               <button
                 id="btn-battle-copy-url"
                 class="btn btn-secondary btn-sm hidden"
@@ -776,7 +784,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.1.0</span>
+      <span id="app-version-label" class="app-version-badge">v1.1.1</span>
     </button>
     <button
       id="btn-pwa-install"
@@ -894,8 +902,8 @@
             <dd>ボス階層（10F, 20F...）の直前には、探索中に取得した魔石で最大3個在庫の消費アイテムを購入できる「<strong>旅の商人</strong>」か、魔石消費レア宝箱・無料ギャンブル宝箱・無料完全ランダム宝箱などが並ぶ「<strong>宝箱部屋</strong>」が出現します。</dd>
             <dt>レリックとレア度（4等級）</dt>
             <dd>ドロップ・所持レリックは <strong>COMMON / UNCOMMON / RARE / LEGENDARY</strong> の4等級に色分けされます。戦闘中に所持アイテムアイコンをタップすると効果と現在の影響数値を確認できます。</dd>
-            <dt>マルチプレイ・途中参加・速度/表示の多数決</dt>
-            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。探索中の途中合流や切断時の代理操作、報酬選択中のチャット相談にも対応しています。</dd>
+            <dt>マルチプレイ・途中参加・元キャラ復帰・追いつきボーナス</dt>
+            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。ソロ探索中も「🌐 ルームを開く」から途中参加を受け入れられます。誤って閉じてしまっても同じクライアントから再合流すれば元のキャラへ復帰でき、所持レリックが少ないメンバーは報酬時に追加でもう1回レリックを取得できます。</dd>
           </dl>
         </section>
       </div>
@@ -1071,6 +1079,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.1.0"></script>
+  <script type="module" src="./js/app.js?v=1.1.1"></script>
 </body>
 </html>
