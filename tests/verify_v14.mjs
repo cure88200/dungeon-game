@@ -4997,21 +4997,29 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(fakeNet.guestConns.has('GUEST-OLD'), false, 'guestConns から古い clientId が削除されること');
   assert.equal(fakeNet.peerToClientMap.has('peer-old-1'), false, 'peerToClientMap から古い peerId が削除されること');
 
-  // 52-3. レリック追いつき2回獲得ボーナス（ソロ・同数・格差あり・途中参加・代理進行）
+  // 52-3. 報酬受取数ベースの追いつき2回獲得ボーナス（レリック・追加スキル・消費アイテム含む）
   const origRand52 = Math.random;
   try {
     Math.random = () => 0.42;
 
-    // 52-3a. ソロではレリック所持数に関わらず常に1回
+    // 52-3a. ソロでは報酬受取数に関わらず常に1回 & 旧セーブ互換フォールバック検証
     const soloRun = battleMod.createRunState([hProf], allUnlocks, {}, 'normal');
-    soloRun.players[0].relics = { power_ruby: 2 };
-    assert.equal(battleMod.getPlayerTotalRelicCount(soloRun.players[0]), 2, '所持レリック総数が正しく集計されること');
+    soloRun.players[0].rewardsReceivedCount = 3;
+    assert.equal(battleMod.getPlayerRewardCount(soloRun.players[0]), 3, '報酬受取数が正しく取得できること');
+    assert.equal(
+      battleMod.getPlayerRewardCount({
+        jobId: 'aegisknight',
+        relics: { relic_power_ring: 2 },
+        skills: [...dataMod.JOBS.aegisknight.starterSkills, 'heal_pulse'],
+      }),
+      3,
+      'rewardsReceivedCount 未記録の旧セーブでもレリック＋追加スキル数へフォールバックすること'
+    );
     soloRun.enemies.forEach((e) => { e.hp = 1; e.baseEvadeRate = 0; });
     soloRun.activeUnitId = soloRun.players[0].id;
     soloRun.players[0].gauge = 100;
     battleMod.executePlayerAction(soloRun, soloRun.players[0].clientId, 'shield_bash', soloRun.enemies[0].id);
     if (soloRun.phase !== 'reward') {
-      // 残敵がいれば一掃して報酬フェーズへ
       for (const e of soloRun.enemies) {
         if (e.alive) {
           soloRun.activeUnitId = soloRun.players[0].id;
@@ -5023,13 +5031,16 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.equal(soloRun.phase, 'reward', 'ソロで報酬フェーズへ遷移すること');
     assert.equal(soloRun.rewardPicksTotal[hProf.clientId], 1, 'ソロでは常に1回取得であること');
 
-    // 52-3b. マルチプレイでレリック数が同数なら全員1回、少ないプレイヤーは2回獲得（2回目はレリック専用3択）
+    // 52-3b. マルチプレイでホストがスキルや消費アイテムのみ受け取っていた（レリック0個・報酬受取3回）場合でも、
+    // 報酬受取数0回の後発ゲストへ追いつき2回取得が付与されること
     const gProf2 = { clientId: 'GUEST-CATCHUP', name: '後発ゲスト', avatar: '⚔️', jobId: 'swordmaster', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 } };
     const multiRun = battleMod.createRunState([hProf, gProf2], allUnlocks, {}, 'normal');
     const hostUnit = multiRun.players.find((u) => u.clientId === hProf.clientId);
     const guestUnit = multiRun.players.find((u) => u.clientId === gProf2.clientId);
-    hostUnit.relics = { power_ruby: 2, agile_feather: 1 }; // 計3個
-    guestUnit.relics = {}; // 0個
+    hostUnit.relics = {}; // レリックは0個だがスキル・アイテム等で計3回報酬受取済み
+    hostUnit.rewardsReceivedCount = 3;
+    guestUnit.relics = {};
+    guestUnit.rewardsReceivedCount = 0;
     multiRun.enemies = [multiRun.enemies[0]];
     multiRun.enemies[0].hp = 1;
     multiRun.enemies[0].baseEvadeRate = 0;
@@ -5037,38 +5048,59 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     hostUnit.gauge = 100;
     battleMod.executePlayerAction(multiRun, hostUnit.clientId, 'shield_bash', multiRun.enemies[0].id);
     assert.equal(multiRun.phase, 'reward', 'マルチ戦闘勝利で報酬フェーズへ遷移すること');
-    assert.equal(multiRun.rewardPicksTotal[hostUnit.clientId], 1, '最大レリック所持者(ホスト)は通常1回取得であること');
-    assert.equal(multiRun.rewardPicksTotal[guestUnit.clientId], 2, 'レリック数が少ないゲストは追いつき2回取得になること');
+    assert.equal(multiRun.rewardPicksTotal[hostUnit.clientId], 1, '最大報酬受取者(ホスト)は通常1回取得であること');
+    assert.equal(multiRun.rewardPicksTotal[guestUnit.clientId], 2, '報酬受取数が少ないゲストは追いつき2回取得になること');
 
-    // ゲスト1回目選択 → まだ確定せず、2回目の追いつきレリック専用3択が提示される
+    // ゲスト1回目選択（消費アイテムでも報酬受取数+1）→ まだ確定せず、2回目の追いつきレリック専用3択が提示される
+    multiRun.rewardChoices[guestUnit.clientId][0] = {
+      kind: 'consumable',
+      id: 'potion',
+      itemId: 'potion',
+      quantity: 1,
+      name: '消費アイテム：回復薬 ×1',
+      icon: '🧪',
+      rarity: 'common',
+      description: 'HPを回復する',
+    };
     const firstPick = battleMod.selectPlayerReward(multiRun, guestUnit.clientId, 0);
-    assert.equal(firstPick.ok, true, '追いつき1回目選択が成功すること');
+    assert.equal(firstPick.ok, true, '追いつき1回目選択（消費アイテム）が成功すること');
     assert.equal(firstPick.hasMorePicks, true, '1回目後に hasMorePicks: true が返ること');
     assert.equal(firstPick.picksDone, 1);
     assert.equal(firstPick.picksTotal, 2);
+    assert.equal(battleMod.getPlayerRewardCount(guestUnit), 1, '消費アイテム取得でも報酬受取数が+1されること');
     assert.equal(Boolean(multiRun.rewardSelections[guestUnit.clientId]), false, '1回目直後はまだ rewardSelections が確定しないこと');
     const catchupOpts = multiRun.rewardChoices[guestUnit.clientId] || [];
     assert.equal(catchupOpts.length, 3, '2回目の追いつき選択肢が3択生成されること');
     assert.ok(catchupOpts.every((o) => o.kind === 'relic' && o.isCatchupRelic === true), '2回目の選択肢がすべて isCatchupRelic: true のレリックであること');
 
-    // ホストが1回選択してもゲスト2回目が終わるまで次階層へ進まない
+    // ホストが追加スキルを選択しても報酬受取数が+1され、ゲスト2回目が終わるまで次階層へ進まない
+    multiRun.rewardChoices[hostUnit.clientId][0] = {
+      kind: 'skill',
+      id: 'heal_pulse',
+      name: 'スキル習得：ヒールパルス',
+      icon: '💚',
+      rarity: 'uncommon',
+      description: '回復スキル',
+    };
     const hostPick = battleMod.selectPlayerReward(multiRun, hostUnit.clientId, 0);
     assert.equal(hostPick.ok, true);
+    assert.equal(battleMod.getPlayerRewardCount(hostUnit), 4, '追加スキル取得でも報酬受取数が+1されること');
     assert.equal(hostPick.allSelected, false, 'ゲストの2回目未完了のうちは全員完了にならないこと');
     assert.equal(multiRun.phase, 'reward');
 
-    // ゲスト2回目選択 → 完了して次階層へ進む
+    // ゲスト2回目選択 → 完了して報酬受取数+2・次階層へ進む
     const guestRelicsBefore2nd = battleMod.getPlayerTotalRelicCount(guestUnit);
     const secondPick = battleMod.selectPlayerReward(multiRun, guestUnit.clientId, 0);
     assert.equal(secondPick.ok, true, '追いつき2回目選択が成功すること');
     assert.equal(secondPick.hasMorePicks, false, '2回目完了で hasMorePicks: false になること');
     assert.equal(secondPick.allSelected, true, '全員完了で次階層へ進むこと');
+    assert.equal(battleMod.getPlayerRewardCount(guestUnit), 2, '2回選択完了で報酬受取数が計2になること');
     assert.equal(battleMod.getPlayerTotalRelicCount(guestUnit), guestRelicsBefore2nd + 1, '2回目の追いつき選択でレリックが確実に増えること');
     assert.equal(multiRun.floor, 2, '報酬完了後に2階層へ進行すること');
 
     // 52-3c. 報酬フェーズ中の途中参加 & 代理進行（2回分）で詰まらないこと
     const soloToMultiRun = battleMod.createRunState([hProf], allUnlocks, {}, 'normal');
-    soloToMultiRun.players[0].relics = { power_ruby: 2 };
+    soloToMultiRun.players[0].rewardsReceivedCount = 2; // レリック0でも報酬2回受取済み
     soloToMultiRun.enemies = [soloToMultiRun.enemies[0]];
     soloToMultiRun.enemies[0].hp = 1;
     soloToMultiRun.enemies[0].baseEvadeRate = 0;
@@ -5076,10 +5108,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     soloToMultiRun.players[0].gauge = 100;
     battleMod.executePlayerAction(soloToMultiRun, hProf.clientId, 'shield_bash', soloToMultiRun.enemies[0].id);
     assert.equal(soloToMultiRun.phase, 'reward');
-    // ホストが先に選択を済ませた直後に途中参加しても、ホストのレリック基準で追いつき2回が付与される
     const lateJoinRes = battleMod.addLateJoinerToRun(soloToMultiRun, gProf2);
     assert.equal(lateJoinRes.ok, true, '報酬フェーズ中の途中参加が成功すること');
-    assert.equal(soloToMultiRun.rewardPicksTotal[gProf2.clientId], 2, '報酬フェーズ中の途中参加者にも追いつき2回が付与されること');
+    assert.equal(soloToMultiRun.rewardPicksTotal[gProf2.clientId], 2, '報酬フェーズ中の途中参加者にも報酬受取数基準で追いつき2回が付与されること');
 
     // ホストが先に選択し、途中参加者が切断・代理進行になっても2回分が自動消化されて次階層へ進める
     battleMod.selectPlayerReward(soloToMultiRun, hProf.clientId, 0);
@@ -5088,10 +5119,12 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(proxyRes.resolvedCount >= 1 && proxyRes.resolvedClientIds.includes(gProf2.clientId), '代理進行が追いつき2回選択を完了すること');
     assert.equal(soloToMultiRun.floor, 2, '代理進行後に2階層へ進行して詰まらないこと');
 
-    // 52-3d. 同数レリック所持のマルチプレイでは全員通常1回取得であること
+    // 52-3d. レリック数に差があっても報酬受取数が同数（例：ホスト=追加スキル2回 / ゲスト=レリック2回）なら全員通常1回取得であること
     const tiedRun = battleMod.createRunState([hProf, gProf2], allUnlocks, {}, 'normal');
-    tiedRun.players[0].relics = { power_ruby: 2 };
-    tiedRun.players[1].relics = { agile_feather: 2 };
+    tiedRun.players[0].relics = {};
+    tiedRun.players[0].rewardsReceivedCount = 2; // スキルやアイテムで2回受取
+    tiedRun.players[1].relics = { relic_swift_boots: 2 };
+    tiedRun.players[1].rewardsReceivedCount = 2; // レリックで2回受取
     tiedRun.enemies = [tiedRun.enemies[0]];
     tiedRun.enemies[0].hp = 1;
     tiedRun.enemies[0].baseEvadeRate = 0;
@@ -5099,13 +5132,13 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     tiedRun.players[0].gauge = 100;
     battleMod.executePlayerAction(tiedRun, hProf.clientId, 'shield_bash', tiedRun.enemies[0].id);
     assert.equal(tiedRun.phase, 'reward');
-    assert.equal(tiedRun.rewardPicksTotal[hProf.clientId], 1, '同数レリック時はホスト1回取得');
-    assert.equal(tiedRun.rewardPicksTotal[gProf2.clientId], 1, '同数レリック時はゲストも1回取得');
+    assert.equal(tiedRun.rewardPicksTotal[hProf.clientId], 1, 'スキル・アイテム選択でレリック0でも報酬受取数が同数ならホストは通常1回取得');
+    assert.equal(tiedRun.rewardPicksTotal[gProf2.clientId], 1, '報酬受取数が同数ならゲストも通常1回取得');
   } finally {
     Math.random = origRand52;
   }
 
-  // 52-4. ソロ中ルーム開放・UI/プロトコル配線・更新履歴・README検証
+  // 52-4. ソロ中ルーム開放・UI/プロトコル配線・SWキャッシュリビジョン・更新履歴・README検証
   assert.ok(htmlIds.has('btn-battle-open-room'), 'index.html にソロ中ルーム開放ボタン btn-battle-open-room があること');
   assert.ok(html.includes('FLOOR 1 (ボス 10F)'), 'index.html の初期フロア表示がボス10F基準になっていること');
   assert.ok(appJs.includes('async function openRoomFromSoloRun()'), 'js/app.js に openRoomFromSoloRun 関数が実装されていること');
@@ -5113,15 +5146,18 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(appJs.includes('net.detachGuestConnection(oldCid)'), 'js/app.js が元キャラ復帰時に古い接続を切り離すこと');
   assert.ok(appJs.includes('findRejoinParticipantIndex('), 'js/app.js が findRejoinParticipantIndex で復帰枠を判定すること');
   assert.ok(appJs.includes('getPersistentClientId(') && appJs.includes('saveLastRoomSession('), 'js/app.js が永続クライアントIDと直近ルームセッションを使用すること');
+  assert.ok(appJs.includes('getPlayerRewardCount('), 'js/app.js が報酬受取数ヘルパーを使用すること');
   assert.ok(appJs.includes('CATCH-UP BONUS'), '報酬画面に追いつきボーナス表示が組み込まれていること');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_CACHE_REV = '2'"), 'sw.js のキャッシュリビジョンが 2 に更新されていること');
 
   const v111Note = dataMod.RELEASE_NOTES[0];
   assert.equal(v111Note.version, '1.1.1', '最新更新履歴が v1.1.1 であること');
   assert.ok(v111Note.items.some((s) => s.includes('離脱前のキャラクター')), 'v1.1.1 更新履歴に元キャラ復帰が記載されていること');
-  assert.ok(v111Note.items.some((s) => s.includes('追いつきボーナス')), 'v1.1.1 更新履歴に追いつきレリック2回獲得が記載されていること');
+  assert.ok(v111Note.items.some((s) => s.includes('報酬受取数') && s.includes('追いつきボーナス')), 'v1.1.1 更新履歴に報酬受取数ベースの追いつきボーナスが記載されていること');
   assert.ok(v111Note.items.some((s) => s.includes('ルームを開く')), 'v1.1.1 更新履歴にソロ中ルーム開放が記載されていること');
-  assert.ok(readme.includes('離脱前の元キャラクター') && readme.includes('追いつきボーナス') && readme.includes('ルームを開く'), 'README.md に v1.1.1 の3機能が記載されていること');
+  assert.ok(readme.includes('離脱前の元キャラクター') && readme.includes('報酬受取数') && readme.includes('追いつきボーナス') && readme.includes('ルームを開く'), 'README.md に v1.1.1 の3機能が記載されていること');
 }
 
 console.log('✅ v1.1.1 マルチプレイ元キャラ復帰・追いつきレリック・ソロ中ルーム開放を含む全検証に完全合格しました！');
+
 

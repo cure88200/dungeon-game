@@ -973,6 +973,7 @@ function createHumanPlayerObject(p, idx = 0) {
     cooldowns: {},
     buffs: [],
     relics: {},
+    rewardsReceivedCount: 0,
   };
 }
 
@@ -1014,7 +1015,7 @@ export function createRunState(
     rewardPicksTotal: {},
     rewardPicksDone: {},
     rewardPickHistory: {},
-    rewardBaselineMaxRelics: 0,
+    rewardBaselineMaxRewards: 0,
     resultSummary: null,
     logs: [],
     actionSeq: 0,
@@ -1079,17 +1080,18 @@ export function addLateJoinerToRun(state, participant) {
     state.rewardPicksDone = state.rewardPicksDone || {};
     state.rewardPickHistory = state.rewardPickHistory || {};
     const existingMax = Math.max(
-      Number(state.rewardBaselineMaxRelics) || 0,
+      Number(state.rewardBaselineMaxRewards) || 0,
       ...humans.map((p) => {
-        const pickedRelicsThisFloor = (state.rewardPickHistory?.[p.clientId] || []).filter(
-          (r) => r?.kind === 'relic'
-        ).length;
-        return Math.max(0, getPlayerTotalRelicCount(p) - pickedRelicsThisFloor);
+        const pickedThisFloor = Math.max(
+          0,
+          Math.floor(Number(state.rewardPicksDone?.[p.clientId]) || 0)
+        );
+        return Math.max(0, getPlayerRewardCount(p) - pickedThisFloor);
       })
     );
-    state.rewardBaselineMaxRelics = existingMax;
-    const newRelicCount = getPlayerTotalRelicCount(newPlayer);
-    state.rewardPicksTotal[newPlayer.clientId] = existingMax > newRelicCount ? 2 : 1;
+    state.rewardBaselineMaxRewards = existingMax;
+    const newRewardCount = getPlayerRewardCount(newPlayer);
+    state.rewardPicksTotal[newPlayer.clientId] = existingMax > newRewardCount ? 2 : 1;
     state.rewardPicksDone[newPlayer.clientId] = 0;
     state.rewardPickHistory[newPlayer.clientId] = [];
     state.rewardChoices[newPlayer.clientId] = buildRewardChoicesForPlayer(
@@ -1455,7 +1457,7 @@ export function setupFloorBattle(state, floor) {
   state.rewardPicksTotal = {};
   state.rewardPicksDone = {};
   state.rewardPickHistory = {};
-  state.rewardBaselineMaxRelics = 0;
+  state.rewardBaselineMaxRewards = 0;
   state.continueVotes = {};
 
   // 部屋を跨いで維持される召喚ユニット（身代わり人形・ガーネットのペンダントのカーバンクル等）はHPを引き継いで残す
@@ -5380,6 +5382,27 @@ export function getPlayerTotalRelicCount(player) {
   );
 }
 
+/**
+ * プレイヤーの累計報酬受取数（レリック・追加スキル・消費アイテム含む）を返す
+ * rewardsReceivedCount 未記録の旧セーブ互換時は所持レリック数＋追加スキル数でフォールバック算出する
+ */
+export function getPlayerRewardCount(player) {
+  if (!player || typeof player !== 'object') return 0;
+  if (
+    typeof player.rewardsReceivedCount === 'number' &&
+    Number.isFinite(player.rewardsReceivedCount)
+  ) {
+    return Math.max(0, Math.floor(player.rewardsReceivedCount));
+  }
+  const relicCnt = getPlayerTotalRelicCount(player);
+  const starterCnt = JOBS[player.jobId]?.starterSkills?.length || 0;
+  const extraSkillCnt = Math.max(
+    0,
+    (Array.isArray(player.skills) ? player.skills.length : 0) - starterCnt
+  );
+  return relicCnt + extraSkillCnt;
+}
+
 /** 解放済みプールからレリック・未習得スキルの候補リストを構築する（通常報酬・追いつきレリック・宝箱共用） */
 function buildRewardCandidatePool(state, player, isBossDrop = false, opts = {}) {
   const unionSet = new Set(state.unionUnlockedIds || []);
@@ -5569,7 +5592,7 @@ function buildRewardChoicesForPlayer(state, p, isBossDrop = false, opts = {}) {
 /**
  * 戦闘勝利時の報酬3択を各プレイヤーごとに生成する
  * isBossDrop === true の場合はレア度(rare / legendary)や上位アイテムを優先提示する
- * マルチプレイで所持レリック数がパーティ最大より少ないプレイヤーは追いつきボーナスで2回取得可能
+ * マルチプレイで累計報酬受取数（レリック・追加スキル・消費アイテム含む）がパーティ最大より少ないプレイヤーは追いつきボーナスで2回取得可能
  */
 function generateFloorRewards(state, isBossDrop = false) {
   state.rewardChoices = {};
@@ -5579,12 +5602,12 @@ function generateFloorRewards(state, isBossDrop = false) {
   state.rewardPickHistory = {};
 
   const humans = getHumanPlayers(state);
-  const maxRelics = humans.reduce((mx, p) => Math.max(mx, getPlayerTotalRelicCount(p)), 0);
-  state.rewardBaselineMaxRelics = maxRelics;
+  const maxRewards = humans.reduce((mx, p) => Math.max(mx, getPlayerRewardCount(p)), 0);
+  state.rewardBaselineMaxRewards = maxRewards;
 
   for (const p of humans) {
-    const myRelics = getPlayerTotalRelicCount(p);
-    const picksTotal = humans.length >= 2 && myRelics < maxRelics ? 2 : 1;
+    const myRewards = getPlayerRewardCount(p);
+    const picksTotal = humans.length >= 2 && myRewards < maxRewards ? 2 : 1;
     state.rewardPicksTotal[p.clientId] = picksTotal;
     state.rewardPicksDone[p.clientId] = 0;
     state.rewardPickHistory[p.clientId] = [];
@@ -5605,6 +5628,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   if (!player) return { ok: false };
 
   applyRewardObjectToPlayer(player, chosen);
+  player.rewardsReceivedCount = getPlayerRewardCount(player) + 1;
 
   state.rewardPicksTotal = state.rewardPicksTotal || {};
   state.rewardPicksDone = state.rewardPicksDone || {};
@@ -5621,7 +5645,7 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   const birthstoneCompleted = checkAndRecordBirthstoneCompletion(state, player);
 
   if (nextDone < totalPicks) {
-    // 追いつきボーナス：レリック所有数が少ないメンバーは追加でもう1回レリック3択を引ける
+    // 追いつきボーナス：報酬受取数が少ないメンバーは追加でもう1回レリック3択を引ける
     const bonusChoices = buildRewardChoicesForPlayer(state, player, false, { relicOnly: true });
     if (bonusChoices.length > 0) {
       state.rewardChoices[clientId] = bonusChoices;

@@ -74,7 +74,7 @@ import {
   executePendingCastTurn,
   executeEnemyTurn,
   executeSummonTurn,
-  getPlayerTotalRelicCount,
+  getPlayerRewardCount,
   selectPlayerReward,
   chooseContinueOrClear,
   retreatRun,
@@ -6427,13 +6427,13 @@ function renderRewardOverlay(state) {
   const isMyCatchupEligible = myTotalPicks > 1;
   const isMyCatchupBonusStep = !myPicked && isMyCatchupEligible && myDonePicks >= 1;
   const myUnit = (state.players || []).find((u) => !u.isSummon && u.clientId === clientId);
-  const myRelicCnt = myUnit ? getPlayerTotalRelicCount(myUnit) : 0;
+  const myRewardCnt = myUnit ? getPlayerRewardCount(myUnit) : 0;
 
   if (isMyCatchupBonusStep) {
     $('reward-kicker').textContent = `CATCH-UP BONUS (${myDonePicks + 1}/${myTotalPicks})!`;
     $('reward-title').textContent = `✨ 追いつきボーナス（${myDonePicks + 1}/${myTotalPicks}）：追加レリックを1つ選んで獲得しよう！`;
     $('reward-sub').textContent =
-      `所持レリック数（現在 ${myRelicCnt}個）がパーティ内最大より少ないため、追加でもう1つレリックを獲得できます！`;
+      `報酬受取数がパーティ内最大より少なかったため、追加でもう1つレリックを獲得できます（現在の受取数: ${myRewardCnt}回）！`;
   } else if (isMyCatchupEligible && !myPicked) {
     $('reward-kicker').textContent = isBossDrop
       ? `BOSS RARE DROP! ・ 追いつき 1/${myTotalPicks}`
@@ -6442,7 +6442,7 @@ function renderRewardOverlay(state) {
       ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ目を選択（✨追いつきで計${myTotalPicks}回獲得）`
       : `Floor ${state.floor} 突破報酬：1つ目を選択（✨追いつきボーナスで計${myTotalPicks}回獲得！）`;
     $('reward-sub').textContent =
-      `所持レリック数（現在 ${myRelicCnt}個）がパーティ最大より少ないため、この後に追加レリックをもう1つ選べます！`;
+      `報酬受取数（現在 ${myRewardCnt}回）がパーティ内最大より少ないため、この後に追加レリックをもう1つ選べます！`;
   } else {
     $('reward-kicker').textContent = isBossDrop ? 'BOSS RARE DROP!' : 'BATTLE CLEAR';
     $('reward-title').textContent = isBossDrop
