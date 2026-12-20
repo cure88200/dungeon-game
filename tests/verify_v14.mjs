@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.1', 'APP_VERSION が 1.1.1 であること');
-assert.ok(html.includes('v1.1.1'), 'index.html に v1.1.1 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.1'), 'CSSキャッシュバスターが v1.1.1 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.1'), 'JSキャッシュバスターが v1.1.1 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.2', 'APP_VERSION が 1.1.2 であること');
+assert.ok(html.includes('v1.1.2'), 'index.html に v1.1.2 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.2'), 'CSSキャッシュバスターが v1.1.2 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.2'), 'JSキャッシュバスターが v1.1.2 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.1)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.2)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.1', `${file} のモジュールインポートバージョンが 1.1.1 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.2', `${file} のモジュールインポートバージョンが 1.1.2 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.1)
-assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 19, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.1', '最新リリースノートが 1.1.1 であること');
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.2)
+assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.2', '最新リリースノートが 1.1.2 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -2956,7 +2956,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(order0.description.includes('カーバンクル'), '召喚中対象名がオーダーテキストに含まれること');
   assert.ok(!order0.name.includes('緊急召喚'), '召喚存在時は緊急召喚テキストにならないこと');
 
-  // イフリート召喚完了後（カーバンクル + イフリートの2体生存中）：イフリートは再共鳴テキスト、フェンリルは入替召喚テキスト
+  // イフリート召喚完了後（相棒カーバンクル別枠 + イフリートの2体生存中）：イフリートは再共鳴テキスト、フェンリルは入替召喚にならず同時召喚可能
   sumState.activeUnitId = sPlayer.id;
   sPlayer.gauge = 100;
   const castIfrit = battleMod.executePlayerAction(sumState, 'SUM-TXT', 'summon_ifrit', sumState.enemies[0].id);
@@ -2976,16 +2976,34 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
       ifrit1.description.includes('ゲージ+70'),
     `イフリート召喚後は再共鳴効果テキストになること (got: ${ifrit1.description})`
   );
+  assert.equal(
+    fenrir1.category.includes('入替召喚'),
+    false,
+    `相棒カーバンクルは別枠のためイフリート召喚後もフェンリルが入替召喚にならないこと (got: ${fenrir1.category})`
+  );
   assert.ok(
-    fenrir1.category.includes('入替召喚') &&
-      fenrir1.description.includes('入れ替えて') &&
-      fenrir1.description.includes('カーバンクル'),
-    `通常召喚2体生存時は未召喚スキルが入替召喚テキストになること (got: ${fenrir1.description})`
+    fenrir1.description.includes('疾風フェンリルを召喚'),
+    `通常召喚枠に空きがあるため通常召喚テキストであること (got: ${fenrir1.description})`
   );
   assert.ok(
     order1.description.includes('カーバンクル') && order1.description.includes('炎霊イフリート'),
     '2体召喚時はオーダー対象に両方の召喚名が表示されること'
   );
+
+  // さらにフェンリルを召喚しても相棒カーバンクルが消えず3体同時共存できること
+  sumState.activeUnitId = sPlayer.id;
+  sPlayer.gauge = 100;
+  sPlayer.hp = sPlayer.maxHp;
+  const castFenrir = battleMod.executePlayerAction(sumState, 'SUM-TXT', 'summon_fenrir', sumState.enemies[0].id);
+  assert.ok(castFenrir.ok && sPlayer.pendingCast);
+  sumState.activeUnitId = sPlayer.id;
+  sPlayer.gauge = 100;
+  battleMod.executePendingCastTurn(sumState);
+  const aliveSums = sumState.players.filter((p) => p.isSummon && p.alive);
+  assert.equal(aliveSums.length, 3, 'カーバンクル・イフリート・フェンリルの3体が同時生存すること');
+  assert.ok(aliveSums.some((p) => p.summonKey === 'carbuncle'), '相棒カーバンクルが残っていること');
+  assert.ok(aliveSums.some((p) => p.summonKey === 'ifrit'), 'イフリートが存在すること');
+  assert.ok(aliveSums.some((p) => p.summonKey === 'fenrir'), 'フェンリルが存在すること');
 
   // 全召喚獣が倒されて0体になった後は再び通常召喚＆緊急召喚オーダーへ戻ること
   for (const p of sumState.players) {
@@ -4848,9 +4866,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     // 51-7. UI・レイアウト・PWA（フローティング縦積み上げ・PC 2カラム・更新履歴）
     assert.ok(css.includes('--pop-stack: 0;'), 'CSSに --pop-stack 変数が定義されていること');
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
-    assert.ok(css.includes('@media (min-width: 1080px)') && css.includes('grid-template-columns: minmax(0, 1fr) 350px'), 'PCワイド画面向け2カラム戦闘レイアウトが定義されていること');
+    assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.1'"), 'sw.js のバージョンが 1.1.1 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.2'"), 'sw.js のバージョンが 1.1.2 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -5148,16 +5166,232 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(appJs.includes('getPersistentClientId(') && appJs.includes('saveLastRoomSession('), 'js/app.js が永続クライアントIDと直近ルームセッションを使用すること');
   assert.ok(appJs.includes('getPlayerRewardCount('), 'js/app.js が報酬受取数ヘルパーを使用すること');
   assert.ok(appJs.includes('CATCH-UP BONUS'), '報酬画面に追いつきボーナス表示が組み込まれていること');
-  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_CACHE_REV = '2'"), 'sw.js のキャッシュリビジョンが 2 に更新されていること');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_CACHE_REV = '1'"), 'sw.js のキャッシュリビジョンが v1.1.2 向けに 1 に初期化されていること');
 
-  const v111Note = dataMod.RELEASE_NOTES[0];
-  assert.equal(v111Note.version, '1.1.1', '最新更新履歴が v1.1.1 であること');
+  const v111Note = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.1');
+  assert.ok(v111Note, 'v1.1.1 の更新履歴が存在すること');
   assert.ok(v111Note.items.some((s) => s.includes('離脱前のキャラクター')), 'v1.1.1 更新履歴に元キャラ復帰が記載されていること');
   assert.ok(v111Note.items.some((s) => s.includes('報酬受取数') && s.includes('追いつきボーナス')), 'v1.1.1 更新履歴に報酬受取数ベースの追いつきボーナスが記載されていること');
   assert.ok(v111Note.items.some((s) => s.includes('ルームを開く')), 'v1.1.1 更新履歴にソロ中ルーム開放が記載されていること');
   assert.ok(readme.includes('離脱前の元キャラクター') && readme.includes('報酬受取数') && readme.includes('追いつきボーナス') && readme.includes('ルームを開く'), 'README.md に v1.1.1 の3機能が記載されていること');
 }
 
-console.log('✅ v1.1.1 マルチプレイ元キャラ復帰・追いつきレリック・ソロ中ルーム開放を含む全検証に完全合格しました！');
+// 53. v1.1.2 召喚士カーバンクル維持・煙幕回避加算/高命中相殺・マルチ後方支援・ワイド＆横画面2カラム 総合検証
+{
+  const allUnlocks = dataMod.getInitialUnlockedIds();
+
+  // 53-1. 召喚士の相棒カーバンクルは別枠で維持され、イフリート＋フェンリル＋ペンダント版と同時共存（計4体）できること
+  const smProf = { clientId: 'SM-53', name: '召喚主', avatar: '🔮', jobId: 'summoner', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 10, spd: 5, luck: 0 } };
+  const smRun = battleMod.createRunState([smProf], allUnlocks, {}, 'normal');
+  const sm = smRun.players.find((u) => !u.isSummon);
+  sm.items.garnet_pendant = 1;
+  smRun.enemies.forEach((e) => { e.hp = 99999; e.maxHp = 99999; e.baseEvadeRate = 0; });
+
+  // イフリート召喚
+  smRun.activeUnitId = sm.id;
+  sm.gauge = 100;
+  sm.hp = sm.maxHp;
+  battleMod.executePlayerAction(smRun, sm.clientId, 'summon_ifrit', smRun.enemies[0].id);
+  smRun.activeUnitId = sm.id;
+  sm.gauge = 100;
+  battleMod.executePendingCastTurn(smRun);
+
+  // フェンリル召喚
+  smRun.activeUnitId = sm.id;
+  sm.gauge = 100;
+  sm.hp = sm.maxHp;
+  battleMod.executePlayerAction(smRun, sm.clientId, 'summon_fenrir', smRun.enemies[0].id);
+  smRun.activeUnitId = sm.id;
+  sm.gauge = 100;
+  battleMod.executePendingCastTurn(smRun);
+
+  // ガーネットのペンダント召喚（無詠唱）
+  smRun.activeUnitId = sm.id;
+  sm.gauge = 100;
+  battleMod.useBattleConsumable(smRun, sm.clientId, 'garnet_pendant', sm.id);
+
+  const smSummons = smRun.players.filter((u) => u.isSummon && u.alive && u.ownerId === sm.id);
+  assert.equal(smSummons.length, 4, `相棒カーバンクル・イフリート・フェンリル・ペンダント版の4体が同時共存すること (got ${smSummons.length})`);
+  for (const key of ['carbuncle', 'ifrit', 'fenrir', 'pendant_carbuncle']) {
+    assert.ok(smSummons.some((u) => u.summonKey === key), `召喚獣 ${key} が消えずに残っていること`);
+  }
+
+  // 更新履歴に「寂しいから」が含まれること
+  const v112Note = dataMod.RELEASE_NOTES[0];
+  assert.equal(v112Note.version, '1.1.2', '最新更新履歴が v1.1.2 であること');
+  assert.ok(v112Note.items.some((s) => s.includes('寂しいから') && s.includes('カーバンクル')), 'v1.1.2 更新履歴に「寂しいから」の記載があること');
+
+  // 53-2. 暗殺者の煙幕は加算(base+buff+relic)され、85%超分も高命中ボスとの相殺計算へ正しく反映されること
+  const sinProf = { clientId: 'SIN-53', name: '暗殺検証', avatar: '🥷', jobId: 'shadowrunner', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 } };
+  const evRun = battleMod.createRunState([sinProf], allUnlocks, {}, 'normal');
+  battleMod.setupFloorBattle(evRun, 10);
+  const sin = evRun.players[0];
+  sin.hp = 9999;
+  sin.maxHp = 9999;
+  const boss = evRun.enemies[0];
+  boss.baseAccuracy = 1.08;
+  boss.baseEvadeRate = 0;
+  boss.isCharging = false;
+  boss.hp = 99999;
+  boss.maxHp = 99999;
+
+  evRun.activeUnitId = sin.id;
+  sin.gauge = 100;
+  battleMod.executePlayerAction(evRun, sin.clientId, 'smoke_guard', sin.id);
+  const effSmoke = battleMod.getEffectiveStats(sin);
+  assert.equal(effSmoke.evadeRate, 0.85, '表示上の上限回避率は 0.85 のまま維持されること');
+  assert.ok(Math.abs(effSmoke.rawEvadeRate - 1.10) < 1e-6, `素60%+煙幕50%が上書きされず加算で 1.10 になること (got ${effSmoke.rawEvadeRate})`);
+
+  // 陽炎のマント1個追加時もさらに加算されること
+  sin.relics.relic_phantom_cloak = 1; // +12%
+  const effSmokeRelic = battleMod.getEffectiveStats(sin);
+  assert.ok(Math.abs(effSmokeRelic.rawEvadeRate - 1.22) < 1e-6, `レリック+12%も加算され 1.22 になること (got ${effSmokeRelic.rawEvadeRate})`);
+
+  // 高命中ボス(1.08)に対しても rawEvadeRate(1.10+)で相殺され、実効命中15%(=回避85%)になること
+  assert.ok(Math.abs(battleMod.resolveHitChance(1.08, effSmoke.rawEvadeRate) - 0.15) < 1e-6, '煙幕発動時は高命中ボスに対しても被弾率15%(回避85%)まで到達すること');
+  const origRand53 = Math.random;
+  try {
+    // 乱数 0.80 -> effectiveEvade = 0.85 なので確実に回避 (旧ロジックなら 1.08 - 0.85 = 0.23 -> effectiveEvade = 0.77 で被弾していた!)
+    Math.random = () => 0.80;
+    evRun.activeUnitId = boss.id;
+    boss.gauge = 100;
+    const bossEv = battleMod.executeEnemyTurn(evRun);
+    const sinImp = bossEv.impacts.find((i) => i.targetId === sin.id);
+    assert.ok(sinImp && sinImp.evaded === true && sinImp.damage === 0, '乱数0.80で高命中ボス攻撃を煙幕の超過回避相殺により回避できること');
+  } finally {
+    Math.random = origRand53;
+  }
+
+  // 53-3. マルチプレイ後方支援（後方に下がる・祈り・全5消費アイテム・後方召喚維持・全滅判定・次階層復帰）
+  const p1Prof = { clientId: 'P1-REAR', name: '前衛騎士', avatar: '🛡️', jobId: 'aegisknight', unlockedIds: allUnlocks, upgrades: { hp: 30, atk: 5, spd: 5, luck: 0 } };
+  const p2Prof = { clientId: 'P2-REAR', name: '後方司祭', avatar: '🌿', jobId: 'saintpriest', unlockedIds: allUnlocks, upgrades: { hp: 10, atk: 5, spd: 5, luck: 0 } };
+
+  // ソロで力尽きた場合は後方支援にならず敗北終了すること
+  const soloDeadRun = battleMod.createRunState([p2Prof], allUnlocks, {}, 'normal');
+  soloDeadRun.players[0].hp = 1;
+  soloDeadRun.players[0].baseEvadeRate = 0;
+  soloDeadRun.enemies[0].baseAtk = 9999;
+  soloDeadRun.enemies[0].baseAccuracy = 2.0;
+  soloDeadRun.activeUnitId = soloDeadRun.enemies[0].id;
+  soloDeadRun.enemies[0].gauge = 100;
+  const origRandSolo = Math.random;
+  try {
+    Math.random = () => 0.99;
+    battleMod.executeEnemyTurn(soloDeadRun);
+  } finally {
+    Math.random = origRandSolo;
+  }
+  assert.equal(soloDeadRun.phase, 'result', 'ソロ全滅時は後方支援にならず即敗北終了すること');
+
+  // マルチでP2のみ倒れた場合 -> 後方支援状態へ移行
+  const mpRun = battleMod.createRunState([p1Prof, p2Prof], allUnlocks, {}, 'normal');
+  const frontP = mpRun.players.find((p) => p.clientId === 'P1-REAR');
+  const rearP = mpRun.players.find((p) => p.clientId === 'P2-REAR');
+  frontP.hp = Math.max(10, Math.round(frontP.maxHp * 0.4));
+  rearP.hp = 1;
+  rearP.baseEvadeRate = 0;
+  rearP.buffs = [];
+  rearP.relics = { relic_regen_orb: 1 }; // 後方支援中の自動再生で誤復活しない検証用
+  rearP.items = { potion: 2, hawk_feather: 2, curse_charm: 2, substitute_doll: 1, garnet_pendant: 1 };
+  rearP.potions = 2;
+  const mpEnemy = mpRun.enemies[0];
+  mpEnemy.hp = 99999;
+  mpEnemy.maxHp = 99999;
+  mpEnemy.baseAtk = 9999;
+  mpEnemy.baseAccuracy = 2.0;
+  mpRun.enemies = [mpEnemy];
+
+  // P2を倒して後方支援へ移行させる（確実にP2へ当たるよう非無敵の挑発でP2を狙わせる）
+  rearP.buffs = [{ type: 'taunt_only', taunt: true, turns: 1 }];
+  mpRun.activeUnitId = mpEnemy.id;
+  mpEnemy.gauge = 100;
+  const origRandRear = Math.random;
+  try {
+    Math.random = () => 0.99;
+    battleMod.executeEnemyTurn(mpRun);
+  } finally {
+    Math.random = origRandRear;
+  }
+  assert.equal(mpRun.phase, 'battle', 'マルチで1人倒れても戦闘継続すること');
+  assert.equal(rearP.alive, false, 'P2のHPは0で戦闘不能扱いであること');
+  assert.equal(battleMod.isUnitInRearSupport(mpRun, rearP), true, 'P2が後方支援状態になっていること');
+  assert.ok(mpRun.logs.some((l) => l.text.includes('後方へ下がった')), '後方支援移行ログが出力されること');
+
+  // タイムラインに後方支援P2が表示されること
+  const tlWithRear = battleMod.predictTimeline(mpRun, null, 9);
+  assert.ok(tlWithRear.some((slot) => slot.unitId === rearP.id && slot.isRearSupport === true), 'タイムラインに後方支援ターンのノードが含まれること');
+
+  // 後方支援P2のターンを回しても自動再生/司祭パッシブでHPが回復しないこと
+  rearP.gauge = 100;
+  frontP.gauge = 0;
+  mpEnemy.gauge = 0;
+  const frontHpBeforeRearTurn = frontP.hp;
+  battleMod.advanceToNextTurn(mpRun);
+  assert.equal(mpRun.activeUnitId, rearP.id, '後方支援P2へ手番が回ること');
+  assert.equal(rearP.hp, 0, '後方支援中は自動再生でHPが回復しないこと');
+  assert.equal(rearP.alive, false, '後方支援中は誤復活しないこと');
+  assert.equal(frontP.hp, frontHpBeforeRearTurn, '後方支援中の司祭パッシブ自動回復は発動しないこと');
+
+  // 後方支援中は通常スキル不可、rear_pray のみ使用可能（回避/会心/命中のいずれか+10% 2T）
+  const blockedNormal = battleMod.executePlayerAction(mpRun, rearP.clientId, 'holy_ray', mpEnemy.id);
+  assert.equal(blockedNormal.ok, false, '後方支援中は通常スキルを使用できないこと');
+  const prayRes = battleMod.executePlayerAction(mpRun, rearP.clientId, 'rear_pray', frontP.id);
+  assert.equal(prayRes.ok, true, '後方支援中に rear_pray が発動できること');
+  const prayBuff = frontP.buffs.find((b) => ['rear_pray_evade', 'rear_pray_crit', 'rear_pray_acc'].includes(b.buffKey));
+  assert.ok(prayBuff && prayBuff.value === 0.10 && prayBuff.turns === 2, '祈りで回避/会心/命中のいずれか+10%(2T)が付与されること');
+
+  // 全5種の消費アイテムが後方支援中に使用でき、自分自身への誤回復や召喚即消滅が起きないこと
+  mpRun.activeUnitId = rearP.id;
+  rearP.gauge = 100;
+  const potUse = battleMod.useBattleConsumable(mpRun, rearP.clientId, 'potion', rearP.id); // 自身IDを渡しても前線味方へフォールバック
+  assert.equal(potUse.ok, true, '後方支援中にポーション使用できること');
+  assert.equal(rearP.hp, 0, '後方支援者自身は回復しないこと');
+  assert.ok(frontP.hp > frontHpBeforeRearTurn, '前線味方がポーション回復されること');
+
+  const hawkUse = battleMod.useBattleConsumable(mpRun, rearP.clientId, 'hawk_feather', rearP.id);
+  assert.equal(hawkUse.ok, true, '後方支援中に鷹の羽を使用できること');
+  assert.ok(frontP.buffs.some((b) => b.buffKey === 'item_hawk_feather'), '前線味方に鷹の羽が付与されること');
+
+  const curseUse = battleMod.useBattleConsumable(mpRun, rearP.clientId, 'curse_charm', mpEnemy.id);
+  assert.equal(curseUse.ok, true, '後方支援中に呪いの札を使用できること');
+  assert.ok(mpEnemy.buffs.some((b) => b.buffKey === 'curse_charm'), '敵に呪いの札が付与されること');
+
+  const dollUse = battleMod.useBattleConsumable(mpRun, rearP.clientId, 'substitute_doll', rearP.id);
+  assert.equal(dollUse.ok, true, '後方支援中に身代わり人形を召喚できること');
+  const rearDoll = mpRun.players.find((u) => u.isDoll && u.ownerId === rearP.id && u.alive);
+  assert.ok(rearDoll && rearDoll.allowWhileOwnerInRear === true, '後方支援中召喚の人形が消えず維持されること');
+
+  // 祈り後にターン進行しても後方支援の人形が消えないこと
+  battleMod.executePlayerAction(mpRun, rearP.clientId, 'rear_pray', frontP.id);
+  assert.equal(rearDoll.alive, true, 'ターン経過後も後方支援召喚の身代わり人形が生存維持されること');
+
+  // 非召喚士の後方支援ガーネットのペンダント（1T詠唱→次手番で召喚＆維持）
+  mpRun.activeUnitId = rearP.id;
+  rearP.gauge = 100;
+  const pendantStart = battleMod.useBattleConsumable(mpRun, rearP.clientId, 'garnet_pendant', rearP.id);
+  assert.equal(pendantStart.ok, true && pendantStart.castingStarted, '後方支援中にガーネットのペンダント詠唱を開始できること');
+  mpRun.activeUnitId = rearP.id;
+  rearP.gauge = 100;
+  const pendantDone = battleMod.executePendingCastTurn(mpRun);
+  assert.ok(pendantDone && pendantDone.isCastRelease, '後方支援中のペンダント1T詠唱が完了すること');
+  const rearCarb = mpRun.players.find((u) => u.summonKey === 'pendant_carbuncle' && u.ownerId === rearP.id && u.alive);
+  assert.ok(rearCarb && rearCarb.allowWhileOwnerInRear === true, '後方支援中ペンダント召喚カーバンクルが消滅せず維持されること');
+
+  // 次階層へ進むと通常復帰すること
+  battleMod.setupFloorBattle(mpRun, 2);
+  assert.equal(rearP.alive, true, '次階層で後方支援味方が蘇生復帰すること');
+  assert.equal(battleMod.isUnitInRearSupport(mpRun, rearP), false, '次階層で後方支援状態が解除されること');
+
+  // 53-4. ワイド画面＆スマホ横向き2カラムレイアウト（スキル一覧も右カラム）検証
+  assert.ok(html.includes('class="battle-left-pane"'), 'index.html に .battle-left-pane ラッパーが存在すること');
+  assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)'), 'ワイド画面＆スマホ横向き2カラムメディアクエリが定義されていること');
+  assert.ok(css.includes('body.in-battle .command-card') && css.includes('grid-column: 2;'), '2カラム時にスキル/アイテム一覧(.command-card)が右カラム(grid-column: 2)に配置されること');
+  assert.ok(css.includes('@media (orientation: landscape) and (min-width: 560px) and (max-height: 540px)'), 'スマホ横向き向けの省スペース調整メディアクエリが存在すること');
+  assert.ok(css.includes('.unit-card.rear-support') && css.includes('.rear-support-tag'), '後方支援カード用のCSSが定義されていること');
+  assert.ok(appJs.includes('isUnitInRearSupport(') && appJs.includes("['rear_pray']"), 'app.js が後方支援時に祈りコマンドへ切り替えること');
+}
+
+console.log('✅ v1.1.2 召喚士カーバンクル維持・煙幕回避改善・マルチ後方支援・横画面2カラムを含む全検証に完全合格しました！');
+
 
 

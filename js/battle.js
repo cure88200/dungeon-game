@@ -18,9 +18,9 @@ import {
   BOSS_ENCOUNTERS,
   BASIC_ATTACK_SKILL_IDS,
   BIRTHSTONE_RING_IDS,
-} from './data.js?v=1.1.1';
-import { computePlayerBaseStats } from './storage.js?v=1.1.1';
-import { extractSingleEmoji } from './emojis.js?v=1.1.1';
+} from './data.js?v=1.1.2';
+import { computePlayerBaseStats } from './storage.js?v=1.1.2';
+import { extractSingleEmoji } from './emojis.js?v=1.1.2';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
@@ -186,11 +186,20 @@ export function getEffectiveSkillForActor(actor, skillId, state = null) {
           p.isSummon &&
           !p.isDoll &&
           !isUnitPendantSummon(p) &&
+          !isUnitPartnerCarbuncle(p, actor) &&
           p.ownerId === actor.id &&
           p.alive &&
           p.hp > 0
       );
-      const existingSame = aliveNormalSummons.find((p) => p.summonKey === base.summonKey);
+      const existingSame = state.players.find(
+        (p) =>
+          p.isSummon &&
+          !p.isDoll &&
+          p.ownerId === actor.id &&
+          p.summonKey === base.summonKey &&
+          p.alive &&
+          p.hp > 0
+      );
       if (existingSame) {
         return {
           ...base,
@@ -845,6 +854,8 @@ export function getEffectiveStats(unit) {
       thornCnt * 0.06
   );
 
+  const rawEvadeRate = Math.max(0, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd);
+
   return {
     maxHp: resolvedMaxHp,
     atk: unit.noAction ? 0 : Math.max(1, Math.round(unit.baseAtk * atkMul)),
@@ -854,7 +865,8 @@ export function getEffectiveStats(unit) {
     critOverflow,
     critRate: Math.min(maxCrit, rawTotalCrit),
     critDmg: baseCritDmgPure + critDmgAdd + critOverflow * 0.5,
-    evadeRate: Math.min(0.85, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd),
+    rawEvadeRate,
+    evadeRate: Math.min(0.85, rawEvadeRate),
     accuracy: Math.max(0.5, baseAcc + accuracyAdd),
     lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10 + bloodChaliceCnt * 0.08,
     bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
@@ -1134,6 +1146,15 @@ export function getHumanPlayers(state) {
   return (state.players || []).filter((p) => !p.isSummon);
 }
 
+/** マルチプレイで先に力尽き、他に生存中の味方がいるため後方支援へ下がっている状態かを判定する */
+export function isUnitInRearSupport(state, unit) {
+  if (!state || !unit || unit.isSummon) return false;
+  if (unit.alive && (Number(unit.hp) || 0) > 0) return false;
+  const humans = getHumanPlayers(state);
+  if (humans.length < 2) return false;
+  return humans.some((p) => p.id !== unit.id && p.alive && (Number(p.hp) || 0) > 0);
+}
+
 /**
  * パーティの誰かが敵を撃破した際のラン内累積成長（例：剣士の最大HP+3%・ATK+3%／上限なし）を適用する
  * 将来的に全ジョブへ展開しやすいよう JOBS[jobId].killGrowth を参照する
@@ -1200,7 +1221,14 @@ function isUnitPendantSummon(unit) {
   return Boolean(unit && (unit.isPendantSummon || unit.summonKey === 'pendant_carbuncle'));
 }
 
-/** 召喚獣（または身代わり人形）を生成・配置する（通常召喚は同種再共鳴＆最大2体まで／ペンダント召喚は別枠1体／人形は複数召喚可能） */
+/** 召喚士の初期契約相棒カーバンクルかどうかを判定する（通常契約召喚上限とは別枠で維持） */
+function isUnitPartnerCarbuncle(unit, owner = null) {
+  if (!unit || !unit.isSummon || unit.isDoll || isUnitPendantSummon(unit)) return false;
+  if (unit.summonKey !== 'carbuncle') return false;
+  return !owner || owner.jobId === 'summoner';
+}
+
+/** 召喚獣（または身代わり人形）を生成・配置する（召喚士の相棒カーバンクル・ペンダント召喚は各別枠／人形は複数召喚可能） */
 function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
   const def = SUMMONS[summonKey];
   if (!def || !owner) return null;
@@ -1238,6 +1266,9 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
       existingSame.baseMaxHp = resMaxHp;
       existingSame.baseAtk = resAtk;
       existingSame.baseSpd = resSpd;
+      if (opts.allowWhileOwnerInRear) {
+        existingSame.allowWhileOwnerInRear = true;
+      }
       const effSummon = getEffectiveStats(existingSame);
       existingSame.maxHp = effSummon.maxHp;
       existingSame.hp = existingSame.maxHp;
@@ -1278,14 +1309,15 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
       (p) => !(p.isSummon && p.ownerId === owner.id && (!p.alive || p.hp <= 0))
     );
 
-    // ガーネットのペンダント召喚は通常召喚枠とは別枠（1オーナー最大1体・再使用時は再共鳴）のため、通常召喚上限チェックから除外する
-    if (!isPendantSummon) {
+    // ガーネットのペンダント召喚・召喚士の相棒カーバンクルは通常召喚枠とは別枠のため、通常召喚上限チェックから除外する
+    if (!isPendantSummon && !(owner.jobId === 'summoner' && summonKey === 'carbuncle')) {
       const maxNormalSummons = owner.jobId === 'summoner' ? 2 : 1;
       const ownerAliveSummons = state.players.filter(
         (p) =>
           p.isSummon &&
           !p.isDoll &&
           !isUnitPendantSummon(p) &&
+          !isUnitPartnerCarbuncle(p, owner) &&
           p.ownerId === owner.id &&
           p.alive &&
           p.hp > 0
@@ -1319,6 +1351,7 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
     isSummon: true,
     isDoll,
     isPendantSummon,
+    allowWhileOwnerInRear: Boolean(opts.allowWhileOwnerInRear),
     noAction: Boolean(def.noAction),
     unhealable: Boolean(def.unhealable),
     persistAcrossFloors: Boolean(def.persistAcrossFloors || opts.persistAcrossFloors),
@@ -1739,9 +1772,11 @@ function getAliveUnits(state) {
   return [...state.players, ...state.enemies].filter((u) => u.alive && u.hp > 0);
 }
 
-/** 行動ターンを持つ生存ユニットか判定（身代わり人形など行動しないデコイを除外） */
-function canUnitTakeTurn(unit) {
-  return Boolean(unit && unit.alive && unit.hp > 0 && !unit.noAction);
+/** 行動ターンを持つ生存ユニットか判定（身代わり人形など行動しないデコイを除外／マルチ後方支援者は含める） */
+function canUnitTakeTurn(unit, state = null) {
+  if (!unit || unit.noAction) return false;
+  if (unit.alive && unit.hp > 0) return true;
+  return Boolean(state && isUnitInRearSupport(state, unit));
 }
 
 /** IDからユニットを検索 */
@@ -1757,10 +1792,11 @@ export function findUnitById(state, unitId) {
  * 行動ゲージを進め、次に行動権（gauge >= 100）を得るユニットを決定する
  */
 export function advanceToNextTurn(state) {
+  const aliveHumans = getHumanPlayers(state).filter((p) => p.alive && p.hp > 0);
   const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
   const aliveEnemies = state.enemies.filter((e) => e.alive && e.hp > 0);
 
-  if (alivePlayers.length === 0 || aliveEnemies.length === 0) {
+  if (aliveHumans.length === 0 || alivePlayers.length === 0 || aliveEnemies.length === 0) {
     state.activeUnitId = null;
     state.timeline = [];
     return null;
@@ -1777,7 +1813,10 @@ export function advanceToNextTurn(state) {
     return freeActor;
   }
 
-  const actingUnits = [...alivePlayers, ...aliveEnemies].filter(canUnitTakeTurn);
+  const rearSupportPlayers = getHumanPlayers(state).filter((p) => isUnitInRearSupport(state, p));
+  const actingUnits = [...alivePlayers, ...rearSupportPlayers, ...aliveEnemies].filter((u) =>
+    canUnitTakeTurn(u, state)
+  );
   if (actingUnits.length === 0) {
     state.activeUnitId = null;
     state.timeline = [];
@@ -1880,7 +1919,7 @@ function onUnitTurnStart(state, unit) {
     }
   }
 
-  if (unit.side === 'player') {
+  if (unit.side === 'player' && unit.alive && unit.hp > 0) {
     const eff = getEffectiveStats(unit);
     // 星喰みの覇王冠／再生の宝珠のリジェネ（司祭自身は150%までオーバーヒール可能）
     if (eff.turnRegenRatio > 0) {
@@ -1973,16 +2012,19 @@ function applyPreviewSkillToSimUnits(simUnits, actorSim, skill, targetId) {
  * 行動順タイムラインを先読みシミュレーションする（向こう9手番分）
  */
 export function predictTimeline(state, previewAction = null, count = 9) {
-  const simUnits = getAliveUnits(state)
-    .filter(canUnitTakeTurn)
+  const rearSupportUnits = getHumanPlayers(state).filter((p) => isUnitInRearSupport(state, p));
+  const simUnits = [...getAliveUnits(state), ...rearSupportUnits]
+    .filter((u) => canUnitTakeTurn(u, state))
     .map((u) => {
       const eff = getEffectiveStats(u);
+      const isRearSupport = isUnitInRearSupport(state, u);
       return {
         id: u.id,
         name: u.name,
         icon: u.icon,
         side: u.side,
         isSummon: !!u.isSummon,
+        isRearSupport,
         ownerId: u.ownerId || null,
         isBoss: !!u.isBoss,
         isCharging: !!u.isCharging,
@@ -2089,6 +2131,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       name: activeSim.name,
       icon: activeSim.icon,
       side: activeSim.side,
+      isRearSupport: Boolean(activeSim.isRearSupport),
       isBoss: activeSim.isBoss,
       isCharging: activeSim.isCharging,
       isCasting: true,
@@ -2108,6 +2151,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       name: activeSim.name,
       icon: activeSim.icon,
       side: activeSim.side,
+      isRearSupport: Boolean(activeSim.isRearSupport),
       isBoss: activeSim.isBoss,
       isCharging: activeSim.isCharging,
       isCasting: Boolean(activeSim.isCasting),
@@ -2131,6 +2175,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         name: activeSim.name,
         icon: activeSim.icon,
         side: activeSim.side,
+        isRearSupport: Boolean(activeSim.isRearSupport),
         isBoss: activeSim.isBoss,
         isCharging: activeSim.isCharging,
         isCasting: willCastStart,
@@ -2175,6 +2220,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         name: freeU.name,
         icon: freeU.icon,
         side: freeU.side,
+        isRearSupport: Boolean(freeU.isRearSupport),
         isBoss: freeU.isBoss,
         isCharging: freeU.isCharging,
         isCasting: freeU.isCasting,
@@ -2214,6 +2260,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       name: pick.name,
       icon: pick.icon,
       side: pick.side,
+      isRearSupport: Boolean(pick.isRearSupport),
       isBoss: pick.isBoss,
       isCharging: pick.isCharging,
       isCasting: Boolean(pick.isCasting && (pick.pendingCastSkillId || pick.pendingCastItemId)),
@@ -2239,14 +2286,20 @@ export function predictTimeline(state, previewAction = null, count = 9) {
 function resolveSimTargets(simUnits, actor, skill, targetId) {
   if (skill.targetType === 'self') return [actor];
   if (skill.targetType === 'enemy_all') return simUnits.filter((u) => u.side === 'enemy');
-  if (skill.targetType === 'ally_all') return simUnits.filter((u) => u.side === 'player');
+  if (skill.targetType === 'ally_all') {
+    return simUnits.filter((u) => u.side === 'player' && !u.isRearSupport);
+  }
   if (skill.targetType === 'enemy_single') {
     const found = simUnits.find((u) => u.id === targetId && u.side === 'enemy');
     return found ? [found] : simUnits.filter((u) => u.side === 'enemy').slice(0, 1);
   }
   if (skill.targetType === 'ally_single') {
-    const found = simUnits.find((u) => u.id === targetId && u.side === 'player');
-    return found ? [found] : [actor];
+    const found = simUnits.find(
+      (u) => u.id === targetId && u.side === 'player' && !u.isRearSupport
+    );
+    if (found) return [found];
+    if (!actor.isRearSupport) return [actor];
+    return simUnits.filter((u) => u.side === 'player' && !u.isRearSupport).slice(0, 1);
   }
   return [];
 }
@@ -2266,7 +2319,8 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
   }
 
   const actor = state.players.find((p) => !p.isSummon && p.clientId === clientId);
-  if (!actor || !actor.alive) {
+  const isRearSupport = isUnitInRearSupport(state, actor);
+  if (!actor || (!actor.alive && !isRearSupport)) {
     return { ok: false, reason: '行動可能なキャラクターがいません。' };
   }
   if (state.activeUnitId !== actor.id) {
@@ -2293,7 +2347,10 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
 
   if (itemId === 'potion') {
     const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
-    const target = alivePlayers.find((p) => p.id === targetId) || actor;
+    const target = alivePlayers.find((p) => p.id === targetId) || (isRearSupport ? alivePlayers[0] : actor);
+    if (!target || !target.alive || target.hp <= 0) {
+      return { ok: false, reason: '回復可能な味方がいません。' };
+    }
     if (target.unhealable) {
       return { ok: false, reason: `${target.name}は回復できません。` };
     }
@@ -2339,7 +2396,10 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
     );
   } else if (itemId === 'hawk_feather') {
     const alivePlayers = state.players.filter((p) => p.alive && p.hp > 0);
-    const target = alivePlayers.find((p) => p.id === targetId) || actor;
+    const target = alivePlayers.find((p) => p.id === targetId) || (isRearSupport ? alivePlayers[0] : actor);
+    if (!target || !target.alive || target.hp <= 0) {
+      return { ok: false, reason: '対象となる味方がいません。' };
+    }
     const alreadyActive = (target.buffs || []).some((b) => b.buffKey === 'item_hawk_feather');
     if (alreadyActive) {
       return { ok: false, reason: `すでに${target.name}には「鷹の羽」の効果が発動中です。` };
@@ -2418,7 +2478,12 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
       'buff'
     );
   } else if (itemId === 'substitute_doll') {
-    const spawned = spawnSummonForOwner(state, actor, itemDef.summonKey || 'substitute_doll');
+    const spawned = spawnSummonForOwner(
+      state,
+      actor,
+      itemDef.summonKey || 'substitute_doll',
+      { allowWhileOwnerInRear: isRearSupport }
+    );
     if (!spawned?.unit) {
       return { ok: false, reason: '身代わり人形の召喚に失敗しました。' };
     }
@@ -2444,7 +2509,7 @@ export function useBattleConsumable(state, clientId, itemId, targetId) {
         state,
         actor,
         itemDef.summonKey || 'pendant_carbuncle',
-        { pendantResonance: true, persistAcrossFloors: true }
+        { pendantResonance: true, persistAcrossFloors: true, allowWhileOwnerInRear: isRearSupport }
       );
       if (!spawned?.unit) {
         return { ok: false, reason: 'カーバンクルの召喚に失敗しました。' };
@@ -2632,7 +2697,8 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
   }
 
   const actor = state.players.find((p) => !p.isSummon && p.clientId === clientId);
-  if (!actor || !actor.alive) {
+  const isRearSupport = isUnitInRearSupport(state, actor);
+  if (!actor || (!actor.alive && !isRearSupport)) {
     return { ok: false, reason: '行動可能なキャラクターがいません。' };
   }
   if (state.activeUnitId !== actor.id) {
@@ -2642,8 +2708,12 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
     return { ok: false, reason: '現在は詠唱中です。' };
   }
 
+  if (isRearSupport && skillId !== 'rear_pray') {
+    return { ok: false, reason: '後方支援中は『祈り』のみ使用できます。' };
+  }
+
   const skill = getEffectiveSkillForActor(actor, skillId, state);
-  if (!skill || !actor.skills.includes(skillId)) {
+  if (!skill || (!isRearSupport && !actor.skills.includes(skillId))) {
     return { ok: false, reason: '使用できないスキルです。' };
   }
   if ((actor.cooldowns?.[skillId] || 0) > 0 && !skill.isCopiedSkill) {
@@ -2745,7 +2815,11 @@ export function executePlayerAction(state, clientId, skillId, targetId) {
 export function executePendingCastTurn(state) {
   if (state.phase !== 'battle') return null;
   const actor = state.players.find(
-    (p) => !p.isSummon && p.id === state.activeUnitId && p.alive && p.hp > 0 && p.pendingCast
+    (p) =>
+      !p.isSummon &&
+      p.id === state.activeUnitId &&
+      ((p.alive && p.hp > 0) || isUnitInRearSupport(state, p)) &&
+      p.pendingCast
   );
   if (!actor) return null;
 
@@ -2809,6 +2883,7 @@ export function executePendingCastTurn(state) {
     const spawned = spawnSummonForOwner(state, actor, summonKey, {
       pendantResonance: true,
       persistAcrossFloors: true,
+      allowWhileOwnerInRear: isUnitInRearSupport(state, actor),
     });
     actor.gauge = Math.min(140, Math.max(-75, actor.gauge - 95));
     const itemImpacts = spawned?.unit
@@ -3782,7 +3857,55 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
   }
 
   // 2. 回復・味方加速・バフ処理（攻撃スキルに付随する selfBuff も必ず術者本人へ適用する）
-  if (skill.healRatio || skill.hasteAmount || skill.selfHasteAmount || skill.selfBuff || skill.targetBuff) {
+  if (skill.randomRearPrayBuff || skill.id === 'rear_pray') {
+    const prayOptions = [
+      {
+        type: 'evade_up',
+        buffKey: 'rear_pray_evade',
+        name: '祈り(回避+10%)',
+        value: 0.10,
+        turns: 2,
+        statLabel: '回避率+10%',
+      },
+      {
+        type: 'crit_up',
+        buffKey: 'rear_pray_crit',
+        name: '祈り(会心+10%)',
+        value: 0.10,
+        critBonus: 0.10,
+        turns: 2,
+        statLabel: '会心率+10%',
+      },
+      {
+        type: 'acc_up',
+        buffKey: 'rear_pray_acc',
+        name: '祈り(命中+10%)',
+        value: 0.10,
+        accuracyBonus: 0.10,
+        turns: 2,
+        statLabel: '命中率+10%',
+      },
+    ];
+    for (const target of targets) {
+      if (!target || !target.alive || target.hp <= 0) continue;
+      const picked = prayOptions[Math.floor(Math.random() * prayOptions.length)] || prayOptions[0];
+      const { statLabel, ...buffPayload } = picked;
+      const buffRes = applyUnitBuff(target, buffPayload, buffPayload.buffKey, { forceReplace: true });
+      if (target.id === actor.id && buffRes.applied && buffRes.buff) {
+        justAppliedBuffs.add(buffRes.buff);
+      }
+      impacts.push({
+        targetId: target.id,
+        targetName: target.name,
+        buffName: `🙏 ${picked.name}`,
+      });
+      appendBattleLog(
+        state,
+        `🙏 ${actor.name}が後方から ${target.name} へ『祈り』を捧げた！ ${statLabel}(2T)！`,
+        'buff'
+      );
+    }
+  } else if (skill.healRatio || skill.hasteAmount || skill.selfHasteAmount || skill.selfBuff || skill.targetBuff) {
     let anyOverhealed = false;
     const isSelfTargetSkill = skill.targetType === 'self';
     const isAssistTarget = skill.targetType === 'ally_all' || skill.targetType === 'ally_single' || isSelfTargetSkill;
@@ -4146,6 +4269,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     ...BASIC_ATTACK_SKILL_IDS,
     'guard',
     'mana_barrier',
+    'rear_pray',
   ]);
   const isSpecialSkill = !basicActionIds.has(skill.id);
 
@@ -4193,7 +4317,8 @@ function resolveActualTargets(state, actor, skill, targetId) {
     }
     case 'ally_single': {
       const found = alivePlayers.find((p) => p.id === targetId);
-      return found ? [found] : [actor];
+      if (found) return [found];
+      return actor.alive && actor.hp > 0 ? [actor] : alivePlayers.slice(0, 1);
     }
     default:
       return [];
@@ -5115,7 +5240,7 @@ function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0, opts = {}) 
     return { damage: 0, guarded: true, evaded: false, invincible: true, survivedBy: null };
   }
 
-  const hitChance = resolveHitChance(attackerAccuracy, effP.evadeRate || 0);
+  const hitChance = resolveHitChance(attackerAccuracy, effP.rawEvadeRate ?? effP.evadeRate ?? 0);
   const effectiveEvade = 1 - hitChance;
   if (Math.random() < effectiveEvade) {
     // 陽炎のマント：回避するたびゲージ+2＆次の攻撃の会心威力+3%（最大3重複・スタックごとに加算）
@@ -5214,6 +5339,14 @@ function applyDamageToPlayer(player, rawAtk, attackerAccuracy = 1.0, opts = {}) 
       player.freeTurnActive = false;
       player.pendingCast = null;
       player.copiedSkill = null;
+      if (!player.isSummon && opts.state && isUnitInRearSupport(opts.state, player)) {
+        player.buffs = (player.buffs || []).filter((b) => Boolean(b.persistentFloor));
+        appendBattleLog(
+          opts.state,
+          `🩹 ${player.name}は力尽きて後方へ下がった！（後方から『🙏 祈り』と消費アイテムで味方を支援できます）`,
+          'system'
+        );
+      }
     }
   }
 
@@ -5236,7 +5369,10 @@ function checkBattleOutcomeOrAdvance(state) {
   for (const p of state.players) {
     if (p.isSummon && p.alive) {
       const owner = humanById.get(p.ownerId);
-      if (!owner || !owner.alive || owner.hp <= 0) {
+      const keepInRear = Boolean(
+        p.allowWhileOwnerInRear && owner && isUnitInRearSupport(state, owner)
+      );
+      if ((!owner || !owner.alive || owner.hp <= 0) && !keepInRear) {
         p.alive = false;
         p.hp = 0;
         p.gauge = 0;

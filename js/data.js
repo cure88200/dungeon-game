@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.1.1',
+  APP_VERSION: '1.1.2',
   BOSS_INTERVAL: 10,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -162,7 +162,7 @@ export const JOBS = {
     initialUnlocked: true,
     statMods: { hpMul: 0.94, atkMul: 0.96, spdMul: 1.04, critAdd: 0.05, maxCritRate: 0.65, evadeRate: 0.13 },
     passiveName: '精霊契約',
-    passiveDesc: '各バトル開始時に強化された相棒『🦊カーバンクル』を自動召喚（同時最大2体・ペンダント召喚より高性能、ガーネットのペンダントは別枠で無詠唱発動可）。',
+    passiveDesc: '各バトル開始時に強化された相棒『🦊カーバンクル』を自動召喚（別枠で消えずに残り、イフリート・フェンリルの2体とも同時共存可。ガーネットのペンダントもさらに別枠で無詠唱発動可）。',
     description: '強化されたカーバンクルや、重いHP＆硬直代償で呼び出す炎霊イフリート・疾風フェンリルとタイムライン上で自律共闘する召喚士。',
     starterSkills: ['spirit_shot', 'summon_ifrit', 'summon_fenrir', 'summon_order', 'mana_barrier'],
   },
@@ -928,6 +928,23 @@ export const SKILLS = {
     rewardPool: true,
     rarity: 'legendary',
     initialUnlocked: false,
+  },
+  rear_pray: {
+    id: 'rear_pray',
+    name: '祈り',
+    icon: '🙏',
+    category: '後方支援',
+    targetType: 'ally_single',
+    power: 0,
+    cooldown: 0,
+    gaugeCost: 100,
+    randomRearPrayBuff: true,
+    isRearSupportOnly: true,
+    rewardPool: false,
+    starter: false,
+    description:
+      '後方から味方単体へ祈りを捧げ、回避率・会心率・命中率のいずれかをランダムで +10%（2T）上昇させる！',
+    sfx: 'buff',
   },
 };
 
@@ -2873,6 +2890,16 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.1.2',
+    title: '召喚士カーバンクル維持・マルチ後方支援・煙幕回避改善・横画面2カラム対応',
+    items: [
+      '召喚士で「炎霊イフリート」と「疾風フェンリル」の2体を召喚した際に初期召喚の相棒「🦊 カーバンクル」がいなくなると寂しいから、相棒カーバンクルは別枠で消えずにそのまま残る仕様へ変更しました。',
+      '暗殺者の「💨 煙幕」などの回避率計算を確認・改善し、加算後の合計回避率（85%超分）を高命中エネミー（ボス等）の命中率相殺に正しく反映するようにしました（最低命中率15%の下限は維持）。',
+      'マルチプレイで先に力尽きた味方が「後方に下がって支援」できる仕様を追加しました。後方待機中はスキルが「🙏 祈り」（味方単体の回避率・会心率・命中率のいずれかを+10%/2T）へ変化し、所持しているすべての消費アイテムも使用できます。',
+      'ワイド画面の2カラム戦闘レイアウトでスキル・アイテム一覧も右カラムへ配置し、スマホを横向きにした際にも右カラム表示になるようレイアウト判定を調整しました。',
+    ],
+  },
   {
     version: '1.1.1',
     title: 'マルチプレイ元キャラ復帰・追いつきレリック2回獲得・ソロ中ルーム開放に対応',

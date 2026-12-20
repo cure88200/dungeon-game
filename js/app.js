@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.1.1';
+} from './data.js?v=1.1.2';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.1';
+} from './emojis.js?v=1.1.2';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -53,7 +53,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.1';
+} from './storage.js?v=1.1.2';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -62,6 +62,7 @@ import {
   getEffectiveStats,
   getEffectiveSkillForActor,
   hasCompletedBirthstoneRings,
+  isUnitInRearSupport,
   computeDecayedDelay,
   createRunState,
   addLateJoinerToRun,
@@ -90,9 +91,9 @@ import {
   findRejoinParticipantIndex,
   remapClientIdInRunState,
   ensureBattleStateResumable,
-} from './battle.js?v=1.1.1';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.1';
-import { sound } from './audio.js?v=1.1.1';
+} from './battle.js?v=1.1.2';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.2';
+import { sound } from './audio.js?v=1.1.2';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -3102,7 +3103,11 @@ function scheduleEnemyTurnIfNeeded() {
     (p) => p.id === st.activeUnitId && p.isSummon && p.alive
   );
   const isCastTurn = st.players.some(
-    (p) => p.id === st.activeUnitId && !p.isSummon && p.alive && Boolean(p.pendingCast)
+    (p) =>
+      p.id === st.activeUnitId &&
+      !p.isSummon &&
+      (p.alive || isUnitInRearSupport(st, p)) &&
+      Boolean(p.pendingCast)
   );
   if (!isEnemyTurn && !isSummonTurn && !isCastTurn) return;
 
@@ -3265,13 +3270,16 @@ function applyImpactToSimUnit(simState, finalState, imp) {
     u.gauge = Math.min(150, u.gauge + imp.haste);
   }
 
-  // 召喚主が倒れた場合は残存召喚獣も即時0にする（敗北時のHP・バー不一致対策）
+  // 召喚主が倒れた場合は残存召喚獣も即時0にする（敗北時のHP・バー不一致対策／後方支援中アイテム召喚は除外）
   if (finalState && Array.isArray(simState.players)) {
     for (const su of simState.players) {
       if (su.isSummon && su.ownerId) {
         const ownerInSim = simState.players.find((op) => op.id === su.ownerId);
+        const keepInRear = Boolean(
+          su.allowWhileOwnerInRear && ownerInSim && isUnitInRearSupport(simState, ownerInSim)
+        );
         const finalSummon = finalState.players?.find((fp) => fp.id === su.id);
-        if ((ownerInSim && !ownerInSim.alive) || (finalSummon && !finalSummon.alive)) {
+        if (!keepInRear && ((ownerInSim && !ownerInSim.alive) || (finalSummon && !finalSummon.alive))) {
           su.hp = 0;
           su.alive = false;
           su.gauge = 0;
@@ -3703,7 +3711,10 @@ function triggerSkillCommand(skillId) {
     const validTarget = ensureValidEnemyTarget(state);
     targetId = validTarget?.id || null;
   } else if (skill.targetType === 'ally_single') {
-    targetId = appState.selectedAllyId || activePlayer.id;
+    const fallbackAlly = isUnitInRearSupport(state, activePlayer)
+      ? state.players.find((p) => p.alive && p.hp > 0)?.id || null
+      : activePlayer.id;
+    targetId = appState.selectedAllyId || fallbackAlly;
   } else {
     targetId = activePlayer.id;
   }
@@ -3744,7 +3755,10 @@ function triggerConsumableItem(itemId) {
     const validTarget = ensureValidEnemyTarget(state);
     targetId = validTarget?.id || null;
   } else if (itemDef.targetType === 'ally_single') {
-    targetId = appState.selectedAllyId || activePlayer.id;
+    const fallbackAlly = isUnitInRearSupport(state, activePlayer)
+      ? state.players.find((p) => p.alive && p.hp > 0)?.id || null
+      : activePlayer.id;
+    targetId = appState.selectedAllyId || fallbackAlly;
   }
 
   appState.hoveredSkillId = null;
@@ -3890,7 +3904,11 @@ function triggerRetreatFromBattle() {
 function getControllableActivePlayer(state) {
   if (!state || state.phase !== 'battle' || !state.activeUnitId) return null;
   const activePlayer = state.players.find(
-    (p) => !p.isSummon && p.id === state.activeUnitId && p.alive && !p.pendingCast
+    (p) =>
+      !p.isSummon &&
+      p.id === state.activeUnitId &&
+      (p.alive || isUnitInRearSupport(state, p)) &&
+      !p.pendingCast
   );
   if (!activePlayer) return null;
 
@@ -5204,9 +5222,11 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
 }
 
 function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
+  const curStateForRear = appState.sequenceDisplayState || appState.gameState;
   const safeMaxHp = Math.max(1, Math.floor(Number(eff.maxHp) || Number(p.maxHp) || 1));
   const rawHp = Math.max(0, Math.floor(Number(p.hp) || 0));
   const isDead = !p.alive || rawHp <= 0;
+  const isRearSupport = isDead && isUnitInRearSupport(curStateForRear, p);
   const safeHp = isDead ? 0 : rawHp;
   const overhealAmt = isDead ? 0 : Math.max(0, safeHp - safeMaxHp);
   const isOverhealed = overhealAmt > 0;
@@ -5217,7 +5237,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   );
   const overhealPct =
     isDead || !isOverhealed ? 0 : Math.max(4, Math.min(100, Math.round((overhealAmt / maxOverhealBonus) * 100)));
-  const ctPct = isDead || p.noAction ? 0 : Math.max(0, Math.min(100, Math.round(p.gauge)));
+  const ctPct = (isDead && !isRearSupport) || p.noAction ? 0 : Math.max(0, Math.min(100, Math.round(p.gauge)));
   const isSummon = Boolean(p.isSummon);
   const isDoll = Boolean(p.isDoll || p.summonKey === 'substitute_doll');
   const isMe = !isSummon && p.clientId === clientId;
@@ -5346,6 +5366,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
     <span class="unit-name-text">${escapeHtml(p.name)}</span>
     ${isMe ? '<span class="you-tag unit-compact-hide">YOU</span>' : ''}
     ${isSummon ? `<span class="summon-tag unit-compact-hide">${isMySummon ? 'MY SUMMON' : 'SUMMON'}</span>` : ''}
+    ${isRearSupport ? '<span class="rear-support-tag">🙏 後方支援</span>' : ''}
     ${p.pendingCast ? '<span class="mini-warn-tag">🕯詠唱</span>' : ''}
     ${isProxyControlled ? `<span class="proxy-tag">${isDisconnected ? '切断・代理中' : '🤖 代理操作中'}</span>` : ''}
     ${isActive ? '<span class="role-tag">TURN</span>' : ''}
@@ -5385,7 +5406,7 @@ function buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget, isActive) {
   card.querySelector('.ct-val-label').textContent =
     isDoll || p.noAction
       ? '行動なし'
-      : !isDead && p.gauge < 0
+      : (!isDead || isRearSupport) && p.gauge < 0
       ? `硬直 ${Math.round(p.gauge)}%`
       : `${ctPct}%`;
   card.querySelector('.ct-bar-track').setAttribute('aria-valuenow', String(ctPct));
@@ -5604,6 +5625,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
     }
 
     const isUnitDead = !p.alive || (Number(p.hp) || 0) <= 0;
+    const isRearSupport = isUnitDead && isUnitInRearSupport(state, p);
     const isInvincible =
       !isUnitDead &&
       (p.buffs || []).some((b) => b.invincible || b.type === 'invincible_taunt');
@@ -5612,10 +5634,10 @@ function renderBattleUI(stateOverride = null, options = {}) {
       'unit-card',
       'ally-unit',
       isSummon ? 'summon-unit' : '',
-      isUnitDead ? 'dead' : '',
+      isRearSupport ? 'rear-support' : isUnitDead ? 'dead' : '',
       isInvincible ? 'invincible-unit' : '',
       isOverhealed ? 'overhealed-unit' : '',
-      isActive && !isUnitDead ? 'active-turn' : '',
+      isActive && (!isUnitDead || isRearSupport) ? 'active-turn' : '',
       isAllyTarget && !isUnitDead ? 'selected-ally-target' : '',
       isActingSpot ? 'acting-spotlight' : '',
       isImpactSpot ? 'impact-spotlight' : '',
@@ -5638,7 +5660,13 @@ function renderBattleUI(stateOverride = null, options = {}) {
       card.removeAttribute('aria-pressed');
     }
 
-    buildPlayerCardHeaderAndBars(card, p, eff, isAllyTarget && !isUnitDead, isActive && !isUnitDead);
+    buildPlayerCardHeaderAndBars(
+      card,
+      p,
+      eff,
+      isAllyTarget && !isUnitDead,
+      isActive && (!isUnitDead || isRearSupport)
+    );
     return card;
   });
 
@@ -5826,6 +5854,11 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
   const gaugePct = Math.round(Number(unit.gauge) || 0);
   const accPct = Math.round((eff.accuracy ?? 1) * 100);
   const evaPct = Math.round((eff.evadeRate || 0) * 100);
+  const rawEvaPct = Math.round((eff.rawEvadeRate ?? eff.evadeRate ?? 0) * 100);
+  const evaText =
+    eff.rawEvadeRate > (eff.evadeRate || 0) + 0.001
+      ? `回避 ${evaPct}% (合計${rawEvaPct}%/高命中相殺)`
+      : `回避 ${evaPct}%`;
 
   const parts = [
     hpText,
@@ -5833,7 +5866,7 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
     `SPD ${Number(eff.spd) || 0}`,
     `ゲージ ${gaugePct}%`,
     `命中 ${accPct}%`,
-    `回避 ${evaPct}%`,
+    evaText,
   ];
 
   if (unit.side === 'player') {
@@ -6017,10 +6050,13 @@ function renderTimelineTrack(state) {
       `side-${item.side}`,
       item.isCurrent ? 'is-current' : '',
       item.isBonusTurn ? 'is-bonus' : '',
+      item.isRearSupport ? 'is-rear-support' : '',
     ]
       .filter(Boolean)
       .join(' ');
-    node.title = `${idx + 1}番手: ${item.name}（タップで詳細表示＆ログ出力）`;
+    node.title = `${idx + 1}番手: ${item.name}${
+      item.isRearSupport ? '（後方支援中）' : ''
+    }（タップで詳細表示＆ログ出力）`;
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
     node.setAttribute('aria-label', `${idx + 1}番手 ${item.name} の詳細を表示`);
@@ -6101,6 +6137,8 @@ function renderCommandPanel(state, options = {}) {
     state.players.find((p) => !p.isSummon) ||
     state.players[0];
   const displayPlayer = controllable || myPlayer;
+  const isDisplayRear = Boolean(displayPlayer && isUnitInRearSupport(state, displayPlayer));
+  const isControllableRear = Boolean(controllable && isUnitInRearSupport(state, controllable));
 
   const myIsProxiedByHost =
     net.role === 'guest' &&
@@ -6128,22 +6166,39 @@ function renderCommandPanel(state, options = {}) {
     });
   } else if (controllable) {
     const enemyTarget = state.enemies.find((e) => e.id === appState.selectedEnemyId);
-    const allyTarget = state.players.find((p) => p.id === appState.selectedAllyId);
+    const allyTarget =
+      state.players.find((p) => p.id === appState.selectedAllyId && p.alive) ||
+      (isControllableRear ? state.players.find((p) => p.alive && p.hp > 0) : controllable);
     const isProxy = controllable.clientId !== clientId;
 
     banner.className = 'turn-banner my-turn';
-    banner.innerHTML = `
-      <span>▶ ${
-        isProxy
-          ? `${escapeHtml(controllable.name)}（代理操作中）のターン`
-          : 'あなたのターン：コマンドを選択してください'
-      }</span>
-      <span class="turn-banner-sub">
-        攻撃対象: <strong>${escapeHtml(enemyTarget?.name || '自動')}</strong> ／ 支援対象: <strong>${escapeHtml(
-      allyTarget?.name || controllable.name
-    )}</strong>
-      </span>
-    `;
+    if (isControllableRear) {
+      banner.innerHTML = `
+        <span>▶ ${
+          isProxy
+            ? `${escapeHtml(controllable.name)}（代理・後方支援）のターン`
+            : '後方支援ターン：『🙏 祈り』またはアイテムを選択してください'
+        }</span>
+        <span class="turn-banner-sub">
+          支援対象: <strong>${escapeHtml(allyTarget?.name || '前線味方')}</strong> ／ 敵対象: <strong>${escapeHtml(
+        enemyTarget?.name || '自動'
+      )}</strong>
+        </span>
+      `;
+    } else {
+      banner.innerHTML = `
+        <span>▶ ${
+          isProxy
+            ? `${escapeHtml(controllable.name)}（代理操作中）のターン`
+            : 'あなたのターン：コマンドを選択してください'
+        }</span>
+        <span class="turn-banner-sub">
+          攻撃対象: <strong>${escapeHtml(enemyTarget?.name || '自動')}</strong> ／ 支援対象: <strong>${escapeHtml(
+        allyTarget?.name || controllable.name
+      )}</strong>
+        </span>
+      `;
+    }
   } else {
     const activeUnit =
       state.players.find((p) => p.id === state.activeUnitId) ||
@@ -6164,6 +6219,11 @@ function renderCommandPanel(state, options = {}) {
               activeUnit.pendingCast.skillName
             )}』詠唱完了！ 発動中…</span>
         <span class="turn-banner-sub">大魔法／召喚が自動発動します</span>
+      `;
+    } else if (isDisplayRear) {
+      banner.innerHTML = `
+        <span>🩹 後方支援中：手番が来ると『🙏 祈り』と消費アイテムで味方を支援できます</span>
+        <span class="turn-banner-sub">現在は <strong>${escapeHtml(activeUnit?.name || '...')}</strong> の手番です</span>
       `;
     } else {
       banner.innerHTML = `
@@ -6186,7 +6246,8 @@ function renderCommandPanel(state, options = {}) {
     appState.potionGlowAlert = false;
   }
 
-  for (const skId of displayPlayer.skills) {
+  const skillIdsToShow = isDisplayRear ? ['rear_pray'] : displayPlayer.skills;
+  for (const skId of skillIdsToShow) {
     const sk = getEffectiveSkillForActor(displayPlayer, skId, state);
     if (!sk) continue;
     const cd = displayPlayer.cooldowns?.[skId] || 0;
@@ -6252,7 +6313,9 @@ function renderCommandPanel(state, options = {}) {
 
   // スキル欄の末尾に消費アイテム（残り回数表示・ターン消費なし）を表示する
   const allyTarget =
-    state.players.find((p) => p.id === appState.selectedAllyId && p.alive) || displayPlayer;
+    state.players.find((p) => p.id === appState.selectedAllyId && p.alive) ||
+    state.players.find((p) => p.alive && p.hp > 0) ||
+    displayPlayer;
   const enemyTarget =
     state.enemies.find((e) => e.id === appState.selectedEnemyId && e.alive) ||
     state.enemies.find((e) => e.alive) ||

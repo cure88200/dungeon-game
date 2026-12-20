@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.1.1" />
+  <link rel="stylesheet" href="./css/style.css?v=1.1.2" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -423,70 +423,72 @@
           <span id="boss-cutin-sub" class="boss-cutin-sub">強敵が出現しました！</span>
         </div>
 
-        <!-- バトル上部：階層・難易度＆CTB先読みタイムライン（固定枠レイアウト） -->
-        <div class="card timeline-card">
-          <div class="battle-top-meta">
-            <div class="floor-pill">
-              <span id="battle-difficulty-badge" class="diff-badge">NORMAL</span>
-              <span id="battle-floor-badge" class="floor-number">FLOOR 1 (ボス 10F)</span>
-              <span id="battle-turn-badge" class="turn-number">Turn 1</span>
+        <div class="battle-left-pane">
+          <!-- バトル上部：階層・難易度＆CTB先読みタイムライン（固定枠レイアウト） -->
+          <div class="card timeline-card">
+            <div class="battle-top-meta">
+              <div class="floor-pill">
+                <span id="battle-difficulty-badge" class="diff-badge">NORMAL</span>
+                <span id="battle-floor-badge" class="floor-number">FLOOR 1 (ボス 10F)</span>
+                <span id="battle-turn-badge" class="turn-number">Turn 1</span>
+              </div>
+              <div class="battle-meta-actions">
+                <button
+                  id="btn-battle-open-room"
+                  class="btn btn-primary btn-sm hidden"
+                  type="button"
+                  title="このソロ探索のままマルチルームを開いて途中参加を受け入れます"
+                >
+                  🌐 ルームを開く
+                </button>
+                <button
+                  id="btn-battle-copy-url"
+                  class="btn btn-secondary btn-sm hidden"
+                  type="button"
+                  title="ダンジョン探索中も招待URLを共有して途中参加してもらえます"
+                >
+                  🔗 途中参加URLコピー
+                </button>
+                <button
+                  id="btn-battle-room-exit"
+                  class="btn btn-secondary btn-sm hidden"
+                  type="button"
+                >
+                  ルームを抜ける
+                </button>
+              </div>
             </div>
-            <div class="battle-meta-actions">
-              <button
-                id="btn-battle-open-room"
-                class="btn btn-primary btn-sm hidden"
-                type="button"
-                title="このソロ探索のままマルチルームを開いて途中参加を受け入れます"
-              >
-                🌐 ルームを開く
-              </button>
-              <button
-                id="btn-battle-copy-url"
-                class="btn btn-secondary btn-sm hidden"
-                type="button"
-                title="ダンジョン探索中も招待URLを共有して途中参加してもらえます"
-              >
-                🔗 途中参加URLコピー
-              </button>
-              <button
-                id="btn-battle-room-exit"
-                class="btn btn-secondary btn-sm hidden"
-                type="button"
-              >
-                ルームを抜ける
-              </button>
+
+            <div class="timeline-wrapper" role="region" aria-label="先読み行動順タイムライン">
+              <div class="timeline-label">行動順<br />予測</div>
+              <div id="ctb-timeline-track" class="timeline-track">
+                <!-- JSで全9スロット固定サイズの行動順タイムライン描画 -->
+              </div>
             </div>
           </div>
 
-          <div class="timeline-wrapper" role="region" aria-label="先読み行動順タイムライン">
-            <div class="timeline-label">行動順<br />予測</div>
-            <div id="ctb-timeline-track" class="timeline-track">
-              <!-- JSで全9スロット固定サイズの行動順タイムライン描画 -->
+          <!-- バトルアリーナ（敵エリア ＆ 味方エリア） -->
+          <div class="card arena-card">
+            <div class="arena-section enemies-section">
+              <div class="arena-label-row">
+                <span class="arena-side-tag enemy-tag">ENEMIES（クリックで攻撃対象を選択）</span>
+              </div>
+              <div id="battle-enemies-grid" class="units-grid enemies-grid">
+                <!-- JSで敵ユニットカード描画 -->
+              </div>
             </div>
-          </div>
-        </div>
 
-        <!-- バトルアリーナ（敵エリア ＆ 味方エリア） -->
-        <div class="card arena-card">
-          <div class="arena-section enemies-section">
-            <div class="arena-label-row">
-              <span class="arena-side-tag enemy-tag">ENEMIES（クリックで攻撃対象を選択）</span>
+            <div class="arena-divider" aria-hidden="true">
+              <span>VS</span>
             </div>
-            <div id="battle-enemies-grid" class="units-grid enemies-grid">
-              <!-- JSで敵ユニットカード描画 -->
-            </div>
-          </div>
 
-          <div class="arena-divider" aria-hidden="true">
-            <span>VS</span>
-          </div>
-
-          <div class="arena-section players-section">
-            <div class="arena-label-row">
-              <span class="arena-side-tag ally-tag">PARTY（クリックで支援対象を選択）</span>
-            </div>
-            <div id="battle-players-grid" class="units-grid players-grid">
-              <!-- JSで味方ユニットカード描画 -->
+            <div class="arena-section players-section">
+              <div class="arena-label-row">
+                <span class="arena-side-tag ally-tag">PARTY（クリックで支援対象を選択）</span>
+              </div>
+              <div id="battle-players-grid" class="units-grid players-grid">
+                <!-- JSで味方ユニットカード描画 -->
+              </div>
             </div>
           </div>
         </div>
@@ -784,7 +786,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.1.1</span>
+      <span id="app-version-label" class="app-version-badge">v1.1.2</span>
     </button>
     <button
       id="btn-pwa-install"
@@ -902,8 +904,8 @@
             <dd>ボス階層（10F, 20F...）の直前には、探索中に取得した魔石で最大3個在庫の消費アイテムを購入できる「<strong>旅の商人</strong>」か、魔石消費レア宝箱・無料ギャンブル宝箱・無料完全ランダム宝箱などが並ぶ「<strong>宝箱部屋</strong>」が出現します。</dd>
             <dt>レリックとレア度（4等級）</dt>
             <dd>ドロップ・所持レリックは <strong>COMMON / UNCOMMON / RARE / LEGENDARY</strong> の4等級に色分けされます。戦闘中に所持アイテムアイコンをタップすると効果と現在の影響数値を確認できます。</dd>
-            <dt>マルチプレイ・途中参加・元キャラ復帰・追いつきボーナス</dt>
-            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。ソロ探索中も「🌐 ルームを開く」から途中参加を受け入れられます。誤って閉じてしまっても同じクライアントから再合流すれば元のキャラへ復帰でき、報酬受取数が少ないメンバーは報酬時に追加でもう1回レリックを取得できます。</dd>
+            <dt>マルチプレイ・途中参加・元キャラ復帰・追いつき・後方支援</dt>
+            <dd>ホストの招待URLまたはルームIDで最大4人協力が可能。ソロ探索中も「🌐 ルームを開く」から途中参加を受け入れられます。誤って閉じてしまっても同じクライアントから再合流すれば元のキャラへ復帰でき、報酬受取数が少ないメンバーは報酬時に追加でもう1回レリックを取得できます。また、先に力尽きた味方は後方へ下がり、手番ごとに「🙏 祈り」（回避・会心・命中のいずれか+10%）と所持アイテムすべてで味方を支援できます（召喚士の相棒カーバンクルは別枠で消えずに残ります）。</dd>
           </dl>
         </section>
       </div>
@@ -1079,6 +1081,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.1.1"></script>
+  <script type="module" src="./js/app.js?v=1.1.2"></script>
 </body>
 </html>
