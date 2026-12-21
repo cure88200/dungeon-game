@@ -19,9 +19,9 @@ import {
   BOSS_ENCOUNTERS,
   BASIC_ATTACK_SKILL_IDS,
   BIRTHSTONE_RING_IDS,
-} from './data.js?v=1.1.3';
-import { computePlayerBaseStats } from './storage.js?v=1.1.3';
-import { extractSingleEmoji } from './emojis.js?v=1.1.3';
+} from './data.js?v=1.1.4';
+import { computePlayerBaseStats } from './storage.js?v=1.1.4';
+import { extractSingleEmoji } from './emojis.js?v=1.1.4';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低10%命中を保証）
@@ -1424,6 +1424,55 @@ function spawnSummonForOwner(state, owner, summonKey, opts = {}) {
   return { unit: summonUnit, refreshed: false, immediateAction: false };
 }
 
+/**
+ * 同一アイコンの敵が複数体いる場合に、生存・撃破済みを含む敵一覧から安定した識別アルファベット(A/B/C...)を返す
+ */
+export function resolveEnemyTimelineLetters(enemies = []) {
+  const result = new Map();
+  if (!Array.isArray(enemies) || enemies.length === 0) return result;
+
+  const byIcon = new Map();
+  for (const e of enemies) {
+    if (!e || !e.id) continue;
+    const iconKey = String(e.icon || '');
+    if (!byIcon.has(iconKey)) byIcon.set(iconKey, []);
+    byIcon.get(iconKey).push(e);
+  }
+
+  for (const group of byIcon.values()) {
+    if (group.length <= 1) {
+      result.set(group[0].id, '');
+      continue;
+    }
+    const used = new Set();
+    const assigned = new Map();
+    for (const e of group) {
+      const explicit = typeof e.letterTag === 'string' ? e.letterTag.trim().toUpperCase() : '';
+      const fromName = typeof e.name === 'string' ? e.name.match(/\s([A-Z])$/)?.[1] || '' : '';
+      const candidate = /^[A-Z]$/.test(explicit) ? explicit : fromName;
+      if (candidate && !used.has(candidate)) {
+        used.add(candidate);
+        assigned.set(e.id, candidate);
+      }
+    }
+    let nextCode = 65; // 'A'
+    for (const e of group) {
+      if (assigned.has(e.id)) {
+        result.set(e.id, assigned.get(e.id));
+        continue;
+      }
+      while (nextCode <= 90 && used.has(String.fromCharCode(nextCode))) {
+        nextCode += 1;
+      }
+      const ch = nextCode <= 90 ? String.fromCharCode(nextCode) : String(nextCode - 64);
+      used.add(ch);
+      result.set(e.id, ch);
+      nextCode += 1;
+    }
+  }
+  return result;
+}
+
 /** 戦闘中の増援・分裂で小型敵ユニットを1体生成して追加する（最大同時4体まで） */
 function spawnReinforcementEnemy(state, enemyKey, opts = {}) {
   const def = ENEMIES[enemyKey];
@@ -1466,12 +1515,26 @@ function spawnReinforcementEnemy(state, enemyKey, opts = {}) {
   const scaledSpd = Math.max(5, Math.round(preAdaptSpd * adaptCurSpdMul));
 
   state.enemySpawnSeq = (state.enemySpawnSeq || 0) + 1;
-  const sameNameExisting = (state.enemies || []).filter((e) => e.enemyKey === enemyKey).length;
-  const suffix = sameNameExisting > 0 ? ` ${String.fromCharCode(65 + (sameNameExisting % 26))}` : '';
+  const sameKeyExisting = (state.enemies || []).filter((e) => e.enemyKey === enemyKey);
+  let letterTag = '';
+  if (sameKeyExisting.length === 1) {
+    const first = sameKeyExisting[0];
+    if (!/\s[A-Z]$/.test(String(first.name || ''))) {
+      first.name = `${first.name} A`;
+    }
+    if (!first.letterTag) {
+      first.letterTag = 'A';
+    }
+    letterTag = 'B';
+  } else if (sameKeyExisting.length > 1) {
+    letterTag = String.fromCharCode(65 + (sameKeyExisting.length % 26));
+  }
+  const suffix = letterTag ? ` ${letterTag}` : '';
   const unit = {
     id: `E-${floor}-SUM-${state.enemySpawnSeq}-${enemyKey}`,
     enemyKey,
     name: `${def.name}${suffix}`,
+    letterTag,
     icon: def.icon,
     isBoss: false,
     isSummonedMinion: true,
@@ -1704,8 +1767,9 @@ export function setupFloorBattle(state, floor) {
   state.enemies = chosenPattern.map((enemyKey, idx) => {
     const def = ENEMIES[enemyKey];
     nameUsed[enemyKey] = (nameUsed[enemyKey] || 0) + 1;
-    const suffix =
-      nameCounts[enemyKey] > 1 ? ` ${String.fromCharCode(64 + nameUsed[enemyKey])}` : '';
+    const letterTag =
+      nameCounts[enemyKey] > 1 ? String.fromCharCode(64 + nameUsed[enemyKey]) : '';
+    const suffix = letterTag ? ` ${letterTag}` : '';
     const bossDepthLabel = def.isBoss && loopIndex >= 1 ? ` [深度Lv.${loopIndex + 1}]` : '';
 
     const preAdaptMaxHp = Math.max(1, Math.round(def.baseHp * preAdaptHpScale));
@@ -1718,6 +1782,7 @@ export function setupFloorBattle(state, floor) {
       id: `E-${floor}-${idx}-${enemyKey}`,
       enemyKey,
       name: `${def.name}${bossDepthLabel}${suffix}`,
+      letterTag,
       icon: def.icon,
       isBoss: !!def.isBoss,
       side: 'enemy',
@@ -2158,6 +2223,7 @@ function applyPreviewSkillToSimUnits(simUnits, actorSim, skill, targetId) {
  * 行動順タイムラインを先読みシミュレーションする（向こう9手番分）
  */
 export function predictTimeline(state, previewAction = null, count = 9) {
+  const enemyLetterMap = resolveEnemyTimelineLetters(state.enemies || []);
   const rearSupportUnits = getHumanPlayers(state).filter((p) => isUnitInRearSupport(state, p));
   const simUnits = [...getAliveUnits(state), ...rearSupportUnits]
     .filter((u) => canUnitTakeTurn(u, state))
@@ -2168,6 +2234,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         id: u.id,
         name: u.name,
         icon: u.icon,
+        letterTag: u.side === 'enemy' ? enemyLetterMap.get(u.id) || '' : '',
         side: u.side,
         isSummon: !!u.isSummon,
         isRearSupport,
@@ -2276,6 +2343,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       unitId: activeSim.id,
       name: activeSim.name,
       icon: activeSim.icon,
+      letterTag: activeSim.letterTag || '',
       side: activeSim.side,
       isRearSupport: Boolean(activeSim.isRearSupport),
       isBoss: activeSim.isBoss,
@@ -2296,6 +2364,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       unitId: activeSim.id,
       name: activeSim.name,
       icon: activeSim.icon,
+      letterTag: activeSim.letterTag || '',
       side: activeSim.side,
       isRearSupport: Boolean(activeSim.isRearSupport),
       isBoss: activeSim.isBoss,
@@ -2320,6 +2389,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         unitId: activeSim.id,
         name: activeSim.name,
         icon: activeSim.icon,
+        letterTag: activeSim.letterTag || '',
         side: activeSim.side,
         isRearSupport: Boolean(activeSim.isRearSupport),
         isBoss: activeSim.isBoss,
@@ -2365,6 +2435,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
         unitId: freeU.id,
         name: freeU.name,
         icon: freeU.icon,
+        letterTag: freeU.letterTag || '',
         side: freeU.side,
         isRearSupport: Boolean(freeU.isRearSupport),
         isBoss: freeU.isBoss,
@@ -2405,6 +2476,7 @@ export function predictTimeline(state, previewAction = null, count = 9) {
       unitId: pick.id,
       name: pick.name,
       icon: pick.icon,
+      letterTag: pick.letterTag || '',
       side: pick.side,
       isRearSupport: Boolean(pick.isRearSupport),
       isBoss: pick.isBoss,

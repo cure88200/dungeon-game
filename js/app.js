@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.1.3';
+} from './data.js?v=1.1.4';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.3';
+} from './emojis.js?v=1.1.4';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -53,7 +53,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.3';
+} from './storage.js?v=1.1.4';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -91,9 +91,10 @@ import {
   findRejoinParticipantIndex,
   remapClientIdInRunState,
   ensureBattleStateResumable,
-} from './battle.js?v=1.1.3';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.3';
-import { sound } from './audio.js?v=1.1.3';
+  resolveEnemyTimelineLetters,
+} from './battle.js?v=1.1.4';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.4';
+import { sound } from './audio.js?v=1.1.4';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -112,6 +113,7 @@ let sessionJobId = isGuestTestTab ? 'chronomancer' : saveData.selectedJobId || '
 const FIXED_TIMELINE_SLOTS = 9;
 const BATTLE_SPEED_STORAGE_KEY = 'yuru_rogue_speed_v1';
 const DISPLAY_MODE_STORAGE_KEY = 'yuru_rogue_display_mode_v1';
+const SKILL_CONFIRM_STORAGE_KEY = 'yuru_rogue_skill_confirm_v1';
 
 function loadBattleSpeedPref() {
   try {
@@ -130,6 +132,14 @@ function loadDisplayModePref() {
     return 'sequential';
   }
 }
+
+function loadSkillConfirmPref() {
+  try {
+    return localStorage.getItem(SKILL_CONFIRM_STORAGE_KEY) === 'on';
+  } catch (_) {
+    return false;
+  }
+}
 const RARITY_LABELS = {
   common: 'COMMON',
   uncommon: 'UNCOMMON',
@@ -144,6 +154,7 @@ const appState = {
   upgradeTargetJobId: sessionJobId,
   prefSpeed: loadBattleSpeedPref(), // 'normal' | 'fast'
   prefDisplayMode: loadDisplayModePref(), // 'sequential' | 'simultaneous'
+  prefSkillConfirm: loadSkillConfirmPref(), // boolean: 2段階タップ確認発動
   roomPreferences: null,
   roomParticipants: [], // [{ clientId, name, avatar, jobId, unlockedIds, upgrades, isHost, disconnected }]
   unionUnlockedIds: [...saveData.unlockedIds],
@@ -154,12 +165,20 @@ const appState = {
   selectedAllyPref: { id: clientId, isSummon: false, ownerId: clientId, summonKey: null },
   hoveredSkillId: null,
   hoveredItemId: null,
+  selectedSkillId: null,
+  selectedItemId: null,
   enemyTurnTimer: null,
   sequenceTimers: [],
   isSequencePlaying: false,
   sequenceDisplayState: null,
   sequenceFocus: null,
   lastSnapshotUnits: null,
+  lastSnapshotTimeline: null,
+  heldTimeline: null,
+  holdVictoryOverlays: false,
+  simHoldTimer: null,
+  lastTimelineFloor: 0,
+  lastRenderedTimelineSig: '',
   lastProcessedActionSeq: 0,
   lastObservedFloor: 0,
   lastObservedClearedFloor: 0,
@@ -483,6 +502,39 @@ function updateBattlePrefButtonsUI() {
     const spTie = eff.speedVotes.isTie ? '(同数優先)' : '';
     const dmTie = eff.displayVotes.isTie ? '(同数優先)' : '';
     roomSummary.textContent = `速度:${effSp.label}${spTie} / 表示:${effDm.label}${dmTie}`;
+  }
+
+  updateSkillConfirmButtonUI();
+}
+
+function updateSkillConfirmButtonUI() {
+  const btn = $('btn-skill-confirm-toggle');
+  if (!btn) return;
+  const isOn = Boolean(appState.prefSkillConfirm);
+  btn.classList.toggle('is-alt-mode', isOn);
+  btn.setAttribute('aria-pressed', String(isOn));
+  btn.textContent = isOn ? '👆 確認発動: ON' : '👆 確認発動: OFF';
+  btn.title = isOn
+    ? '確認発動ON：1回目タップでスキル／アイテムを選択して行動順変化を確認し、2回目タップで発動します（クリックでOFF）'
+    : '確認発動OFF：タップで即発動します（ONにするとスマホ等でも2段階タップで行動順変化を確認できます）';
+}
+
+function toggleSkillConfirmPref() {
+  sound.play('click');
+  sound.haptic('tap');
+  appState.prefSkillConfirm = !appState.prefSkillConfirm;
+  try {
+    localStorage.setItem(SKILL_CONFIRM_STORAGE_KEY, appState.prefSkillConfirm ? 'on' : 'off');
+  } catch (_) {}
+  if (!appState.prefSkillConfirm) {
+    appState.selectedSkillId = null;
+    appState.selectedItemId = null;
+  }
+  updateSkillConfirmButtonUI();
+  const st = appState.sequenceDisplayState || appState.gameState;
+  if (st && appState.screen === 'battle') {
+    renderCommandPanel(st);
+    renderTimelineTrack(st);
   }
 }
 
@@ -1093,6 +1145,11 @@ function bindUIEvents() {
   // 行動と結果の表示順切替（順番 / 同時）
   $('btn-display-toggle')?.addEventListener('click', () => {
     toggleActionDisplayPref();
+  });
+
+  // スキル2段階タップ確認発動（ON / OFF）
+  $('btn-skill-confirm-toggle')?.addEventListener('click', () => {
+    toggleSkillConfirmPref();
   });
 
   // 振動フィードバック（スマホ向け）切替
@@ -2953,6 +3010,9 @@ function resetPerRunTracking() {
   clearEnemyTurnTimer();
   clearSequencePlayback();
   appState.lastSnapshotUnits = null;
+  appState.lastSnapshotTimeline = null;
+  appState.lastTimelineFloor = 0;
+  appState.lastRenderedTimelineSig = '';
   appState.lastProcessedActionSeq = 0;
   appState.lastObservedFloor = 0;
   appState.lastObservedClearedFloor = 0;
@@ -2979,6 +3039,8 @@ function resetPerRunTracking() {
   };
   appState.hoveredSkillId = null;
   appState.hoveredItemId = null;
+  appState.selectedSkillId = null;
+  appState.selectedItemId = null;
   appState.renderedLogIds.clear();
 }
 
@@ -3176,6 +3238,21 @@ function resolvePersistentAllySelection(state) {
     null;
 }
 
+function clearSimTimelineHold() {
+  if (appState.simHoldTimer) {
+    clearTimeout(appState.simHoldTimer);
+    appState.simHoldTimer = null;
+  }
+  appState.heldTimeline = null;
+  appState.holdVictoryOverlays = false;
+}
+
+function captureTimelineSnapshot(state) {
+  return Array.isArray(state?.timeline) && state.timeline.length > 0
+    ? JSON.parse(JSON.stringify(state.timeline))
+    : null;
+}
+
 function clearSequencePlayback() {
   for (const tid of appState.sequenceTimers || []) {
     clearTimeout(tid);
@@ -3184,6 +3261,7 @@ function clearSequencePlayback() {
   appState.isSequencePlaying = false;
   appState.sequenceDisplayState = null;
   appState.sequenceFocus = null;
+  clearSimTimelineHold();
 }
 
 function flushPendingSequenceToLatest() {
@@ -3197,6 +3275,7 @@ function flushPendingSequenceToLatest() {
     }
   }
   appState.lastSnapshotUnits = captureUnitSnapshot(state);
+  appState.lastSnapshotTimeline = captureTimelineSnapshot(state);
   renderScreenVisibility();
   renderBattleUI(state);
   finalizeBattleResultIfNeeded(state);
@@ -3354,7 +3433,12 @@ function finalizeBattleResultIfNeeded(state) {
 }
 
 function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
+  const preTimeline = appState.lastSnapshotTimeline;
   clearSequencePlayback();
+  appState.hoveredSkillId = null;
+  appState.hoveredItemId = null;
+  appState.selectedSkillId = null;
+  appState.selectedItemId = null;
 
   const speedCfg = BATTLE_SPEED_MODES[effPrefs.speed] || BATTLE_SPEED_MODES.normal;
   const impacts = ev.impacts || [];
@@ -3366,6 +3450,7 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
       appendFeedItem(logItem.text, logItem.logType);
     }
     appState.lastSnapshotUnits = captureUnitSnapshot(finalState);
+    appState.lastSnapshotTimeline = captureTimelineSnapshot(finalState);
     renderScreenVisibility();
     renderBattleUI(finalState);
     playActionVisuals(ev);
@@ -3403,6 +3488,13 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
       u.isCharging = prev.isCharging;
       u.counterStance = prev.counterStance;
     }
+  }
+
+  // 行動と結果が出終わるまで左端の現在行動キャラ＆タイムラインを維持（最終敵撃破時の先行空欄化を防止）
+  if (preTimeline && preTimeline.length > 0 && (!ev.actorId || preTimeline[0]?.unitId === ev.actorId)) {
+    simState.timeline = JSON.parse(JSON.stringify(preTimeline));
+  } else {
+    simState.timeline = predictTimeline(simState, null, FIXED_TIMELINE_SLOTS);
   }
 
   const remainingLogs = [...pendingLogs];
@@ -3490,6 +3582,7 @@ function startSequentialActionPlayback(finalState, ev, pendingLogs, effPrefs) {
     clearSequencePlayback();
     ensureValidEnemyTarget(finalState);
     appState.lastSnapshotUnits = captureUnitSnapshot(finalState);
+    appState.lastSnapshotTimeline = captureTimelineSnapshot(finalState);
     renderScreenVisibility();
     renderBattleUI(finalState);
     triggerFloorHealPopups(finalState);
@@ -3511,6 +3604,9 @@ function processIncomingGameState(state) {
     // 階層遷移時は前階層の順番再生が残っていればクリーンアップ
     clearSequencePlayback();
     appState.lastSnapshotUnits = null;
+    appState.lastSnapshotTimeline = null;
+    appState.selectedSkillId = null;
+    appState.selectedItemId = null;
     appState.lastObservedFloor = state.floor;
     handleStatProgress({ floor: state.floor });
     const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
@@ -3595,16 +3691,48 @@ function processIncomingGameState(state) {
       return;
     }
 
-    // 同時表示モード：すべて即座に表示
+    // 同時表示モード：ログ・数値は即反映しつつ、タイムライン左端切替＆最終撃破オーバーレイのみ演出後に更新
+    const preTimeline = appState.lastSnapshotTimeline;
     clearSequencePlayback();
+    appState.hoveredSkillId = null;
+    appState.hoveredItemId = null;
+    appState.selectedSkillId = null;
+    appState.selectedItemId = null;
     for (const logItem of pendingLogs) {
       appendFeedItem(logItem.text, logItem.logType);
     }
     appState.lastSnapshotUnits = captureUnitSnapshot(state);
-    renderScreenVisibility();
-    renderBattleUI(state);
-    triggerFloorHealPopups(state);
-    playActionVisuals(ev);
+    appState.lastSnapshotTimeline = captureTimelineSnapshot(state);
+
+    if (preTimeline && preTimeline.length > 0 && state.phase !== 'lobby') {
+      const isBattleEnding = state.phase !== 'battle';
+      const holdMs = isBattleEnding
+        ? effPrefs.speed === 'fast'
+          ? 280
+          : 520
+        : effPrefs.speed === 'fast'
+        ? 200
+        : 380;
+      appState.heldTimeline = JSON.parse(JSON.stringify(preTimeline));
+      appState.holdVictoryOverlays = isBattleEnding;
+      renderScreenVisibility();
+      renderBattleUI(state, { suppressOverlays: isBattleEnding });
+      triggerFloorHealPopups(state);
+      playActionVisuals(ev);
+      appState.simHoldTimer = setTimeout(() => {
+        clearSimTimelineHold();
+        const latest = appState.gameState;
+        if (!latest) return;
+        renderScreenVisibility();
+        renderBattleUI(latest);
+        finalizeBattleResultIfNeeded(latest);
+      }, holdMs);
+    } else {
+      renderScreenVisibility();
+      renderBattleUI(state);
+      triggerFloorHealPopups(state);
+      playActionVisuals(ev);
+    }
   } else {
     // 行動イベントなしの状態同期（初期画面・報酬選択中・設定投票変更など）
     for (const logItem of pendingLogs) {
@@ -3612,8 +3740,9 @@ function processIncomingGameState(state) {
     }
     if (!appState.isSequencePlaying) {
       appState.lastSnapshotUnits = captureUnitSnapshot(state);
+      appState.lastSnapshotTimeline = captureTimelineSnapshot(state);
       renderScreenVisibility();
-      renderBattleUI(state);
+      renderBattleUI(state, { suppressOverlays: appState.holdVictoryOverlays });
       triggerFloorHealPopups(state);
     }
   }
@@ -3621,7 +3750,7 @@ function processIncomingGameState(state) {
   // 自分のターンに切り替わった瞬間、効果音＋画面点滅＋専用バイブで通知
   announceOwnTurnIfNeeded(state);
 
-  if (!appState.isSequencePlaying) {
+  if (!appState.isSequencePlaying && !appState.holdVictoryOverlays) {
     finalizeBattleResultIfNeeded(state);
   }
 }
@@ -3721,6 +3850,8 @@ function triggerSkillCommand(skillId) {
 
   appState.hoveredSkillId = null;
   appState.hoveredItemId = null;
+  appState.selectedSkillId = null;
+  appState.selectedItemId = null;
 
   if (net.role === 'host' || net.role === 'solo') {
     const res = executePlayerAction(state, activePlayer.clientId, skillId, targetId);
@@ -3763,6 +3894,8 @@ function triggerConsumableItem(itemId) {
 
   appState.hoveredSkillId = null;
   appState.hoveredItemId = null;
+  appState.selectedSkillId = null;
+  appState.selectedItemId = null;
 
   if (net.role === 'host' || net.role === 'solo') {
     const res = useBattleConsumable(state, activePlayer.clientId, itemId, targetId);
@@ -5183,6 +5316,14 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
   }
 
   card.title = enemy.name;
+  const enemyLetterMap = resolveEnemyTimelineLetters(state?.enemies || []);
+  const enemyLetter = enemyLetterMap.get(enemy.id) || enemy.letterTag || '';
+  const avatarEl = card.querySelector('.unit-avatar');
+  if (avatarEl) {
+    avatarEl.innerHTML = `${escapeHtml(enemy.icon)}${
+      enemyLetter ? `<span class="unit-avatar-letter">${escapeHtml(enemyLetter)}</span>` : ''
+    }`;
+  }
   card.querySelector('.unit-name').innerHTML = `
     <span class="unit-name-text">${escapeHtml(enemy.name)}</span>
     ${enemy.isBoss ? '<span class="role-tag">BOSS</span>' : ''}
@@ -5542,6 +5683,8 @@ function renderBattleUI(stateOverride = null, options = {}) {
         sound.play('click');
         sound.haptic('tap');
         appState.selectedEnemyId = enemy.id;
+        appState.hoveredSkillId = null;
+        appState.hoveredItemId = null;
         renderBattleUI();
       };
       card.addEventListener('click', selectThisEnemy);
@@ -5614,6 +5757,8 @@ function renderBattleUI(stateOverride = null, options = {}) {
           ownerId: p.ownerId || p.clientId || null,
           summonKey: p.summonKey || null,
         };
+        appState.hoveredSkillId = null;
+        appState.hoveredItemId = null;
         renderBattleUI();
       };
       card.addEventListener('click', selectThisAlly);
@@ -5975,26 +6120,74 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
   appendFeedItem(`📊 ${title}: ${detailText}`, 'system');
 }
 
+function assignTimelineOccKeys(items) {
+  const occCounts = new Map();
+  let bonusCnt = 0;
+  return (items || []).map((item) => {
+    if (!item) return null;
+    const uid = item.unitId || item.id || '';
+    if (item.isBonusTurn) {
+      bonusCnt += 1;
+      return `${uid}#bonus-${bonusCnt}`;
+    }
+    const nextOcc = (occCounts.get(uid) || 0) + 1;
+    occCounts.set(uid, nextOcc);
+    return `${uid}#${nextOcc}`;
+  });
+}
+
 /**
- * 先読み行動順タイムラインの描画（固定9スロット＆完全固定寸法でカクつきゼロ）
+ * 先読み行動順タイムラインの描画（固定9スロット＆完全固定寸法でカクつきゼロ・FLIP変化アニメ対応）
  */
 function renderTimelineTrack(state) {
   const track = $('ctb-timeline-track');
-  track.innerHTML = '';
+  if (!track) return;
+  const wrapper = track.closest('.timeline-wrapper');
+  const modeLabel = $('timeline-mode-label');
 
-  const controllable = getControllableActivePlayer(state);
-  let timelineItems = state.timeline || [];
+  // フロア切替直後は旧フロアの位置マップを破棄して誤ったスライドアニメを防ぐ
+  const curFloor = Number(state?.floor) || 0;
+  const sameFloor = curFloor === appState.lastTimelineFloor;
+  const prevPosMap = new Map();
+  if (sameFloor) {
+    track.querySelectorAll('.tl-node[data-tl-key]').forEach((el) => {
+      if (el.dataset.tlKey) {
+        prevPosMap.set(el.dataset.tlKey, el.offsetLeft);
+      }
+    });
+  }
+  appState.lastTimelineFloor = curFloor;
 
-  if (controllable && appState.hoveredSkillId) {
-    const sk = getEffectiveSkillForActor(controllable, appState.hoveredSkillId, state);
-    if (sk) {
+  const isPlayingSeq = Boolean(appState.isSequencePlaying);
+  const controllable = isPlayingSeq ? null : getControllableActivePlayer(state);
+  const enemyLetterMap = resolveEnemyTimelineLetters(state?.enemies || []);
+
+  let previewSkillId = controllable
+    ? appState.hoveredSkillId || (appState.prefSkillConfirm ? appState.selectedSkillId : null)
+    : null;
+  let previewItemId =
+    !previewSkillId && controllable
+      ? appState.hoveredItemId || (appState.prefSkillConfirm ? appState.selectedItemId : null)
+      : null;
+
+  let isPreviewing = false;
+  let previewItems = null;
+
+  if (controllable && previewSkillId) {
+    const sk = getEffectiveSkillForActor(controllable, previewSkillId, state);
+    const cd = controllable.cooldowns?.[previewSkillId] || 0;
+    const isMimicWaiting =
+      previewSkillId === 'arcana_mimic' &&
+      !sk?.isCopiedSkill &&
+      (controllable.buffs || []).some((b) => b.type === 'mimic_wait');
+    if (sk && cd <= 0 && !isMimicWaiting) {
       const targetId =
         sk.targetType === 'enemy_single'
           ? appState.selectedEnemyId
           : sk.targetType === 'ally_single'
           ? appState.selectedAllyId
           : controllable.id;
-      timelineItems = predictTimeline(
+      previewItems = predictTimeline(
         state,
         {
           actorId: controllable.id,
@@ -6003,29 +6196,100 @@ function renderTimelineTrack(state) {
         },
         FIXED_TIMELINE_SLOTS
       );
+      isPreviewing = true;
+    } else if (previewSkillId === appState.selectedSkillId) {
+      appState.selectedSkillId = null;
     }
-  } else if (controllable && appState.hoveredItemId) {
-    const itemDef = CONSUMABLE_ITEMS[appState.hoveredItemId];
-    if (itemDef) {
-      const targetId =
-        itemDef.targetType === 'enemy_single'
-          ? appState.selectedEnemyId
-          : itemDef.targetType === 'ally_single'
-          ? appState.selectedAllyId
-          : controllable.id;
-      timelineItems = predictTimeline(
-        state,
-        {
-          actorId: controllable.id,
-          itemId: itemDef.id,
-          targetId,
-        },
-        FIXED_TIMELINE_SLOTS
-      );
+  } else if (controllable && previewItemId) {
+    const itemDef = CONSUMABLE_ITEMS[previewItemId];
+    const remCount = itemDef
+      ? itemDef.id === 'potion'
+        ? Math.max(0, Math.floor(Number(controllable.items?.potion ?? controllable.potions) || 0))
+        : Math.max(0, Math.floor(Number(controllable.items?.[itemDef.id]) || 0))
+      : 0;
+    if (itemDef && remCount > 0) {
+      if (itemDef.id === 'curse_charm' || itemDef.id === 'garnet_pendant') {
+        const targetId =
+          itemDef.targetType === 'enemy_single'
+            ? appState.selectedEnemyId
+            : itemDef.targetType === 'ally_single'
+            ? appState.selectedAllyId
+            : controllable.id;
+        previewItems = predictTimeline(
+          state,
+          {
+            actorId: controllable.id,
+            itemId: itemDef.id,
+            targetId,
+          },
+          FIXED_TIMELINE_SLOTS
+        );
+        isPreviewing = true;
+      }
+    } else if (previewItemId === appState.selectedItemId) {
+      appState.selectedItemId = null;
     }
   }
 
+  const baseTimeline =
+    !isPreviewing && appState.heldTimeline ? appState.heldTimeline : state.timeline || [];
+  const timelineItems = isPreviewing && previewItems ? previewItems : baseTimeline;
+
+  if (wrapper) {
+    wrapper.classList.toggle('is-previewing', isPreviewing);
+  }
+  if (modeLabel) {
+    modeLabel.innerHTML = isPreviewing ? '変化<br />予測' : '行動順<br />予測';
+  }
+
+  const baseKeys = assignTimelineOccKeys(baseTimeline);
+  const baseIdxMap = new Map();
+  baseKeys.forEach((k, i) => {
+    if (k && !baseIdxMap.has(k)) baseIdxMap.set(k, i);
+  });
+  const currentKeys = assignTimelineOccKeys(timelineItems);
+
+  const sigParts = [String(curFloor), isPreviewing ? 'P' : 'B'];
+  for (let idx = 0; idx < FIXED_TIMELINE_SLOTS; idx++) {
+    const it = timelineItems[idx];
+    if (!it) {
+      sigParts.push('EMPTY');
+      continue;
+    }
+    const ok = currentKeys[idx] || '';
+    const uid = it.unitId || it.id || '';
+    const bIdx = ok && baseIdxMap.has(ok) ? baseIdxMap.get(ok) : null;
+    const sDelta = isPreviewing && bIdx !== null ? idx - bIdx : isPreviewing ? 'NEW' : '';
+    const lTag = it.side === 'enemy' ? it.letterTag || enemyLetterMap.get(uid) || '' : '';
+    const oLabel = it.isCurrent
+      ? 'NOW'
+      : it.isBonusTurn
+      ? 'BONUS'
+      : it.isCastRelease
+      ? 'REL'
+      : it.isCastContinue
+      ? 'CONT'
+      : idx === 1
+      ? 'NEXT'
+      : `#${idx + 1}`;
+    sigParts.push(
+      `${ok}|${oLabel}|${lTag}|${sDelta}|${it.isCharging ? 1 : 0}|${it.isCasting ? 1 : 0}|${
+        it.isCastRelease ? 1 : 0
+      }|${it.isCastContinue ? 1 : 0}|${it.isCurrent ? 1 : 0}|${it.isBonusTurn ? 1 : 0}|${
+        it.isRearSupport ? 1 : 0
+      }|${it.icon || ''}|${it.name || ''}`
+    );
+  }
+  const renderSig = sigParts.join(';');
+  if (renderSig === appState.lastRenderedTimelineSig && track.children.length > 0) {
+    return;
+  }
+  appState.lastRenderedTimelineSig = renderSig;
+
+  track.innerHTML = '';
   const frag = document.createDocumentFragment();
+  const createdNodes = [];
+
   for (let idx = 0; idx < FIXED_TIMELINE_SLOTS; idx++) {
     if (idx > 0) {
       const arrow = document.createElement('span');
@@ -6050,17 +6314,53 @@ function renderTimelineTrack(state) {
       continue;
     }
 
+    const occKey = currentKeys[idx] || '';
+    const unitId = item.unitId || item.id || '';
+    const baseIdx = occKey && baseIdxMap.has(occKey) ? baseIdxMap.get(occKey) : null;
+    const shiftDelta = isPreviewing && baseIdx !== null ? idx - baseIdx : null;
+
+    let shiftClass = '';
+    let shiftBadgeHtml = '';
+    if (isPreviewing && idx > 0) {
+      if (shiftDelta === null) {
+        shiftClass = 'is-shift-new';
+        shiftBadgeHtml = `<span class="tl-shift-badge is-new">${
+          item.isBonusTurn ? '⚡' : 'NEW'
+        }</span>`;
+      } else if (shiftDelta < 0) {
+        shiftClass = 'is-shift-up';
+        shiftBadgeHtml = `<span class="tl-shift-badge is-up">▲${-shiftDelta}</span>`;
+      } else if (shiftDelta > 0) {
+        shiftClass = 'is-shift-down';
+        shiftBadgeHtml = `<span class="tl-shift-badge is-down">▼${shiftDelta}</span>`;
+      }
+    }
+
     node.className = [
       'tl-node',
       `side-${item.side}`,
       item.isCurrent ? 'is-current' : '',
       item.isBonusTurn ? 'is-bonus' : '',
       item.isRearSupport ? 'is-rear-support' : '',
+      shiftClass,
     ]
       .filter(Boolean)
       .join(' ');
+    if (occKey) {
+      node.dataset.tlKey = occKey;
+    }
+    const letterTag =
+      item.side === 'enemy' ? item.letterTag || enemyLetterMap.get(unitId) || '' : '';
     node.title = `${idx + 1}番手: ${item.name}${
       item.isRearSupport ? '（後方支援中）' : ''
+    }${
+      shiftClass === 'is-shift-up'
+        ? `（▲${-shiftDelta}手番前進）`
+        : shiftClass === 'is-shift-down'
+        ? `（▼${shiftDelta}手番遅延）`
+        : shiftClass === 'is-shift-new'
+        ? '（新規割り込み）'
+        : ''
     }（タップで詳細表示＆ログ出力）`;
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
@@ -6079,6 +6379,7 @@ function renderTimelineTrack(state) {
       : `#${idx + 1}`;
 
     node.innerHTML = `
+      ${shiftBadgeHtml}
       ${
         item.isCharging
           ? '<span class="tl-charge-dot" title="強撃チャージ中">⚠</span>'
@@ -6089,21 +6390,25 @@ function renderTimelineTrack(state) {
           : ''
       }
       <span class="tl-order">${orderLabel}</span>
-      <span class="tl-icon" aria-hidden="true">${escapeHtml(item.icon)}</span>
+      <span class="tl-icon" aria-hidden="true">${escapeHtml(item.icon)}${
+        letterTag ? `<span class="tl-icon-letter">${escapeHtml(letterTag)}</span>` : ''
+      }</span>
       <span class="tl-name">${escapeHtml(item.name)}</span>
     `;
 
     const openTimelineUnitDetail = () => {
       const curState = appState.sequenceDisplayState || appState.gameState || state;
       const liveUnit = [...(curState?.players || []), ...(curState?.enemies || [])].find(
-        (u) => u.id === item.id
+        (u) => u.id === unitId
       );
       if (liveUnit) {
         inspectUnitDetails(liveUnit, curState, `${orderLabel} / ${idx + 1}番手`);
       } else {
         sound.play('click');
         sound.haptic('tap');
-        const tlTitle = `${orderLabel} (${idx + 1}番手): ${item.icon || ''} ${item.name}`;
+        const tlTitle = `${orderLabel} (${idx + 1}番手): ${item.icon || ''}${
+          letterTag ? ` ${letterTag}` : ''
+        } ${item.name}`;
         const tlDesc = item.isCastRelease
           ? '詠唱魔法の発動ターンです。'
           : item.isCastContinue
@@ -6126,8 +6431,40 @@ function renderTimelineTrack(state) {
     });
 
     frag.appendChild(node);
+    createdNodes.push({ node, occKey });
   }
   track.appendChild(frag);
+
+  // FLIP スライドアニメーション（プレビュー変化時および手番切替時）
+  const reduceMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduceMotion && prevPosMap.size > 0) {
+    const movedNodes = [];
+    for (const { node, occKey } of createdNodes) {
+      if (!occKey) continue;
+      if (prevPosMap.has(occKey)) {
+        const dx = prevPosMap.get(occKey) - node.offsetLeft;
+        if (Math.abs(dx) >= 2) {
+          node.style.transition = 'none';
+          node.style.transform = `translateX(${dx}px)`;
+          movedNodes.push(node);
+        }
+      } else if (isPreviewing) {
+        node.classList.add('tl-enter');
+      }
+    }
+    if (movedNodes.length > 0) {
+      void track.offsetWidth;
+      const effSpeed = getEffectiveBattlePreferences().speed;
+      const animMs = effSpeed === 'fast' ? 190 : 280;
+      for (const node of movedNodes) {
+        node.style.transition = `transform ${animMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        node.style.transform = 'translateX(0)';
+      }
+    }
+  }
 }
 
 function renderCommandPanel(state, options = {}) {
@@ -6144,6 +6481,68 @@ function renderCommandPanel(state, options = {}) {
   const displayPlayer = controllable || myPlayer;
   const isDisplayRear = Boolean(displayPlayer && isUnitInRearSupport(state, displayPlayer));
   const isControllableRear = Boolean(controllable && isUnitInRearSupport(state, controllable));
+
+  if (!controllable || !appState.prefSkillConfirm) {
+    appState.selectedSkillId = null;
+    appState.selectedItemId = null;
+  }
+
+  const skillIdsToShow = displayPlayer
+    ? isDisplayRear
+      ? ['rear_pray']
+      : displayPlayer.skills
+    : [];
+  const allyTarget = displayPlayer
+    ? state.players.find((p) => p.id === appState.selectedAllyId && p.alive) ||
+      state.players.find((p) => p.alive && p.hp > 0) ||
+      displayPlayer
+    : null;
+  const enemyTarget =
+    state.enemies.find((e) => e.id === appState.selectedEnemyId && e.alive) ||
+    state.enemies.find((e) => e.alive) ||
+    null;
+  const playerItemsMap = displayPlayer?.items || {};
+  const remPotions = displayPlayer
+    ? Math.max(0, Math.floor(Number(displayPlayer.items?.potion ?? displayPlayer.potions) || 0))
+    : 0;
+
+  if (controllable && appState.prefSkillConfirm && appState.selectedSkillId) {
+    const selSk = getEffectiveSkillForActor(controllable, appState.selectedSkillId, state);
+    const selCd = controllable.cooldowns?.[appState.selectedSkillId] || 0;
+    const selMimicWait =
+      appState.selectedSkillId === 'arcana_mimic' &&
+      !selSk?.isCopiedSkill &&
+      (controllable.buffs || []).some((b) => b.type === 'mimic_wait');
+    if (!skillIdsToShow.includes(appState.selectedSkillId) || !selSk || selCd > 0 || selMimicWait) {
+      appState.selectedSkillId = null;
+    }
+  }
+  if (controllable && appState.prefSkillConfirm && appState.selectedItemId) {
+    const selItem = CONSUMABLE_ITEMS[appState.selectedItemId];
+    const selRem = selItem
+      ? selItem.id === 'potion'
+        ? remPotions
+        : Math.max(0, Math.floor(Number(playerItemsMap[selItem.id]) || 0))
+      : 0;
+    let selItemUsable = Boolean(selItem && selRem > 0);
+    if (selItemUsable && selItem.id === 'potion' && allyTarget) {
+      const targetEff = getEffectiveStats(allyTarget);
+      const isPriestUser = controllable.jobId === 'saintpriest';
+      const targetHpCap = isPriestUser
+        ? Math.round(targetEff.maxHp * (GAME_CONFIG.PRIEST_OVERHEAL_CAP_RATIO || 1.5))
+        : targetEff.maxHp;
+      if (allyTarget.unhealable || allyTarget.hp >= targetHpCap) selItemUsable = false;
+    } else if (selItemUsable && selItem.id === 'hawk_feather' && allyTarget) {
+      if ((allyTarget.buffs || []).some((b) => b.buffKey === 'item_hawk_feather')) {
+        selItemUsable = false;
+      }
+    } else if (selItemUsable && selItem.id === 'curse_charm' && !enemyTarget) {
+      selItemUsable = false;
+    }
+    if (!selItemUsable) {
+      appState.selectedItemId = null;
+    }
+  }
 
   const myIsProxiedByHost =
     net.role === 'guest' &&
@@ -6170,14 +6569,38 @@ function renderCommandPanel(state, options = {}) {
       resumeMyGuestControl();
     });
   } else if (controllable) {
-    const enemyTarget = state.enemies.find((e) => e.id === appState.selectedEnemyId);
-    const allyTarget =
-      state.players.find((p) => p.id === appState.selectedAllyId && p.alive) ||
-      (isControllableRear ? state.players.find((p) => p.alive && p.hp > 0) : controllable);
+    const selectedLabel = appState.prefSkillConfirm
+      ? appState.selectedSkillId
+        ? (() => {
+            const sk = getEffectiveSkillForActor(controllable, appState.selectedSkillId, state);
+            return sk ? `${sk.icon} ${sk.name}` : '';
+          })()
+        : appState.selectedItemId
+        ? (() => {
+            const it = CONSUMABLE_ITEMS[appState.selectedItemId];
+            return it ? `${it.icon} ${it.name}` : '';
+          })()
+        : ''
+      : '';
     const isProxy = controllable.clientId !== clientId;
 
     banner.className = 'turn-banner my-turn';
-    if (isControllableRear) {
+    if (selectedLabel) {
+      banner.innerHTML = `
+        <span>👆 選択中：<strong>${escapeHtml(selectedLabel)}</strong> <button type="button" class="btn-cancel-skill-select">✕ 解除</button></span>
+        <span class="turn-banner-sub">もう1回タップで発動 ／ 敵・味方タップで対象変更</span>
+      `;
+      banner.querySelector('.btn-cancel-skill-select')?.addEventListener('click', () => {
+        sound.play('click');
+        sound.haptic('tap');
+        appState.selectedSkillId = null;
+        appState.selectedItemId = null;
+        appState.hoveredSkillId = null;
+        appState.hoveredItemId = null;
+        renderCommandPanel(state, options);
+        renderTimelineTrack(state);
+      });
+    } else if (isControllableRear) {
       banner.innerHTML = `
         <span>▶ ${
           isProxy
@@ -6241,17 +6664,12 @@ function renderCommandPanel(state, options = {}) {
   if (!displayPlayer) return;
 
   const myEff = getEffectiveStats(displayPlayer);
-  const remPotions = Math.max(
-    0,
-    Math.floor(Number(displayPlayer.items?.potion ?? displayPlayer.potions) || 0)
-  );
   const isMyDamaged =
     displayPlayer.alive && (Number(displayPlayer.hp) || 0) < (Number(myEff.maxHp) || 1);
   if (!isMyDamaged || remPotions <= 0 || state.phase !== 'battle') {
     appState.potionGlowAlert = false;
   }
 
-  const skillIdsToShow = isDisplayRear ? ['rear_pray'] : displayPlayer.skills;
   for (const skId of skillIdsToShow) {
     const sk = getEffectiveSkillForActor(displayPlayer, skId, state);
     if (!sk) continue;
@@ -6262,6 +6680,7 @@ function renderCommandPanel(state, options = {}) {
       !sk.isCopiedSkill &&
       (displayPlayer.buffs || []).some((b) => b.type === 'mimic_wait');
     const usable = Boolean(controllable) && cd <= 0 && !isMimicWaiting;
+    const isSelected = Boolean(usable && appState.prefSkillConfirm && appState.selectedSkillId === skId);
     const gaugeLabel =
       sk.castTurns > 0
         ? `⚡ ${sk.castTurns > 1 ? `${sk.castTurns}T詠唱` : '詠唱'}${sk.castGaugeCost || 90}→硬直${sk.gaugeCost}`
@@ -6269,9 +6688,13 @@ function renderCommandPanel(state, options = {}) {
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `skill-btn${sk.isCopiedSkill ? ' is-copied-skill' : ''}`;
+    btn.className = `skill-btn${sk.isCopiedSkill ? ' is-copied-skill' : ''}${
+      isSelected ? ' is-selected' : ''
+    }`;
     btn.disabled = !usable;
-    const statusPillHtml = sk.isCopiedSkill
+    const statusPillHtml = isSelected
+      ? '<span class="skill-meta-pill is-confirm-ready">▶ 再タップで発動</span>'
+      : sk.isCopiedSkill
       ? `<span class="skill-meta-pill is-copied">🪞 コピー残${displayPlayer.copiedSkill?.remainingTurns || 1}T</span>`
       : isMimicWaiting
       ? '<span class="skill-meta-pill is-cooldown">🪞 コピー待機中</span>'
@@ -6310,6 +6733,18 @@ function renderCommandPanel(state, options = {}) {
     btn.addEventListener('blur', clearPreview);
 
     btn.addEventListener('click', () => {
+      if (!usable) return;
+      if (appState.prefSkillConfirm && appState.selectedSkillId !== skId) {
+        sound.play('click');
+        sound.haptic('tap');
+        appState.selectedSkillId = skId;
+        appState.selectedItemId = null;
+        appState.hoveredSkillId = null;
+        appState.hoveredItemId = null;
+        renderCommandPanel(state, options);
+        renderTimelineTrack(state);
+        return;
+      }
       triggerSkillCommand(skId);
     });
 
@@ -6317,16 +6752,6 @@ function renderCommandPanel(state, options = {}) {
   }
 
   // スキル欄の末尾に消費アイテム（残り回数表示・ターン消費なし）を表示する
-  const allyTarget =
-    state.players.find((p) => p.id === appState.selectedAllyId && p.alive) ||
-    state.players.find((p) => p.alive && p.hp > 0) ||
-    displayPlayer;
-  const enemyTarget =
-    state.enemies.find((e) => e.id === appState.selectedEnemyId && e.alive) ||
-    state.enemies.find((e) => e.alive) ||
-    null;
-  const playerItemsMap = displayPlayer.items || {};
-
   for (const itemDef of Object.values(CONSUMABLE_ITEMS)) {
     const hasEntry =
       itemDef.id === 'potion' || Object.prototype.hasOwnProperty.call(playerItemsMap, itemDef.id);
@@ -6416,19 +6841,29 @@ function renderCommandPanel(state, options = {}) {
     const isPotionGlow =
       itemDef.id === 'potion' &&
       Boolean(appState.potionGlowAlert && remPotions > 0 && isMyDamaged && state.phase === 'battle');
+    const isItemSelected = Boolean(
+      usable && appState.prefSkillConfirm && appState.selectedItemId === itemDef.id
+    );
 
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.consumableId = itemDef.id;
-    btn.className = `skill-btn is-consumable-item${isPotionGlow ? ' is-glow-alert' : ''}`;
+    btn.className = `skill-btn is-consumable-item${isPotionGlow ? ' is-glow-alert' : ''}${
+      isItemSelected ? ' is-selected' : ''
+    }`;
     btn.disabled = !usable;
+    const itemStatusPillHtml = isItemSelected
+      ? '<span class="skill-meta-pill is-confirm-ready">▶ 再タップで発動</span>'
+      : `<span class="skill-meta-pill ${usable ? 'is-ready' : 'is-cooldown'}">${escapeHtml(
+          statusText
+        )}</span>`;
     btn.innerHTML = `
       <div class="skill-top-row">
         <span class="skill-title">${escapeHtml(itemDef.icon)} ${escapeHtml(itemDef.name)}</span>
         <span class="skill-cat-tag">${escapeHtml(itemDef.category || '消費アイテム')}</span>
       </div>
       <div class="skill-meta-row">
-        <span class="skill-meta-pill ${usable ? 'is-ready' : 'is-cooldown'}">${escapeHtml(statusText)}</span>
+        ${itemStatusPillHtml}
         <span class="skill-meta-pill is-stock">🎒 残り ${remCount}回</span>
         ${actionCostPillHtml}
       </div>
@@ -6453,6 +6888,18 @@ function renderCommandPanel(state, options = {}) {
     btn.addEventListener('focus', showItemPreview);
     btn.addEventListener('blur', clearItemPreview);
     btn.addEventListener('click', () => {
+      if (!usable) return;
+      if (appState.prefSkillConfirm && appState.selectedItemId !== itemDef.id) {
+        sound.play('click');
+        sound.haptic('tap');
+        appState.selectedItemId = itemDef.id;
+        appState.selectedSkillId = null;
+        appState.hoveredSkillId = null;
+        appState.hoveredItemId = null;
+        renderCommandPanel(state, options);
+        renderTimelineTrack(state);
+        return;
+      }
       triggerConsumableItem(itemDef.id);
     });
 

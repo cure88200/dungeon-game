@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.3', 'APP_VERSION が 1.1.3 であること');
-assert.ok(html.includes('v1.1.3'), 'index.html に v1.1.3 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.3'), 'CSSキャッシュバスターが v1.1.3 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.3'), 'JSキャッシュバスターが v1.1.3 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.4', 'APP_VERSION が 1.1.4 であること');
+assert.ok(html.includes('v1.1.4'), 'index.html に v1.1.4 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.4'), 'CSSキャッシュバスターが v1.1.4 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.4'), 'JSキャッシュバスターが v1.1.4 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.3)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.4)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.3', `${file} のモジュールインポートバージョンが 1.1.3 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.4', `${file} のモジュールインポートバージョンが 1.1.4 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.3)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.4)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.3', '最新リリースノートが 1.1.3 であること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.4', '最新リリースノートが 1.1.4 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4898,7 +4898,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.3'"), 'sw.js のバージョンが 1.1.3 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.4'"), 'sw.js のバージョンが 1.1.4 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -5602,20 +5602,133 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 54-4. SW・ガイド・UI表示・更新履歴の整合確認
   const swSrc54 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc54.includes("SW_VERSION = '1.1.3'") && swSrc54.includes("SW_CACHE_REV = '2'"), 'sw.js が v1.1.3-r2 であること');
+  assert.ok(/const SW_VERSION = '\d+\.\d+\.\d+';/.test(swSrc54) && /const SW_CACHE_REV = '\d+';/.test(swSrc54), 'sw.js にバージョンとキャッシュリビジョンが定義されていること');
   assert.ok(html.includes('(100 − 現在ゲージ) ÷ SPD') && html.includes('現在ゲージ ＋ SPD × minDt'), 'ガイドモーダルに速度(SPD)と行動ゲージの計算式が記載されていること');
   assert.ok(html.includes('clamp(攻撃側の命中率 − 防御側の回避率, 10%, 100%)'), 'ガイドモーダルに最低命中10%の計算式が記載されていること');
   assert.ok(html.includes('かすり軽減') && html.includes('90%'), 'ガイドモーダルに上限90%・かすり軽減の解説があること');
   assert.ok(html.includes('11〜20Fは0〜1体') && html.includes('21〜30Fは1〜2体'), 'ガイドモーダルに階層別ユニーク出現制限が記載されていること');
   assert.ok(appJs.includes("b.type === 'acc_down'") && appJs.includes('かすり軽減+'), 'app.js が acc_down デバフチップとかすり軽減表示に対応していること');
-  const v113Note = dataMod.RELEASE_NOTES[0];
-  assert.equal(v113Note.version, '1.1.3');
+  const v113Note = dataMod.RELEASE_NOTES.find((r) => r.version === '1.1.3');
+  assert.ok(v113Note, 'v1.1.3 の更新履歴が存在すること');
   assert.ok(v113Note.items.some((s) => s.includes('90%') && s.includes('かすり軽減')));
   assert.ok(v113Note.items.some((s) => s.includes('煙幕') && s.includes('命中率ダウン')));
   assert.ok(v113Note.items.some((s) => s.includes('ゴーレム') && s.includes('20層までは0〜1体')));
 }
 
-console.log('✅ v1.1.3 回避上限90%＆かすり軽減・煙幕リワーク・動的ランダム編成を含む全検証に完全合格しました！');
+// 55. v1.1.4 スキル2段階確認発動・タイムライン変化アニメ・行動後更新＆同アイコン敵アルファベット表示 総合検証
+{
+  // 55-1. resolveEnemyTimelineLetters ＆ predictTimeline letterTag 検証
+  const singleMap = battleMod.resolveEnemyTimelineLetters([
+    { id: 'E-SINGLE', enemyKey: 'slime', name: 'ジェリースライム', icon: '🟢' },
+  ]);
+  assert.equal(singleMap.get('E-SINGLE'), '', '単体アイコンの敵にはアルファベットを付けないこと');
+
+  const pairEnemies = [
+    { id: 'E-SL-1', enemyKey: 'slime', name: 'ジェリースライム A', letterTag: 'A', icon: '🟢', alive: false, hp: 0 },
+    { id: 'E-SL-2', enemyKey: 'slime', name: 'ジェリースライム B', letterTag: 'B', icon: '🟢', alive: true, hp: 50 },
+  ];
+  const pairMap = battleMod.resolveEnemyTimelineLetters(pairEnemies);
+  assert.equal(pairMap.get('E-SL-1'), 'A');
+  assert.equal(pairMap.get('E-SL-2'), 'B', 'Aが撃破されてもBの識別文字が変わらないこと');
+
+  // 異種同アイコン（goblin + goblin_minion / slime + mini_slime）にも重複せず A / B が付くこと
+  const mixedMap = battleMod.resolveEnemyTimelineLetters([
+    { id: 'E-G1', enemyKey: 'goblin', name: 'ゴブリン斥候', icon: '👺' },
+    { id: 'E-G2', enemyKey: 'goblin_minion', name: 'ゴブリン子分', icon: '👺' },
+    { id: 'E-S1', enemyKey: 'slime', name: 'ジェリースライム', icon: '🟢' },
+    { id: 'E-S2', enemyKey: 'mini_slime', name: 'ミニスライム', icon: '🟢' },
+  ]);
+  assert.equal(mixedMap.get('E-G1'), 'A');
+  assert.equal(mixedMap.get('E-G2'), 'B');
+  assert.equal(mixedMap.get('E-S1'), 'A');
+  assert.equal(mixedMap.get('E-S2'), 'B');
+
+  // 増援2体目召喚時に1体目へ A が補完され、predictTimeline にも letterTag が載ること
+  const sumRun = battleMod.createRunState(
+    [{ clientId: 'SUM-55', name: '検証剣士', jobId: 'swordmaster', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } }],
+    dataMod.getInitialUnlockedIds(),
+    {},
+    'normal'
+  );
+  battleMod.setupFloorBattle(sumRun, 11);
+  sumRun.enemies = [
+    {
+      id: 'E-SUM-HOST',
+      enemyKey: 'goblin_summoner',
+      name: 'ゴブリン召喚師',
+      letterTag: '',
+      icon: '🧙',
+      side: 'enemy',
+      isBoss: false,
+      hp: 9999,
+      maxHp: 9999,
+      baseAtk: 10,
+      baseSpd: 25,
+      baseEvadeRate: 0,
+      baseAccuracy: 1.0,
+      gauge: 100,
+      alive: true,
+      isCharging: false,
+      counterStance: false,
+      buffs: [],
+      aiTurnCount: 0,
+    },
+  ];
+  sumRun.activeUnitId = 'E-SUM-HOST';
+  battleMod.executeEnemyTurn(sumRun); // 1体目 goblin_minion 出現
+  assert.equal(sumRun.enemies.length, 2);
+  sumRun.enemies[0].aiTurnCount = 2; // 次ターン % 2 === 1 で2体目を召喚
+  sumRun.enemies[0].gauge = 100;
+  sumRun.activeUnitId = 'E-SUM-HOST';
+  battleMod.executeEnemyTurn(sumRun); // 2体目 goblin_minion 出現
+  const minions = sumRun.enemies.filter((e) => e.enemyKey === 'goblin_minion');
+  assert.equal(minions.length, 2);
+  assert.equal(minions[0].letterTag, 'A', '2体目の増援出現時に1体目へ letterTag A が補完されること');
+  assert.ok(minions[0].name.endsWith(' A'), `1体目の名前に A が付くこと (${minions[0].name})`);
+  assert.equal(minions[1].letterTag, 'B', '2体目に letterTag B が付くこと');
+  assert.ok(minions[1].name.endsWith(' B'), `2体目の名前に B が付くこと (${minions[1].name})`);
+
+  const tl55 = battleMod.predictTimeline(sumRun, null, 9);
+  const tlMinionA = tl55.find((t) => t.unitId === minions[0].id);
+  const tlMinionB = tl55.find((t) => t.unitId === minions[1].id);
+  assert.equal(tlMinionA?.letterTag, 'A', 'predictTimeline のスロットに letterTag A が含まれること');
+  assert.equal(tlMinionB?.letterTag, 'B', 'predictTimeline のスロットに letterTag B が含まれること');
+
+  // 55-2. ヘッダー確認発動トグル・2段階タップ選択ロジック検証
+  const header55 = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  assert.ok(header55.includes('id="btn-skill-confirm-toggle"'), 'ヘッダーに確認発動切替ボタンがあること');
+  assert.ok(appJs.includes('SKILL_CONFIRM_STORAGE_KEY') && appJs.includes('function toggleSkillConfirmPref('), '確認発動トグル設定と切替関数があること');
+  assert.ok(appJs.includes('appState.prefSkillConfirm && appState.selectedSkillId !== skId'), 'スキルの2段階タップ選択ロジックがあること');
+  assert.ok(appJs.includes('appState.prefSkillConfirm && appState.selectedItemId !== itemDef.id'), 'アイテムの2段階タップ選択ロジックがあること');
+  assert.ok(appJs.includes('btn-cancel-skill-select') && css.includes('.skill-btn.is-selected') && css.includes('.btn-cancel-skill-select'), '選択解除ボタンと選択済みCSSがあること');
+
+  // 55-3. タイムライン変化プレビュー＆FLIPアニメ・同アイコン表示CSS/JS検証
+  assert.ok(html.includes('id="timeline-mode-label"'), 'index.html に #timeline-mode-label があること');
+  for (const token of ['is-previewing', 'is-shift-up', 'is-shift-down', 'is-shift-new', 'tl-shift-badge', 'tl-icon-letter', 'unit-avatar-letter']) {
+    assert.ok(css.includes(token) && appJs.includes(token), `css/style.css と js/app.js に ${token} が実装されていること`);
+  }
+  assert.ok(appJs.includes('translateX(') && appJs.includes('lastRenderedTimelineSig'), 'FLIPスライドアニメーションと重複描画スキップガードがあること');
+
+  // 55-4. 行動中＆最終撃破時のタイムライン保持・詳細クリック修正検証
+  for (const token of ['captureTimelineSnapshot', 'lastSnapshotTimeline', 'heldTimeline', 'holdVictoryOverlays', 'simState.timeline = JSON.parse(JSON.stringify(preTimeline))']) {
+    assert.ok(appJs.includes(token), `js/app.js に ${token} が実装されていること`);
+  }
+  assert.ok(appJs.includes('(u) => u.id === unitId'), 'タイムライン詳細クリックが item.unitId を参照するよう修正されていること');
+
+  // 55-5. SW・ガイド・README・更新履歴の整合確認
+  const swSrc55 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(swSrc55.includes("SW_VERSION = '1.1.4'") && swSrc55.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.4-r1 であること');
+  const v114Note = dataMod.RELEASE_NOTES[0];
+  assert.equal(v114Note.version, '1.1.4');
+  assert.ok(v114Note.items.some((s) => s.includes('確認発動')));
+  assert.ok(v114Note.items.some((s) => s.includes('アニメーション') && s.includes('行動順予測')));
+  assert.ok(v114Note.items.some((s) => s.includes('最後の敵を撃破')));
+  assert.ok(v114Note.items.some((s) => s.includes('アルファベット')));
+  assert.ok(html.includes('確認発動モード') && html.includes('識別アルファベット'), 'ガイドモーダルに v1.1.4 の仕様が記載されていること');
+  assert.ok(readme.includes('確認発動: ON/OFF') && readme.includes('識別アルファベット'), 'README.md に v1.1.4 の仕様が記載されていること');
+}
+
+console.log('✅ v1.1.4 スキル2段階確認発動・タイムライン変化アニメ・行動後更新・敵アルファベット識別を含む全検証に完全合格しました！');
 
 
 
