@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.2', 'APP_VERSION が 1.1.2 であること');
-assert.ok(html.includes('v1.1.2'), 'index.html に v1.1.2 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.2'), 'CSSキャッシュバスターが v1.1.2 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.2'), 'JSキャッシュバスターが v1.1.2 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.3', 'APP_VERSION が 1.1.3 であること');
+assert.ok(html.includes('v1.1.3'), 'index.html に v1.1.3 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.3'), 'CSSキャッシュバスターが v1.1.3 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.3'), 'JSキャッシュバスターが v1.1.3 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -206,7 +206,7 @@ assert.ok(appJs.includes('enemy-badge-btn') && appJs.includes('data-badge-title'
 
 // 17. 命中率システム & アーチャー/アサシン調整
 assert.equal(battleMod.resolveHitChance(1.0, 0.0), 1.0);
-assert.equal(battleMod.resolveHitChance(0.7, 0.9), 0.15, '回避が上回っても最低15%の命中下限があること');
+assert.equal(battleMod.resolveHitChance(0.7, 0.9), 0.10, '回避が上回っても最低10%の命中下限があること');
 assert.equal(battleMod.resolveHitChance(1.25, 0.55), 0.70, 'アーチャーの高命中(125%) vs 高回避(55%) = 70%');
 assert.equal(battleMod.resolveHitChance(1.55, 0.55), 1.0, 'スキル命中補正込みで100%へ到達すること');
 
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.2)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.3)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.2', `${file} のモジュールインポートバージョンが 1.1.2 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.3', `${file} のモジュールインポートバージョンが 1.1.3 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.2)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.3)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.2', '最新リリースノートが 1.1.2 であること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.3', '最新リリースノートが 1.1.3 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -868,7 +868,8 @@ for (const txt of [dataRaw, html, readme]) {
   runOh.phase = 'battle';
   runOh.activeUnitId = sword.id;
   sword.gauge = 100;
-  priest.gauge = 50;
+  priest.gauge = 0;
+  runOh.enemies[0].gauge = 95;
   const swHeal = battleMod.executePlayerAction(runOh, 'P-SWORD', 'heal_pulse', sword.id);
   assert.equal(swHeal.ok, true);
   assert.equal(sword.hp, sword.maxHp, '非プリーストの回復では最大HPを超えないこと');
@@ -1771,14 +1772,14 @@ for (const txt of [dataRaw, html, readme]) {
     const arcanaEvadeBuffs = arcana.buffs.filter((b) => b.type === 'evade_up');
     assert.equal(arcanaEvadeBuffs.length, 2, '愚者の舞(回避+25%)とコピー陽炎(回避+15%)が上書きされず重ねがけ共存すること');
     const arcEff = battleMod.getEffectiveStats(arcana);
-    const expectedArcEva = Math.min(0.85, arcana.baseEvadeRate + 0.25 + 0.15);
+    const expectedArcEva = Math.min(0.90, arcana.baseEvadeRate + 0.25 + 0.15);
     assert.ok(Math.abs(arcEff.evadeRate - expectedArcEva) < 1e-6, '両方の回避UPが合算されていること');
   } finally {
     Math.random = origRandomS;
   }
 }
 
-// 34. v1.0.17 アサシン(60%)・アーチャー(75%)回避引き上げ ＆ 上限85%・最低命中15%整合検証
+// 34. v1.0.17 アサシン(60%)・アーチャー(75%)回避引き上げ ＆ 上限90%・最低命中10%整合検証（v1.1.3更新）
 {
   const assassinBase = storageMod.computePlayerBaseStats({}, 'shadowrunner');
   const archerBase = storageMod.computePlayerBaseStats({}, 'archer');
@@ -1812,19 +1813,25 @@ for (const txt of [dataRaw, html, readme]) {
   );
   const evArcher = runE.players.find((p) => p.clientId === 'EV-AR');
   const evAssassin = runE.players.find((p) => p.clientId === 'EV-AS');
-  evArcher.relics.relic_phantom_cloak = 1; // +10% (1個目)
+  evArcher.relics.relic_phantom_cloak = 1; // +12% -> 0.87
   assert.ok(
-    Math.abs(battleMod.getEffectiveStats(evArcher).evadeRate - 0.85) < 1e-6,
-    'アーチャーが陽炎のマントを装備すると上限85%まで有効に伸びること'
+    Math.abs(battleMod.getEffectiveStats(evArcher).evadeRate - 0.87) < 1e-6,
+    'アーチャーが陽炎のマント1個を装備すると87%まで有効に伸びること'
+  );
+  evArcher.relics.relic_phantom_cloak = 2; // +24% -> 0.99 -> cap 0.90 + overflow 0.09 -> graze 0.045
+  const evArcher2 = battleMod.getEffectiveStats(evArcher);
+  assert.ok(
+    Math.abs(evArcher2.evadeRate - 0.90) < 1e-6 && Math.abs(evArcher2.evadeOverflowDmgRed - 0.045) < 1e-6,
+    'アーチャーが陽炎のマント2個を装備すると上限90%＋超過分のかすり軽減4.5%に変換されること'
   );
   evAssassin.buffs.push({ type: 'guard', buffKey: 'smoke_guard', name: '煙幕', value: 0.5, evadeBonus: 0.30, turns: 1 });
   assert.ok(
-    Math.abs(battleMod.getEffectiveStats(evAssassin).evadeRate - 0.85) < 1e-6,
-    'アサシンに煙幕バフを付けると上限85%に到達すること'
+    Math.abs(battleMod.getEffectiveStats(evAssassin).evadeRate - 0.90) < 1e-6,
+    'アサシンに回避+30%バフを付けると上限90%に到達すること'
   );
   assert.ok(
-    Math.abs(battleMod.resolveHitChance(1.0, 0.85) - 0.15) < 1e-6,
-    '上限85%回避時でも最低命中率15%が保証されること'
+    Math.abs(battleMod.resolveHitChance(1.0, 0.90) - 0.10) < 1e-6,
+    '上限90%回避時でも最低命中率10%が保証されること'
   );
   assert.equal(
     dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.17'),
@@ -3120,7 +3127,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     }
   }
   const seen10Plus = new Set();
-  for (let trial = 0; trial < 80; trial++) {
+  for (let trial = 0; trial < 160; trial++) {
     battleMod.setupFloorBattle(testRun, 11);
     testRun.enemies.forEach((e) => seen10Plus.add(e.enemyKey));
   }
@@ -3296,18 +3303,22 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   }
 }
 
-// 44. v1.0.32 煙幕仕様変更（早回し撤廃・被ダメ軽減撤廃・回避+50%→+30%→+10%段階減少）検証
+// 44. v1.0.32/v1.1.3 煙幕仕様変更（早回し撤廃・被ダメ軽減撤廃・自身回避+25%→+15%→+5%＆敵全体命中-25%→-15%→-5%）検証
 {
   const smoke = dataMod.SKILLS.smoke_guard;
   assert.ok(smoke, 'SKILLS.smoke_guard が定義されていること');
   assert.equal(smoke.name, '煙幕', 'スキル名が「煙幕」へ変更されていること');
   assert.equal(smoke.gaugeCost, 100, '行動ゲージ残しを撤廃し gaugeCost=100 であること');
   assert.equal(smoke.selfBuff?.type, 'evade_up', 'ガード系ではなく純粋回避強化バフ(evade_up)であること');
-  assert.equal(smoke.selfBuff?.value, 0.50, '初回の回避上昇量が +50% であること');
+  assert.equal(smoke.selfBuff?.value, 0.25, '初回の自身回避上昇量が +25% であること');
   assert.equal(smoke.selfBuff?.turns, 3, '継続ターンが 3 であること');
-  assert.deepEqual(smoke.selfBuff?.evadeSteps, [0.50, 0.30, 0.10], '段階減衰テーブルが 50%->30%->10% であること');
+  assert.deepEqual(smoke.selfBuff?.evadeSteps, [0.25, 0.15, 0.05], '自身回避の段階減衰テーブルが 25%->15%->5% であること');
+  assert.equal(smoke.enemyAllDebuff?.type, 'acc_down', '敵全体に命中ダウンデバフ(acc_down)が付与されること');
+  assert.equal(smoke.enemyAllDebuff?.value, 0.25, '初回の敵命中低下量が -25% であること');
+  assert.equal(smoke.enemyAllDebuff?.turns, 3, '敵命中デバフの継続ターンが 3 であること');
+  assert.deepEqual(smoke.enemyAllDebuff?.accSteps, [0.25, 0.15, 0.05], '敵命中デバフの段階減衰テーブルが 25%->15%->5% であること');
 
-  // 実戦テスト（暗殺者で煙幕発動後、ゲージ消費・被ダメ軽減なし・50%→30%→10%→消滅を検証）
+  // 実戦テスト（暗殺者で煙幕発動後、ゲージ消費・被ダメ軽減なし・自身25%→15%→5%→消滅＆敵-25%→-15%→-5%→消滅を検証）
   const smokeRun = battleMod.createRunState(
     [{ clientId: 'SMK-1', name: '煙幕暗殺者', jobId: 'shadowrunner', upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } }],
     [],
@@ -3319,7 +3330,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   const sin = smokeRun.players[0];
   sin.hp = 5000;
   sin.maxHp = 5000;
-  // 素の回避率を 0.20 に調整し、50/30/10 の段階変化が上限85%に丸められず数値で観測できるようにする
+  // 素の回避率を 0.20 に調整し、25/15/5 の段階変化が上限90%に丸められず数値で観測できるようにする
   sin.baseEvadeRate = 0.20;
   smokeRun.enemies = [
     {
@@ -3332,7 +3343,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
       baseAtk: 20,
       baseSpd: 25,
       baseEvadeRate: 0,
+      baseAccuracy: 1.0,
       isCharging: false,
+      buffs: [],
       gauge: 92, // 暗殺者が煙幕を使った後に敵の手番が来るよう調整（ゲージ残し撤廃で敵を追い越さない検証）
     },
   ];
@@ -3346,11 +3359,17 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(smokeRun.activeUnitId, foe.id, '行動ゲージ残し撤廃により敵(gauge=92)を追い越さず敵へ手番が移ること');
 
   const smkBuff1 = sin.buffs.find((b) => b.buffKey === 'smoke_guard');
-  assert.ok(smkBuff1 && smkBuff1.value === 0.50 && smkBuff1.turns === 3, '発動直後は回避+50% 残3Tであること');
-  assert.equal(smkBuff1.name, '煙幕(回避+50% 残3T)');
+  assert.ok(smkBuff1 && smkBuff1.value === 0.25 && smkBuff1.turns === 3, '発動直後は回避+25% 残3Tであること');
+  assert.equal(smkBuff1.name, '煙幕(回避+25% 残3T)');
   const eff1 = battleMod.getEffectiveStats(sin);
   assert.equal(eff1.guardDmgReduction, 0, '被ダメージ軽減が撤廃されていること');
-  assert.ok(Math.abs(eff1.evadeRate - 0.70) < 1e-6, `1T目回避率が素20%+50%=70%であること (got ${eff1.evadeRate})`);
+  assert.ok(Math.abs(eff1.evadeRate - 0.45) < 1e-6, `1T目回避率が素20%+25%=45%であること (got ${eff1.evadeRate})`);
+
+  // 敵1回目行動前は onUnitTurnStart が呼ばれても -25% 残3T のまま維持されていること
+  const foeDebuff1 = foe.buffs.find((b) => b.buffKey === 'smoke_guard_acc_down');
+  assert.ok(foeDebuff1 && foeDebuff1.value === 0.25 && foeDebuff1.turns === 3, '敵1回目攻撃前は命中-25% 残3Tであること');
+  assert.equal(foeDebuff1.name, '煙幕(命中-25% 残3T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(foe).accuracy - 0.75) < 1e-6, '敵1回目攻撃前の実効命中率が 1.00 - 0.25 = 0.75 であること');
 
   // 敵攻撃が命中した場合でも被ダメージ軽減(guarded)が発生しないことを乱数固定で確認
   const origRand = Math.random;
@@ -3363,21 +3382,26 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     Math.random = origRand;
   }
 
-  // 敵ターン完了後、暗殺者の2巡目手番へ移行 -> 1T経過で +30% (残2T) に減少！
+  // 敵1回目行動終了後、敵命中デバフが -15% (残2T) に減少、暗殺者の2巡目手番へ移行 -> +15% (残2T) に減少！
+  const foeDebuff2 = foe.buffs.find((b) => b.buffKey === 'smoke_guard_acc_down');
+  assert.ok(foeDebuff2 && foeDebuff2.value === 0.15 && foeDebuff2.turns === 2, '敵1回目行動後は命中-15% 残2Tに減ること');
+  assert.equal(foeDebuff2.name, '煙幕(命中-15% 残2T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(foe).accuracy - 0.85) < 1e-6, '敵2回目攻撃前の実効命中率が 0.85 であること');
+
   assert.equal(smokeRun.activeUnitId, sin.id, '敵攻撃後に暗殺者の2巡目手番へ移ること');
   const smkBuff2 = sin.buffs.find((b) => b.buffKey === 'smoke_guard');
-  assert.ok(smkBuff2 && smkBuff2.value === 0.30 && smkBuff2.turns === 2, '2T目の手番開始で回避+30% 残2Tに減ること');
-  assert.equal(smkBuff2.name, '煙幕(回避+30% 残2T)');
-  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.50) < 1e-6, '2T目回避率が20%+30%=50%であること');
+  assert.ok(smkBuff2 && smkBuff2.value === 0.15 && smkBuff2.turns === 2, '2T目の手番開始で回避+15% 残2Tに減ること');
+  assert.equal(smkBuff2.name, '煙幕(回避+15% 残2T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.35) < 1e-6, '2T目回避率が20%+15%=35%であること');
 
   // 連撃の構え(double_act)による連続手番では余分に減衰しないこと
   sin.cooldowns = {};
   foe.gauge = 0;
   battleMod.executePlayerAction(smokeRun, 'SMK-1', 'double_act', sin.id);
   assert.equal(smokeRun.activeUnitId, sin.id, 'double_act で連続手番になること');
-  assert.equal(sin.buffs.find((b) => b.buffKey === 'smoke_guard')?.value, 0.30, '連続手番では煙幕+30%が維持されること');
+  assert.equal(sin.buffs.find((b) => b.buffKey === 'smoke_guard')?.value, 0.15, '連続手番では煙幕+15%が維持されること');
 
-  // 通常攻撃で2巡目を終え、3巡目手番開始 -> +10% (残1T) に減少！
+  // 通常攻撃で2巡目を終え、3巡目手番開始 -> 自身+5% (残1T)、敵-5% (残1T) に減少！
   sin.baseAccuracy = 2.0;
   foe.baseEvadeRate = 0;
   foe.gauge = 95;
@@ -3387,11 +3411,15 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   }
   assert.equal(smokeRun.activeUnitId, sin.id);
   const smkBuff3 = sin.buffs.find((b) => b.buffKey === 'smoke_guard');
-  assert.ok(smkBuff3 && smkBuff3.value === 0.10 && smkBuff3.turns === 1, '3T目の手番開始で回避+10% 残1Tに減ること');
-  assert.equal(smkBuff3.name, '煙幕(回避+10% 残1T)');
-  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.30) < 1e-6, '3T目回避率が20%+10%=30%であること');
+  assert.ok(smkBuff3 && smkBuff3.value === 0.05 && smkBuff3.turns === 1, '3T目の手番開始で回避+5% 残1Tに減ること');
+  assert.equal(smkBuff3.name, '煙幕(回避+5% 残1T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.25) < 1e-6, '3T目回避率が20%+5%=25%であること');
+  const foeDebuff3 = foe.buffs.find((b) => b.buffKey === 'smoke_guard_acc_down');
+  assert.ok(foeDebuff3 && foeDebuff3.value === 0.05 && foeDebuff3.turns === 1, '敵2回目行動後は命中-5% 残1Tに減ること');
+  assert.equal(foeDebuff3.name, '煙幕(命中-5% 残1T)');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(foe).accuracy - 0.95) < 1e-6, '敵3回目攻撃前の実効命中率が 0.95 であること');
 
-  // さらに1巡して4巡目手番開始 -> 煙幕バフ消滅し素回避20%へ戻る！
+  // さらに1巡して4巡目手番開始 -> 自身煙幕バフ＆敵命中デバフが消滅し元の値へ戻る！
   foe.gauge = 95;
   battleMod.executePlayerAction(smokeRun, 'SMK-1', 'twin_fang', foe.id);
   if (smokeRun.activeUnitId === foe.id) {
@@ -3400,6 +3428,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(smokeRun.activeUnitId, sin.id);
   assert.equal(sin.buffs.find((b) => b.buffKey === 'smoke_guard'), undefined, '3T経過後の次の手番開始で煙幕が消滅すること');
   assert.ok(Math.abs(battleMod.getEffectiveStats(sin).evadeRate - 0.20) < 1e-6, '消滅後は素回避20%へ戻ること');
+  assert.equal(foe.buffs.find((b) => b.buffKey === 'smoke_guard_acc_down'), undefined, '敵3回目行動後に命中デバフが消滅すること');
+  assert.ok(Math.abs(battleMod.getEffectiveStats(foe).accuracy - 1.0) < 1e-6, '消滅後は敵命中100%へ戻ること');
 }
 
 // 45. v1.0.33 拠点カード並び替え機能撤廃＆更新履歴非収録検証
@@ -4868,7 +4898,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.2'"), 'sw.js のバージョンが 1.1.2 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.3'"), 'sw.js のバージョンが 1.1.3 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -5166,8 +5196,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(appJs.includes('getPersistentClientId(') && appJs.includes('saveLastRoomSession('), 'js/app.js が永続クライアントIDと直近ルームセッションを使用すること');
   assert.ok(appJs.includes('getPlayerRewardCount('), 'js/app.js が報酬受取数ヘルパーを使用すること');
   assert.ok(appJs.includes('CATCH-UP BONUS'), '報酬画面に追いつきボーナス表示が組み込まれていること');
-  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_CACHE_REV = '2'"), 'sw.js のキャッシュリビジョンが 2 に更新されていること');
-  assert.ok(html.includes('🎯 命中率・回避率の詳しい仕様') && html.includes('高命中相殺') && html.includes('最低 <strong>15%</strong>'), 'ルールモーダルに命中率・回避率の詳細仕様が記載されていること');
+  assert.ok(/const SW_CACHE_REV = '\d+';/.test(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')), 'sw.js にキャッシュリビジョンが定義されていること');
+  assert.ok(html.includes('🎯 命中率・回避率の詳しい仕様') && html.includes('高命中相殺') && html.includes('最低 <strong>10%</strong>'), 'ルールモーダルに命中率・回避率の詳細仕様が記載されていること');
 
   const v111Note = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.1');
   assert.ok(v111Note, 'v1.1.1 の更新履歴が存在すること');
@@ -5218,11 +5248,11 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   }
 
   // 更新履歴に「寂しいから」が含まれること
-  const v112Note = dataMod.RELEASE_NOTES[0];
-  assert.equal(v112Note.version, '1.1.2', '最新更新履歴が v1.1.2 であること');
+  const v112Note = dataMod.RELEASE_NOTES.find((r) => r.version === '1.1.2');
+  assert.ok(v112Note, 'v1.1.2 の更新履歴が存在すること');
   assert.ok(v112Note.items.some((s) => s.includes('寂しいから') && s.includes('カーバンクル')), 'v1.1.2 更新履歴に「寂しいから」の記載があること');
 
-  // 53-2. 暗殺者の煙幕は加算(base+buff+relic)され、85%超分も高命中ボスとの相殺計算へ正しく反映されること
+  // 53-2. 暗殺者の煙幕は加算(base+buff+relic)され、敵命中低下＋90%超分のかすり軽減＆高命中相殺へ正しく反映されること
   const sinProf = { clientId: 'SIN-53', name: '暗殺検証', avatar: '🥷', jobId: 'shadowrunner', unlockedIds: allUnlocks, upgrades: { hp: 20, atk: 5, spd: 5, luck: 0 } };
   const evRun = battleMod.createRunState([sinProf], allUnlocks, {}, 'normal');
   battleMod.setupFloorBattle(evRun, 10);
@@ -5240,25 +5270,29 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   sin.gauge = 100;
   battleMod.executePlayerAction(evRun, sin.clientId, 'smoke_guard', sin.id);
   const effSmoke = battleMod.getEffectiveStats(sin);
-  assert.equal(effSmoke.evadeRate, 0.85, '表示上の上限回避率は 0.85 のまま維持されること');
-  assert.ok(Math.abs(effSmoke.rawEvadeRate - 1.10) < 1e-6, `素60%+煙幕50%が上書きされず加算で 1.10 になること (got ${effSmoke.rawEvadeRate})`);
+  assert.ok(Math.abs(effSmoke.evadeRate - 0.85) < 1e-6, `素60%+煙幕25%=85%であること (got ${effSmoke.evadeRate})`);
+  assert.ok(Math.abs(effSmoke.rawEvadeRate - 0.85) < 1e-6, `素60%+煙幕25%が上書きされず加算で 0.85 になること (got ${effSmoke.rawEvadeRate})`);
+  const effBossDebuffed = battleMod.getEffectiveStats(boss);
+  assert.ok(Math.abs(effBossDebuffed.accuracy - 0.83) < 1e-6, `煙幕でボス命中が 1.08 - 0.25 = 0.83 になること (got ${effBossDebuffed.accuracy})`);
 
-  // 陽炎のマント1個追加時もさらに加算されること
-  sin.relics.relic_phantom_cloak = 1; // +12%
+  // 陽炎のマント1個追加時もさらに加算され、90%超過分の半分がかすり軽減へ変換されること
+  sin.relics.relic_phantom_cloak = 1; // +12% -> 0.97
   const effSmokeRelic = battleMod.getEffectiveStats(sin);
-  assert.ok(Math.abs(effSmokeRelic.rawEvadeRate - 1.22) < 1e-6, `レリック+12%も加算され 1.22 になること (got ${effSmokeRelic.rawEvadeRate})`);
+  assert.ok(Math.abs(effSmokeRelic.rawEvadeRate - 0.97) < 1e-6, `レリック+12%も加算され 0.97 になること (got ${effSmokeRelic.rawEvadeRate})`);
+  assert.ok(Math.abs(effSmokeRelic.evadeRate - 0.90) < 1e-6, `表示上限は 0.90 にキャップされること (got ${effSmokeRelic.evadeRate})`);
+  assert.ok(Math.abs(effSmokeRelic.evadeOverflowDmgRed - 0.035) < 1e-6, `超過0.07の50%がかすり軽減 0.035 になること (got ${effSmokeRelic.evadeOverflowDmgRed})`);
 
-  // 高命中ボス(1.08)に対しても rawEvadeRate(1.10+)で相殺され、実効命中15%(=回避85%)になること
-  assert.ok(Math.abs(battleMod.resolveHitChance(1.08, effSmoke.rawEvadeRate) - 0.15) < 1e-6, '煙幕発動時は高命中ボスに対しても被弾率15%(回避85%)まで到達すること');
+  // 煙幕で命中低下したボス(0.83)に対し、素+煙幕(0.85)で下限10%命中(=回避90%)になること
+  assert.ok(Math.abs(battleMod.resolveHitChance(effBossDebuffed.accuracy, effSmoke.rawEvadeRate) - 0.10) < 1e-6, '煙幕発動時は高命中ボスに対しても被弾率10%(回避90%)まで到達すること');
   const origRand53 = Math.random;
   try {
-    // 乱数 0.80 -> effectiveEvade = 0.85 なので確実に回避 (旧ロジックなら 1.08 - 0.85 = 0.23 -> effectiveEvade = 0.77 で被弾していた!)
-    Math.random = () => 0.80;
+    // 乱数 0.85 -> effectiveEvade = 0.90 なので確実に回避
+    Math.random = () => 0.85;
     evRun.activeUnitId = boss.id;
     boss.gauge = 100;
     const bossEv = battleMod.executeEnemyTurn(evRun);
     const sinImp = bossEv.impacts.find((i) => i.targetId === sin.id);
-    assert.ok(sinImp && sinImp.evaded === true && sinImp.damage === 0, '乱数0.80で高命中ボス攻撃を煙幕の超過回避相殺により回避できること');
+    assert.ok(sinImp && sinImp.evaded === true && sinImp.damage === 0, '乱数0.85で高命中ボス攻撃を煙幕の回避+敵命中低下により回避できること');
   } finally {
     Math.random = origRand53;
   }
@@ -5392,7 +5426,195 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(appJs.includes('isUnitInRearSupport(') && appJs.includes("['rear_pray']"), 'app.js が後方支援時に祈りコマンドへ切り替えること');
 }
 
-console.log('✅ v1.1.2 召喚士カーバンクル維持・煙幕回避改善・マルチ後方支援・横画面2カラムを含む全検証に完全合格しました！');
+// 54. v1.1.3 回避上限90%＆超過かすり軽減・煙幕敵全体命中低下・動的ランダム編成＆ゴーレム/ユニーク出現制限 総合検証
+{
+  // 54-1. 回避上限90%・最低命中10%・超過かすり軽減（50%変換・最大25%キャップ）＆実戦被ダメ軽減
+  assert.equal(dataMod.GAME_CONFIG.MAX_EVADE_RATE, 0.90, 'GAME_CONFIG.MAX_EVADE_RATE が 0.90 であること');
+  assert.equal(dataMod.GAME_CONFIG.MIN_HIT_CHANCE, 0.10, 'GAME_CONFIG.MIN_HIT_CHANCE が 0.10 であること');
+  assert.equal(dataMod.GAME_CONFIG.EVADE_OVERFLOW_DMG_RED_RATIO, 0.50, '超過回避の変換率が 0.50 であること');
+  assert.equal(dataMod.GAME_CONFIG.EVADE_OVERFLOW_DMG_RED_CAP, 0.25, 'かすり軽減の上限が 0.25 であること');
+
+  const grazeProf = { clientId: 'GRZ-54', name: 'かすり検証', avatar: '🏹', jobId: 'archer', unlockedIds: dataMod.getInitialUnlockedIds(), upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } };
+  const grazeRun = battleMod.createRunState([grazeProf], dataMod.getInitialUnlockedIds(), {}, 'normal');
+  battleMod.setupFloorBattle(grazeRun, 4);
+  const baseUnit = grazeRun.players[0];
+  baseUnit.hp = 10000;
+  baseUnit.maxHp = 10000;
+  baseUnit.buffs = [];
+  baseUnit.relics = {};
+  baseUnit.baseEvadeRate = 0.75;
+  const effNoOverflow = battleMod.getEffectiveStats(baseUnit);
+  assert.equal(effNoOverflow.evadeOverflow, 0);
+  assert.equal(effNoOverflow.evadeOverflowDmgRed, 0);
+
+  // 回避 0.75 + 0.35 = 1.10 -> 上限0.90, 超過0.20 -> かすり軽減0.10
+  baseUnit.buffs = [{ type: 'evade_up', buffKey: 't_eva', name: '検証回避', value: 0.35, turns: 2 }];
+  const effMid = battleMod.getEffectiveStats(baseUnit);
+  assert.equal(effMid.evadeRate, 0.90);
+  assert.ok(Math.abs(effMid.evadeOverflow - 0.20) < 1e-6);
+  assert.ok(Math.abs(effMid.evadeOverflowDmgRed - 0.10) < 1e-6);
+  assert.ok(Math.abs(effMid.passiveDmgReduction - 0.10) < 1e-6);
+
+  // 極端な回避 0.75 + 0.85 = 1.60 -> 超過0.70 -> かすり軽減は最大0.25にキャップ
+  baseUnit.buffs = [{ type: 'evade_up', buffKey: 't_eva', name: '極限回避', value: 0.85, turns: 2 }];
+  const effCap = battleMod.getEffectiveStats(baseUnit);
+  assert.ok(Math.abs(effCap.evadeOverflowDmgRed - 0.25) < 1e-6, 'かすり軽減が最大25%でキャップされること');
+
+  // 実戦被弾時にかすり軽減25%が実際にダメージを減らすこと（乱数固定で比較）
+  grazeRun.enemies = [
+    {
+      ...grazeRun.enemies[0],
+      id: 'E-GRZ',
+      enemyKey: 'goblin',
+      name: '検証ゴブリン',
+      hp: 99999,
+      maxHp: 99999,
+      baseAtk: 200,
+      baseSpd: 25,
+      baseEvadeRate: 0,
+      baseAccuracy: 2.0,
+      isCharging: false,
+      buffs: [],
+      gauge: 100,
+    },
+  ];
+  const origRand54 = Math.random;
+  let dmgNoGraze = 0;
+  let dmgWithGraze = 0;
+  try {
+    Math.random = () => 0.99; // 確定命中・最大分散付近で統一
+    baseUnit.buffs = [];
+    baseUnit.hp = 10000;
+    grazeRun.activeUnitId = 'E-GRZ';
+    grazeRun.enemies[0].gauge = 100;
+    const evNo = battleMod.executeEnemyTurn(grazeRun);
+    dmgNoGraze = evNo.impacts.find((i) => i.targetId === baseUnit.id).damage;
+
+    baseUnit.buffs = [{ type: 'evade_up', buffKey: 't_eva', name: '極限回避', value: 0.85, turns: 2 }];
+    baseUnit.hp = 10000;
+    grazeRun.activeUnitId = 'E-GRZ';
+    grazeRun.enemies[0].gauge = 100;
+    const evYes = battleMod.executeEnemyTurn(grazeRun);
+    const impYes = evYes.impacts.find((i) => i.targetId === baseUnit.id);
+    dmgWithGraze = impYes.damage;
+    assert.equal(impYes.guarded, true, 'かすり軽減発動時は軽減扱いになること');
+  } finally {
+    Math.random = origRand54;
+  }
+  const ratio = dmgWithGraze / dmgNoGraze;
+  assert.ok(ratio >= 0.72 && ratio <= 0.78, `かすり軽減25%により被ダメージが約75%に抑えられること (no=${dmgNoGraze}, with=${dmgWithGraze}, ratio=${ratio.toFixed(3)})`);
+
+  // 54-2. 煙幕の敵全体命中デバフ（複数敵同時付与・猛毒の触媒カウント・味方への被弾率低下）
+  const sinProf54 = { clientId: 'SIN-54', name: '煙幕検証忍', avatar: '🥷', jobId: 'shadowrunner', unlockedIds: dataMod.getInitialUnlockedIds(), upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } };
+  const swdProf54 = { clientId: 'SWD-54', name: '味方剣士', avatar: '🗡️', jobId: 'swordmaster', unlockedIds: dataMod.getInitialUnlockedIds(), upgrades: { hp: 0, atk: 0, spd: 0, luck: 0 } };
+  const multiSmokeRun = battleMod.createRunState([sinProf54, swdProf54], dataMod.getInitialUnlockedIds(), {}, 'normal');
+  battleMod.setupFloorBattle(multiSmokeRun, 4);
+  const sin54 = multiSmokeRun.players.find((p) => p.clientId === 'SIN-54');
+  const swd54 = multiSmokeRun.players.find((p) => p.clientId === 'SWD-54');
+  multiSmokeRun.enemies = ['goblin', 'wisp', 'slime'].map((k, i) => ({
+    id: `E-SMK-${i}`,
+    enemyKey: k,
+    name: `検証敵${i + 1}`,
+    icon: '👺',
+    side: 'enemy',
+    isBoss: false,
+    hp: 9999,
+    maxHp: 9999,
+    baseAtk: 20,
+    baseSpd: 20,
+    baseEvadeRate: 0,
+    baseAccuracy: 1.0,
+    gauge: 10,
+    alive: true,
+    isCharging: false,
+    counterStance: false,
+    buffs: [],
+    aiTurnCount: 0,
+  }));
+  multiSmokeRun.activeUnitId = sin54.id;
+  sin54.gauge = 100;
+  const multiSmkRes = battleMod.executePlayerAction(multiSmokeRun, sin54.clientId, 'smoke_guard', sin54.id);
+  assert.equal(multiSmkRes.ok, true);
+  for (const foe of multiSmokeRun.enemies) {
+    const db = foe.buffs.find((b) => b.buffKey === 'smoke_guard_acc_down');
+    assert.ok(db && db.type === 'acc_down' && db.value === 0.25 && db.turns === 3, `${foe.name} へ煙幕命中-25%が付与されること`);
+    assert.equal(battleMod.countEnemyDebuffTypes(foe), 1, 'countEnemyDebuffTypes が smoke_guard の acc_down を1種として数えること');
+    assert.ok(Math.abs(battleMod.getEffectiveStats(foe).accuracy - 0.75) < 1e-6);
+  }
+  // 別オブジェクトであることの確認（1体の減衰が他へ波及しない）
+  multiSmokeRun.enemies[0].gauge = 100;
+  multiSmokeRun.activeUnitId = multiSmokeRun.enemies[0].id;
+  battleMod.executeEnemyTurn(multiSmokeRun);
+  assert.equal(multiSmokeRun.enemies[0].buffs.find((b) => b.buffKey === 'smoke_guard_acc_down')?.value, 0.15, '行動した敵1体目は-15%へ減衰すること');
+  assert.equal(multiSmokeRun.enemies[1].buffs.find((b) => b.buffKey === 'smoke_guard_acc_down')?.value, 0.25, '未行動の敵2体目は-25%のまま独立保持されること');
+  // 味方剣士から見ても敵命中低下がそのまま有効なこと
+  const swdEff = battleMod.getEffectiveStats(swd54);
+  assert.ok(
+    battleMod.resolveHitChance(battleMod.getEffectiveStats(multiSmokeRun.enemies[1]).accuracy, swdEff.evadeRate) <
+      battleMod.resolveHitChance(1.0, swdEff.evadeRate),
+    '煙幕の敵全体命中ダウンは味方剣士への命中率も低下させること'
+  );
+
+  // 54-3. generateFloorEncounterPattern モンテカルロ検証（150回/階層）
+  const uniqueSet = new Set(dataMod.UNIQUE_ENEMY_KEYS);
+  assert.equal(uniqueSet.size, 6, 'UNIQUE_ENEMY_KEYS に6体のユニーク敵が定義されていること');
+
+  // 静的互換テーブル FLOOR_ENCOUNTERS.deep / abyss にもゴーレム2体同時が無いこと
+  for (const tblName of ['deep', 'abyss']) {
+    for (const pat of dataMod.FLOOR_ENCOUNTERS[tblName] || []) {
+      const golemCnt = pat.filter((k) => k === 'golem').length;
+      assert.ok(golemCnt <= 1, `FLOOR_ENCOUNTERS.${tblName} にゴーレム2体同時が含まれないこと (${pat.join(',')})`);
+    }
+  }
+
+  const checkTier = (floors, allowedUniqueMin, allowedUniqueMax, allowGolem, requireBothUniqueRange = false) => {
+    for (const fl of floors) {
+      const seenUniqueCounts = new Set();
+      const seenPatterns = new Set();
+      for (let i = 0; i < 150; i++) {
+        const pat = battleMod.generateFloorEncounterPattern(fl, 2);
+        const golemCnt = pat.filter((k) => k === 'golem').length;
+        const uniques = pat.filter((k) => uniqueSet.has(k));
+        assert.ok(golemCnt <= (allowGolem ? 1 : 0), `${fl}F で golem が ${golemCnt} 体出現 (${pat.join(',')})`);
+        assert.ok(
+          uniques.length >= allowedUniqueMin && uniques.length <= allowedUniqueMax,
+          `${fl}F でユニーク強敵数が範囲外 (${uniques.length}, expected ${allowedUniqueMin}..${allowedUniqueMax}, pat=${pat.join(',')})`
+        );
+        assert.equal(new Set(uniques).size, uniques.length, `${fl}F で同一ユニーク強敵が重複しないこと (${pat.join(',')})`);
+        seenUniqueCounts.add(uniques.length);
+        seenPatterns.add(pat.join(','));
+      }
+      assert.ok(seenPatterns.size >= 4, `${fl}F の編成に十分なランダム多様性があること (kinds=${seenPatterns.size})`);
+      if (requireBothUniqueRange && allowedUniqueMax > allowedUniqueMin) {
+        assert.ok(
+          seenUniqueCounts.has(allowedUniqueMin) && seenUniqueCounts.has(allowedUniqueMax),
+          `${fl}F でユニーク数 ${allowedUniqueMin}〜${allowedUniqueMax} の両方が出現すること (seen=${[...seenUniqueCounts].join(',')})`
+        );
+      }
+    }
+  };
+
+  checkTier([1, 2, 3], 0, 0, false);
+  checkTier([4, 5, 7, 9], 0, 0, true);
+  checkTier([11, 15, 19], 0, 1, true, true);
+  checkTier([21, 25, 29], 1, 2, true, true);
+  checkTier([35], 2, 3, true, true);
+
+  // 54-4. SW・ガイド・UI表示・更新履歴の整合確認
+  const swSrc54 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(swSrc54.includes("SW_VERSION = '1.1.3'") && swSrc54.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.3-r1 であること');
+  assert.ok(html.includes('clamp(攻撃側の命中率 − 防御側の回避率, 10%, 100%)'), 'ガイドモーダルに最低命中10%の計算式が記載されていること');
+  assert.ok(html.includes('かすり軽減') && html.includes('90%'), 'ガイドモーダルに上限90%・かすり軽減の解説があること');
+  assert.ok(html.includes('11〜20Fは0〜1体') && html.includes('21〜30Fは1〜2体'), 'ガイドモーダルに階層別ユニーク出現制限が記載されていること');
+  assert.ok(appJs.includes("b.type === 'acc_down'") && appJs.includes('かすり軽減+'), 'app.js が acc_down デバフチップとかすり軽減表示に対応していること');
+  const v113Note = dataMod.RELEASE_NOTES[0];
+  assert.equal(v113Note.version, '1.1.3');
+  assert.ok(v113Note.items.some((s) => s.includes('90%') && s.includes('かすり軽減')));
+  assert.ok(v113Note.items.some((s) => s.includes('煙幕') && s.includes('命中率ダウン')));
+  assert.ok(v113Note.items.some((s) => s.includes('ゴーレム') && s.includes('20層までは0〜1体')));
+}
+
+console.log('✅ v1.1.3 回避上限90%＆かすり軽減・煙幕リワーク・動的ランダム編成を含む全検証に完全合格しました！');
 
 
 

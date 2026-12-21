@@ -57,10 +57,11 @@ const pEvade = evadeRun.players[0];
 pEvade.relics.relic_phantom_cloak = 2; // +24%
 pEvade.buffs.push({ type: 'guard', name: '煙幕', value: 0.5, evadeBonus: 0.30, turns: 1 });
 const effEvade = battleMod.getEffectiveStats(pEvade);
-// 0.60 + 0.24 + 0.30 = 1.14 -> 上限キャップ 0.85
-assert.equal(effEvade.evadeRate, 0.85, '回避率がバフとレリックで上昇し上限85%にキャップされること');
+// 0.60 + 0.24 + 0.30 = 1.14 -> 上限キャップ 0.90（超過0.24の50% = かすり軽減0.12）
+assert.equal(effEvade.evadeRate, 0.90, '回避率がバフとレリックで上昇し上限90%にキャップされること');
+assert.ok(Math.abs(effEvade.evadeOverflowDmgRed - 0.12) < 1e-6, '90%超過分0.24の50%がかすり軽減12%へ変換されること');
 
-// 確定回避テスト (回避上限85%の下、Math.randomを確定させて敵ターン実行)
+// 確定回避テスト (回避上限90%の下、Math.randomを確定させて敵ターン実行)
 const origRandom = Math.random;
 Math.random = () => 0.01;
 try {

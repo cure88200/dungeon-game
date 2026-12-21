@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.1.2';
+} from './data.js?v=1.1.3';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.2';
+} from './emojis.js?v=1.1.3';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -53,7 +53,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.2';
+} from './storage.js?v=1.1.3';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -91,9 +91,9 @@ import {
   findRejoinParticipantIndex,
   remapClientIdInRunState,
   ensureBattleStateResumable,
-} from './battle.js?v=1.1.2';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.2';
-import { sound } from './audio.js?v=1.1.2';
+} from './battle.js?v=1.1.3';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.3';
+import { sound } from './audio.js?v=1.1.3';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -5086,7 +5086,7 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
       css: 'enemy-badge-btn',
       label: `💨 回避 ${evaPct}%`,
       title: `高回避エネミー（回避率 ${evaPct}%）`,
-      desc: `素早い身のこなしで攻撃をかわします。最終命中率は clamp(攻撃側命中率 − ${evaPct}%, 15%, 100%) で判定されます。`,
+      desc: `素早い身のこなしで攻撃をかわします。最終命中率は clamp(攻撃側命中率 − ${evaPct}%, 10%, 100%) で判定されます。`,
     });
   }
 
@@ -5118,7 +5118,9 @@ function buildEnemyCardHeaderAndBars(card, enemy, eff, isSelected, state = null)
   const enemyBuffsHtml = (enemy.buffs || [])
     .map((b) => {
       const isDebuff =
+        b.isDebuff ||
         b.type === 'poison' ||
+        b.type === 'acc_down' ||
         (b.spdMulDelta || 0) < 0 ||
         (typeof b.healTakenMul === 'number' && b.healTakenMul < 1);
       return `<span class="buff-chip${isDebuff ? ' debuff-chip' : ''}">${escapeHtml(b.name)}</span>`;
@@ -5855,9 +5857,12 @@ function inspectUnitDetails(unit, state = null, orderPrefix = '') {
   const accPct = Math.round((eff.accuracy ?? 1) * 100);
   const evaPct = Math.round((eff.evadeRate || 0) * 100);
   const rawEvaPct = Math.round((eff.rawEvadeRate ?? eff.evadeRate ?? 0) * 100);
+  const grazePct = Math.round((eff.evadeOverflowDmgRed || 0) * 100);
   const evaText =
     eff.rawEvadeRate > (eff.evadeRate || 0) + 0.001
-      ? `回避 ${evaPct}% (合計${rawEvaPct}%/高命中相殺)`
+      ? grazePct > 0
+        ? `回避 ${evaPct}% (合計${rawEvaPct}%/高命中相殺・かすり軽減+${grazePct}%)`
+        : `回避 ${evaPct}% (合計${rawEvaPct}%/高命中相殺)`
       : `回避 ${evaPct}%`;
 
   const parts = [

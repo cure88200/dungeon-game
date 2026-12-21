@@ -3,10 +3,14 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.1.2',
+  APP_VERSION: '1.1.3',
   BOSS_INTERVAL: 10,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
+  MAX_EVADE_RATE: 0.90,
+  MIN_HIT_CHANCE: 0.10,
+  EVADE_OVERFLOW_DMG_RED_RATIO: 0.50,
+  EVADE_OVERFLOW_DMG_RED_CAP: 0.25,
   BASE_PLAYER_STATS: {
     maxHp: 100,
     atk: 20,
@@ -341,20 +345,31 @@ export const SKILLS = {
     id: 'smoke_guard',
     name: '煙幕',
     icon: '💨',
-    category: '回避強化',
+    category: '回避・命中妨害',
     targetType: 'self',
     power: 0,
     cooldown: 1,
     gaugeCost: 100,
     selfBuff: {
       type: 'evade_up',
-      name: '煙幕(回避+50% 残3T)',
-      value: 0.50,
-      evadeSteps: [0.50, 0.30, 0.10],
+      name: '煙幕(回避+25% 残3T)',
+      value: 0.25,
+      evadeSteps: [0.25, 0.15, 0.05],
       turnStartDecay: true,
       turns: 3,
     },
-    description: '煙幕を展開し回避率を強化する（1T目+50%、以降1ターンごとに+30%→+10%と減少し3T継続）。',
+    enemyAllDebuff: {
+      type: 'acc_down',
+      buffKey: 'smoke_guard_acc_down',
+      isDebuff: true,
+      name: '煙幕(命中-25% 残3T)',
+      stepLabelPrefix: '煙幕',
+      value: 0.25,
+      accSteps: [0.25, 0.15, 0.05],
+      turnEndDecay: true,
+      turns: 3,
+    },
+    description: '煙幕を展開し、自身の回避率を強化（+25%→+15%→+5%・3T）しつつ、敵全体の命中率を低下（-25%→-15%→-5%・3T）させる。',
     sfx: 'evade',
     starter: true,
   },
@@ -1900,7 +1915,20 @@ export const ENEMIES = {
 };
 
 /**
- * 通常階層エンカウントパターン（1〜9層は基礎敵中心・段階的に敵数増加、10層以降は回復・高回避・反撃・増援型エネミーが登場）
+ * 通常エネミー・10層以降ユニーク強敵のキー一覧（動的ランダム編成生成で使用）
+ */
+export const NORMAL_ENEMY_KEYS = ['slime', 'goblin', 'wisp', 'golem'];
+export const UNIQUE_ENEMY_KEYS = [
+  'lifesprout',
+  'mirage',
+  'thorn_knight',
+  'mirror_golem',
+  'goblin_summoner',
+  'slime_mother',
+];
+
+/**
+ * 通常階層エンカウントパターン（互換メタデータ：実戦闘では generateFloorEncounterPattern で動的ランダム生成）
  */
 export const FLOOR_ENCOUNTERS = {
   1: [
@@ -1930,22 +1958,22 @@ export const FLOOR_ENCOUNTERS = {
   ],
   deep: [
     ['golem', 'wisp', 'goblin'],
-    ['golem', 'golem', 'wisp'],
+    ['goblin', 'wisp', 'slime'],
     ['golem', 'goblin', 'goblin'],
     ['golem', 'wisp', 'slime'],
     ['goblin', 'goblin', 'wisp'],
     ['golem', 'wisp', 'wisp'],
-    ['golem', 'golem', 'goblin'],
+    ['slime', 'goblin', 'wisp'],
   ],
   abyss: [
-    ['thorn_knight', 'mirage', 'lifesprout', 'wisp'],
-    ['mirror_golem', 'goblin_summoner', 'lifesprout', 'goblin'],
-    ['slime_mother', 'thorn_knight', 'mirage', 'wisp'],
-    ['golem', 'mirror_golem', 'lifesprout', 'wisp'],
-    ['goblin_summoner', 'slime_mother', 'mirage', 'goblin'],
+    ['thorn_knight', 'wisp', 'goblin', 'slime'],
+    ['mirror_golem', 'goblin', 'wisp', 'slime'],
+    ['slime_mother', 'mirage', 'wisp', 'goblin'],
     ['golem', 'lifesprout', 'wisp', 'goblin'],
+    ['goblin_summoner', 'mirage', 'goblin', 'slime'],
     ['thorn_knight', 'golem', 'wisp', 'goblin'],
-    ['slime_mother', 'mirage', 'wisp', 'slime'],
+    ['slime_mother', 'lifesprout', 'wisp', 'slime'],
+    ['mirror_golem', 'goblin_summoner', 'wisp', 'goblin'],
   ],
 };
 
@@ -2890,6 +2918,15 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.1.3',
+    title: '回避上限90%＆超過かすり軽減・煙幕の敵命中低下・ランダム編成調整',
+    items: [
+      '回避率の上限を85%から90%（最低命中率下限を15%から10%）へ引き上げ、90%を超えた回避率の半分（50%・最大25%）を「かすり軽減（被ダメージ軽減）」へ自動変換する仕様を追加しました（超過分は引き続き高命中エネミーとの相殺にも適用されます）。',
+      '暗殺者の「💨 煙幕」をリワークし、自身の回避率UPを半分（+25%→+15%→+5%・3T）にする代わりに、もう半分として敵全体の命中率ダウン（-25%→-15%→-5%・3T）を付与するようにしました。',
+      'フロアごとの敵出現をランダム生成へ刷新し、ゴーレムは常に0〜1体まで（2体同時出現なし）、10層以降のユニーク強敵（回復・高回避・反撃・増援型）も20層までは0〜1体、30層までは1〜2体、31層以降は2〜3体と段階的に出現するように調整しました。',
+    ],
+  },
   {
     version: '1.1.2',
     title: '召喚士カーバンクル維持・マルチ後方支援・煙幕回避改善・横画面2カラム対応',

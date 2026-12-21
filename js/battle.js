@@ -15,22 +15,24 @@ import {
   PRE_BOSS_CHEST_TEMPLATES,
   ENEMIES,
   FLOOR_ENCOUNTERS,
+  UNIQUE_ENEMY_KEYS,
   BOSS_ENCOUNTERS,
   BASIC_ATTACK_SKILL_IDS,
   BIRTHSTONE_RING_IDS,
-} from './data.js?v=1.1.2';
-import { computePlayerBaseStats } from './storage.js?v=1.1.2';
-import { extractSingleEmoji } from './emojis.js?v=1.1.2';
+} from './data.js?v=1.1.3';
+import { computePlayerBaseStats } from './storage.js?v=1.1.3';
+import { extractSingleEmoji } from './emojis.js?v=1.1.3';
 
 /**
- * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低15%命中を保証）
- * 最終命中率 = clamp(攻撃側命中率 - 防御側回避率, 0.15, 1.00)
+ * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低10%命中を保証）
+ * 最終命中率 = clamp(攻撃側命中率 - 防御側回避率, 0.10, 1.00)
  */
 export function resolveHitChance(attackerAccuracy = 1.0, defenderEvadeRate = 0) {
   const acc = Number(attackerAccuracy);
   const eva = Number(defenderEvadeRate);
+  const minHit = GAME_CONFIG.MIN_HIT_CHANCE ?? 0.10;
   const raw = (Number.isFinite(acc) ? acc : 1.0) - (Number.isFinite(eva) ? eva : 0);
-  return Math.max(0.15, Math.min(1.0, raw));
+  return Math.max(minHit, Math.min(1.0, raw));
 }
 
 /** 回復適用時の最大HP上限（司祭のみ最大HPの150%までオーバーヒール可能／回復不可ユニットは現在HP上限） */
@@ -96,6 +98,7 @@ export function countEnemyDebuffTypes(enemy) {
       b.isDebuff ||
       b.type === 'poison' ||
       b.type === 'curse_charm' ||
+      b.type === 'acc_down' ||
       b.type === 'spd_down' ||
       b.type === 'atk_down' ||
       b.type === 'def_down' ||
@@ -582,6 +585,7 @@ export function getEffectiveStats(unit) {
       if (b.type === 'evade_up') evadeAdd += b.value || 0;
       if (b.evadeBonus) evadeAdd += b.evadeBonus;
       if (b.type === 'acc_up') accAdd += b.value || 0;
+      if (b.type === 'acc_down') accAdd -= Math.abs(b.value || 0);
       if (b.accuracyBonus) accAdd += b.accuracyBonus;
       if (typeof b.healTakenMul === 'number') {
         healTakenMul *= Math.max(0.1, b.healTakenMul);
@@ -591,6 +595,7 @@ export function getEffectiveStats(unit) {
     const defEnemy = ENEMIES[unit.enemyKey];
     const baseEnemyEvade = unit.baseEvadeRate ?? defEnemy?.evadeRate ?? 0;
     const baseEnemyAcc = unit.baseAccuracy ?? defEnemy?.baseAccuracy ?? 1.0;
+    const maxEvade = GAME_CONFIG.MAX_EVADE_RATE ?? 0.90;
     return {
       maxHp: unit.maxHp,
       atk: Math.max(1, Math.round(unit.baseAtk * atkMul)),
@@ -600,7 +605,7 @@ export function getEffectiveStats(unit) {
       critOverflow: 0,
       critRate: 0.05,
       critDmg: 1.4,
-      evadeRate: Math.min(0.85, Math.max(0, baseEnemyEvade + evadeAdd)),
+      evadeRate: Math.min(maxEvade, Math.max(0, baseEnemyEvade + evadeAdd)),
       accuracy: Math.max(0.5, baseEnemyAcc + accAdd),
       lifesteal: 0,
       bonusDelayOnHit: 0,
@@ -842,19 +847,29 @@ export function getEffectiveStats(unit) {
             (JOBS[unit.jobId]?.statMods?.accuracyAdd || 0)
         ));
 
+  const maxEvade = GAME_CONFIG.MAX_EVADE_RATE ?? 0.90;
+  const rawEvadeRate = Math.max(0, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd);
+  const evadeRate = Math.min(maxEvade, rawEvadeRate);
+  const evadeOverflow = Math.max(0, rawEvadeRate - maxEvade);
+  const evadeOverflowRatio = GAME_CONFIG.EVADE_OVERFLOW_DMG_RED_RATIO ?? 0.50;
+  const evadeOverflowCap = GAME_CONFIG.EVADE_OVERFLOW_DMG_RED_CAP ?? 0.25;
+  const evadeOverflowDmgRed = Math.min(
+    evadeOverflowCap,
+    Number((evadeOverflow * evadeOverflowRatio).toFixed(4))
+  );
+
   const castDmgReduction = unit.pendingCast ? Math.min(0.60, rosaryCnt * 0.03) : 0;
   const passiveDmgRed = Math.min(
     0.75,
     (isKnight ? 0.15 : 0) +
       dmgRedAdd +
       castDmgReduction +
+      evadeOverflowDmgRed +
       ironCnt * 0.07 +
       guardianCnt * 0.08 +
       bucklerCnt * 0.04 +
       thornCnt * 0.06
   );
-
-  const rawEvadeRate = Math.max(0, (unit.baseEvadeRate ?? fallbackEvade) + evadeAdd);
 
   return {
     maxHp: resolvedMaxHp,
@@ -866,7 +881,10 @@ export function getEffectiveStats(unit) {
     critRate: Math.min(maxCrit, rawTotalCrit),
     critDmg: baseCritDmgPure + critDmgAdd + critOverflow * 0.5,
     rawEvadeRate,
-    evadeRate: Math.min(0.85, rawEvadeRate),
+    maxEvadeRate: maxEvade,
+    evadeOverflow,
+    evadeOverflowDmgRed,
+    evadeRate,
     accuracy: Math.max(0.5, baseAcc + accuracyAdd),
     lifesteal: vampCnt * 0.15 + crimsonCnt * 0.10 + bloodChaliceCnt * 0.08,
     bonusDelayOnHit: gearCnt * 12 + tempestCnt * 10 + chronosCnt * 14,
@@ -1480,6 +1498,145 @@ function spawnReinforcementEnemy(state, enemyKey, opts = {}) {
   return unit;
 }
 
+function pickWeightedEnemy(entries) {
+  let total = 0;
+  for (const [, w] of entries) total += w;
+  let r = Math.random() * total;
+  for (const [key, w] of entries) {
+    r -= w;
+    if (r <= 0) return key;
+  }
+  return entries[entries.length - 1][0];
+}
+
+function shuffleInPlace(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function pickDistinctUniqueEnemies(count) {
+  if (count <= 0) return [];
+  const pool = [...UNIQUE_ENEMY_KEYS];
+  shuffleInPlace(pool);
+  return pool.slice(0, Math.min(count, pool.length));
+}
+
+function buildNormalEnemies(count, weights, allowGolem, golemChance) {
+  if (count <= 0) return [];
+  const result = [];
+  for (let i = 0; i < count; i++) {
+    result.push(pickWeightedEnemy(weights));
+  }
+  if (allowGolem && Math.random() < golemChance) {
+    const slot = Math.floor(Math.random() * result.length);
+    result[slot] = 'golem';
+  }
+  return result;
+}
+
+/**
+ * 階層帯とパーティ人数に応じた動的ランダムエンカウント編成を生成する
+ * - 1〜9層: 通常敵のみ（1〜3層はゴーレムなし、4層以降は最大1体まで）
+ * - 10〜20層(非ボス): ユニーク強敵 0〜1体 ＋ 通常敵（ゴーレムは最大1体まで）
+ * - 21〜30層(非ボス): ユニーク強敵 1〜2体 ＋ 通常敵（ゴーレムは最大1体まで）
+ * - 31層以降(非ボス): ユニーク強敵 2〜3体 ＋ 通常敵（ゴーレムは最大1体まで）
+ */
+export function generateFloorEncounterPattern(floor, partySize = 1) {
+  const safeFloor = Math.max(1, Math.floor(Number(floor) || 1));
+  const safeParty = Math.max(1, Math.floor(Number(partySize) || 1));
+  let totalCount = 2;
+  let uniqueCount = 0;
+  let normalWeights = [
+    ['slime', 65],
+    ['goblin', 35],
+  ];
+  let allowGolem = false;
+  let golemChance = 0;
+
+  if (safeFloor === 1) {
+    totalCount = safeParty >= 3 ? 2 : Math.random() < 0.45 ? 1 : 2;
+    normalWeights = [
+      ['slime', 65],
+      ['goblin', 35],
+    ];
+  } else if (safeFloor === 2) {
+    totalCount = safeParty >= 3 ? (Math.random() < 0.5 ? 3 : 2) : 2;
+    normalWeights = [
+      ['slime', 45],
+      ['goblin', 45],
+      ['wisp', 10],
+    ];
+  } else if (safeFloor === 3) {
+    totalCount = safeParty >= 3 ? 3 : Math.random() < 0.45 ? 2 : 3;
+    normalWeights = [
+      ['slime', 35],
+      ['goblin', 40],
+      ['wisp', 25],
+    ];
+  } else if (safeFloor === 4) {
+    totalCount = safeParty >= 3 ? (Math.random() < 0.5 ? 4 : 3) : Math.random() < 0.35 ? 2 : 3;
+    normalWeights = [
+      ['slime', 25],
+      ['goblin', 40],
+      ['wisp', 35],
+    ];
+    allowGolem = true;
+    golemChance = 0.40;
+  } else if (safeFloor <= 9) {
+    totalCount = safeParty >= 3 ? (Math.random() < 0.70 ? 4 : 3) : Math.random() < 0.20 ? 4 : 3;
+    normalWeights = [
+      ['slime', 22],
+      ['goblin', 40],
+      ['wisp', 38],
+    ];
+    allowGolem = true;
+    golemChance = 0.45;
+  } else if (safeFloor <= 20) {
+    totalCount = safeParty >= 3 ? 4 : Math.random() < 0.55 ? 4 : 3;
+    uniqueCount = Math.random() < 0.60 ? 1 : 0;
+    normalWeights = [
+      ['slime', 20],
+      ['goblin', 40],
+      ['wisp', 40],
+    ];
+    allowGolem = true;
+    golemChance = 0.35;
+  } else if (safeFloor <= 30) {
+    totalCount = safeParty >= 3 ? 4 : Math.random() < 0.70 ? 4 : 3;
+    uniqueCount = Math.random() < 0.55 ? 2 : 1;
+    normalWeights = [
+      ['slime', 18],
+      ['goblin', 40],
+      ['wisp', 42],
+    ];
+    allowGolem = true;
+    golemChance = 0.35;
+  } else {
+    totalCount = safeParty >= 3 ? 4 : Math.random() < 0.85 ? 4 : 3;
+    uniqueCount = totalCount <= 3 ? 2 : Math.random() < 0.50 ? 3 : 2;
+    normalWeights = [
+      ['slime', 15],
+      ['goblin', 40],
+      ['wisp', 45],
+    ];
+    allowGolem = true;
+    golemChance = 0.35;
+  }
+
+  const clampedUnique = Math.min(uniqueCount, Math.max(0, totalCount - 1));
+  const uniques = pickDistinctUniqueEnemies(clampedUnique);
+  const normals = buildNormalEnemies(
+    totalCount - uniques.length,
+    normalWeights,
+    allowGolem,
+    golemChance
+  );
+  return shuffleInPlace([...uniques, ...normals]);
+}
+
 /** 指定階層のバトルをセットアップする（階層が深くなるほど敵数・強さが段階的に増加） */
 export function setupFloorBattle(state, floor) {
   state.floor = floor;
@@ -1502,7 +1659,6 @@ export function setupFloorBattle(state, floor) {
   const diff = DIFFICULTIES[state.difficultyId] || DIFFICULTIES.normal;
   const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
   const loopIndex = Math.floor((floor - 1) / interval);
-  const inCycleFloor = ((floor - 1) % interval) + 1;
   const isBossFloor = floor % interval === 0;
 
   const humanPlayers = getHumanPlayers(state);
@@ -1534,17 +1690,7 @@ export function setupFloorBattle(state, floor) {
       chosenPattern.push(loopIndex >= 2 ? 'golem' : 'goblin');
     }
   } else {
-    // 1〜9層は基礎敵中心（1〜2F少数→3〜4F中盤→5〜9F deep 3体）、10層以降は回復・高回避・反撃・増援型を含む abyss 4体編成
-    const patterns =
-      floor >= 10
-        ? FLOOR_ENCOUNTERS.abyss || FLOOR_ENCOUNTERS.deep
-        : floor >= 5
-          ? FLOOR_ENCOUNTERS.deep || FLOOR_ENCOUNTERS[4]
-          : FLOOR_ENCOUNTERS[Math.min(4, inCycleFloor)] || FLOOR_ENCOUNTERS[1];
-    chosenPattern = [...patterns[Math.floor(Math.random() * patterns.length)]];
-    if (partySize >= 3 && chosenPattern.length < 4) {
-      chosenPattern.push(floor >= 3 ? 'wisp' : 'goblin');
-    }
+    chosenPattern = generateFloorEncounterPattern(floor, partySize);
   }
 
   adaptive.rampMaxSteps = isBossFloor ? 5 : Math.min(6, Math.max(4, chosenPattern.length * 2));
@@ -1864,8 +2010,8 @@ function onUnitTurnStart(state, unit) {
     unit.counterStance = false;
     if (unit.buffs && unit.buffs.length > 0) {
       unit.buffs = unit.buffs.flatMap((b) => {
-        // 猛毒(poison)は敵ターン処理冒頭でダメージ発動と同時消費するためここでは減算しない
-        if (b.type === 'poison') return [b];
+        // 猛毒(poison)は敵ターン処理冒頭、turnEndDecay(煙幕の命中ダウン等)は敵行動終了時に減衰する
+        if (b.type === 'poison' || b.turnEndDecay) return [b];
         const rem = Math.floor(Number(b.turns) || 1);
         if (rem <= 1) return [];
         const nextTurns = rem - 1;
@@ -3905,7 +4051,14 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
         'buff'
       );
     }
-  } else if (skill.healRatio || skill.hasteAmount || skill.selfHasteAmount || skill.selfBuff || skill.targetBuff) {
+  } else if (
+    skill.healRatio ||
+    skill.hasteAmount ||
+    skill.selfHasteAmount ||
+    skill.selfBuff ||
+    skill.targetBuff ||
+    skill.enemyAllDebuff
+  ) {
     let anyOverhealed = false;
     const isSelfTargetSkill = skill.targetType === 'self';
     const isAssistTarget = skill.targetType === 'ally_all' || skill.targetType === 'ally_single' || isSelfTargetSkill;
@@ -4025,6 +4178,19 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
       });
     }
 
+    if (skill.enemyAllDebuff) {
+      const debuffKey = skill.enemyAllDebuff.buffKey || `${skill.id}_enemy_debuff`;
+      const aliveEnemiesForDebuff = state.enemies.filter((e) => e.alive && e.hp > 0);
+      for (const foe of aliveEnemiesForDebuff) {
+        applyUnitBuff(foe, { ...skill.enemyAllDebuff }, debuffKey, { forceReplace: true });
+        impacts.push({
+          targetId: foe.id,
+          targetName: foe.name,
+          buffName: skill.enemyAllDebuff.name,
+        });
+      }
+    }
+
     if (skill.id === 'double_act') {
       appendBattleLog(
         state,
@@ -4060,7 +4226,7 @@ function resolveSkillActivationEffects(state, actor, skill, targets, targetId, o
     } else if (skill.id === 'smoke_guard') {
       appendBattleLog(
         state,
-        `💨 ${actor.name}は『${skill.name}』を展開！（回避+50%・1Tごとに30%→10%へ減衰）`,
+        `💨 ${actor.name}は『${skill.name}』を展開！（自身回避+25%→15%→5% ＆ 敵全体命中-25%→15%→5%）`,
         'buff'
       );
     } else if (skill.id === 'guard') {
@@ -4901,6 +5067,31 @@ export function executeEnemyTurn(state) {
 
   if (actor.alive) {
     actor.gauge = Math.max(0, actor.gauge - (actor.isCharging ? 85 : 100));
+    if (actor.buffs && actor.buffs.length > 0) {
+      actor.buffs = actor.buffs.flatMap((b) => {
+        if (!b.turnEndDecay) return [b];
+        const rem = Math.floor(Number(b.turns) || 1);
+        if (rem <= 1) return [];
+        const nextTurns = rem - 1;
+        if (Array.isArray(b.accSteps) && b.accSteps.length > 0) {
+          const totalSteps = b.accSteps.length;
+          const stepIdx = Math.min(totalSteps - 1, Math.max(0, totalSteps - nextTurns));
+          const nextAcc = Number(b.accSteps[stepIdx]) || 0;
+          const nextPct = Math.round(nextAcc * 100);
+          const prefix = b.stepLabelPrefix || '煙幕';
+          return [
+            {
+              ...b,
+              value: nextAcc,
+              turns: nextTurns,
+              name: `${prefix}(命中-${nextPct}% 残${nextTurns}T)`,
+            },
+          ];
+        }
+        const nextName = b.baseLabel ? `${b.baseLabel} 残${nextTurns}T` : b.name;
+        return [{ ...b, turns: nextTurns, name: nextName }];
+      });
+    }
   }
 
   state.actionSeq += 1;
