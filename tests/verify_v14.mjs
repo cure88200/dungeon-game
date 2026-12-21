@@ -5717,7 +5717,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 55-5. SW・ガイド・README・更新履歴の整合確認
   const swSrc55 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc55.includes("SW_VERSION = '1.1.4'") && swSrc55.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.4-r1 であること');
+  assert.ok(swSrc55.includes("SW_VERSION = '1.1.4'") && swSrc55.includes("SW_CACHE_REV = '2'"), 'sw.js が v1.1.4-r2 であること');
   const v114Note = dataMod.RELEASE_NOTES[0];
   assert.equal(v114Note.version, '1.1.4');
   assert.ok(v114Note.items.some((s) => s.includes('確認発動')));
@@ -5726,6 +5726,30 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(v114Note.items.some((s) => s.includes('アルファベット')));
   assert.ok(html.includes('確認発動モード') && html.includes('識別アルファベット'), 'ガイドモーダルに v1.1.4 の仕様が記載されていること');
   assert.ok(readme.includes('確認発動: ON/OFF') && readme.includes('識別アルファベット'), 'README.md に v1.1.4 の仕様が記載されていること');
+
+  // 55-6. ルール先頭の基本概要（エンドレスローグライト）＆セーブデータなし初回自動表示検証
+  const guideStartIdx = html.indexOf('class="guide-scroll-body"');
+  assert.ok(guideStartIdx >= 0, 'index.html に .guide-scroll-body があること');
+  const firstGuideSection = html.slice(guideStartIdx).match(/<section class="guide-section">[\s\S]*?<\/section>/)?.[0] || '';
+  assert.ok(
+    firstGuideSection.includes('このゲームのルール') &&
+      firstGuideSection.includes('エンドレスローグライト') &&
+      firstGuideSection.includes('敵を倒して') &&
+      firstGuideSection.includes('レリック') &&
+      firstGuideSection.includes('ダンジョンの奥'),
+    'ルールモーダルの先頭セクションにエンドレスローグライトの基本ルールが記載されていること'
+  );
+  localStorage.clear();
+  assert.equal(storageMod.hasExistingSaveData(), false, 'セーブデータ未作成時は hasExistingSaveData() が false であること');
+  storageMod.loadSaveData();
+  assert.equal(storageMod.hasExistingSaveData(), true, 'セーブデータ作成後は hasExistingSaveData() が true であること');
+  const hasInitIdx = appJs.indexOf('const hasInitialSaveData = hasExistingSaveData();');
+  const loadSaveIdx = appJs.indexOf('let saveData = loadSaveData();');
+  assert.ok(hasInitIdx > 0 && hasInitIdx < loadSaveIdx, 'loadSaveData() 呼び出し前に hasExistingSaveData() を判定していること');
+  assert.ok(
+    appJs.includes('!isGuestTestTab && !hasInitialSaveData') && appJs.includes('openGameGuideModal();'),
+    'セーブデータがない初回起動時に openGameGuideModal() を自動で開くこと'
+  );
 }
 
 console.log('✅ v1.1.4 スキル2段階確認発動・タイムライン変化アニメ・行動後更新・敵アルファベット識別を含む全検証に完全合格しました！');

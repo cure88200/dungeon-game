@@ -28,6 +28,7 @@ import {
   saveLastRoomSession,
   loadLastRoomSession,
   clearLastRoomSession,
+  hasExistingSaveData,
   loadSaveData,
   saveDataToStorage,
   resetSaveData,
@@ -98,6 +99,7 @@ import { sound } from './audio.js?v=1.1.4';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
+const hasInitialSaveData = hasExistingSaveData();
 let saveData = loadSaveData();
 
 // 同一ブラウザ2窓テスト用パラメータがある場合、見分けやすいようセッション表示名と絵文字を自動調整
@@ -1040,6 +1042,9 @@ window.addEventListener('DOMContentLoaded', () => {
   renderLobbyResumeBanner();
   if (savedActiveRun && !hasInviteRoomParam) {
     openResumeRunModal(savedActiveRun);
+  } else if (!isGuestTestTab && !hasInitialSaveData) {
+    // セーブデータがない初回起動時はルール解説モーダルを最初に表示する
+    openGameGuideModal();
   }
 
   // ブラウザ終了・リロード・バックグラウンド遷移時の進行度退避
@@ -1584,7 +1589,11 @@ function renderEmojiPickerGrid() {
 
 function openGameGuideModal() {
   const modal = $('modal-game-guide');
-  if (modal) modal.classList.remove('hidden');
+  if (modal) {
+    modal.classList.remove('hidden');
+    const scrollBody = modal.querySelector('.guide-scroll-body');
+    if (scrollBody) scrollBody.scrollTop = 0;
+  }
 }
 
 function closeGameGuideModal() {

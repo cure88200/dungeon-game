@@ -271,6 +271,15 @@ export function getJobTotalUpgradeLevel(save, jobId = 'swordmaster') {
   return u.hp + u.atk + u.spd + u.luck;
 }
 
+/** localStorage に既存のセーブデータが存在するか判定する（初回起動チェック用） */
+export function hasExistingSaveData() {
+  try {
+    return Boolean(localStorage.getItem(SAVE_STORAGE_KEY));
+  } catch (_) {
+    return false;
+  }
+}
+
 /** localStorage からセーブデータを読み込む */
 export function loadSaveData() {
   try {
