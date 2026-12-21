@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.1.4',
+  APP_VERSION: '1.1.5',
   BOSS_INTERVAL: 10,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
@@ -2918,6 +2918,15 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.1.5',
+    title: 'ゲームスピード「超速」を追加',
+    items: [
+      'ヘッダーのゲームスピード切替に、従来の「倍速」よりさらにテンポの速い「⏭ 超速」を追加しました（通常 → 倍速 → 超速 → 通常 の順に切り替わります）。',
+      '超速時は敵・召喚獣・詠唱の待機時間、順番表示の再生間隔、タイムライン変化アニメーション、フローティング表示時間もあわせて高速化されます。',
+      'マルチプレイ中の多数決で同数引き分けになった場合は、これまで同様より速い速度（超速 ＞ 倍速 ＞ 通常）が優先されます。',
+    ],
+  },
   {
     version: '1.1.4',
     title: 'スキル2段階確認発動・タイムライン変化アニメ・行動後更新＆同アイコン敵の識別強化',

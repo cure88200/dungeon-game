@@ -5,8 +5,8 @@
  * - クロスオリジン（PeerJS / WebRTC / CDN）は干渉せずそのまま通過
  */
 
-const SW_VERSION = '1.1.4';
-const SW_CACHE_REV = '2';
+const SW_VERSION = '1.1.5';
+const SW_CACHE_REV = '1';
 const CACHE_PREFIX = 'dungeon-pwa-';
 const CACHE_NAME = `${CACHE_PREFIX}v${SW_VERSION}-r${SW_CACHE_REV}`;
 

@@ -28,8 +28,23 @@ assert.ok(
   BATTLE_SPEED_MODES.normal.seqImpactStepMs > BATTLE_SPEED_MODES.fast.seqImpactStepMs,
   '通常モードの順番再生間隔が倍速よりゆっくりであること'
 );
+assert.ok(BATTLE_SPEED_MODES.turbo, '超速モード(turbo)が定義されていること');
+assert.ok(
+  BATTLE_SPEED_MODES.fast.enemyTurnMs > BATTLE_SPEED_MODES.turbo.enemyTurnMs,
+  '超速モードの敵待機時間が倍速より速いこと'
+);
+assert.ok(
+  BATTLE_SPEED_MODES.fast.allyAutoTurnMs > BATTLE_SPEED_MODES.turbo.allyAutoTurnMs,
+  '超速モードの味方自動待機時間が倍速より速いこと'
+);
+assert.ok(
+  BATTLE_SPEED_MODES.fast.seqActionLeadMs > BATTLE_SPEED_MODES.turbo.seqActionLeadMs &&
+    BATTLE_SPEED_MODES.fast.seqImpactStepMs > BATTLE_SPEED_MODES.turbo.seqImpactStepMs &&
+    BATTLE_SPEED_MODES.fast.seqTailWaitMs > BATTLE_SPEED_MODES.turbo.seqTailWaitMs,
+  '超速モードの順番再生間隔がすべて倍速より速いこと'
+);
 assert.ok(ACTION_DISPLAY_MODES.sequential && ACTION_DISPLAY_MODES.simultaneous);
-console.log('✅ ゲームスピード（通常 / 倍速）＆表示モード定数チェック合格');
+console.log('✅ ゲームスピード（通常 / 倍速 / 超速）＆表示モード定数チェック合格');
 
 // 2. 多数決 ＆ 引き分け優先ルール検証
 // 2a. ソロ（1人）
@@ -85,7 +100,38 @@ const discIgnore = resolveRoomBattlePreferences([
 assert.equal(discIgnore.activeCount, 3);
 assert.equal(discIgnore.speed, 'normal', '切断者を除いて2対1となり通常になること');
 assert.equal(discIgnore.displayMode, 'sequential', '切断者を除いて2対1となり順番になること');
-console.log('✅ マルチプレイ多数決＆引き分け（倍速優先／同時優先）＆切断者除外ルール検証合格');
+
+// 2e. 3段階速度（通常 / 倍速 / 超速）の多数決 ＆ 引き分けはより速い方優先
+const soloTurbo = resolveRoomBattlePreferences([
+  { prefSpeed: 'turbo', prefDisplayMode: 'sequential', disconnected: false },
+]);
+assert.equal(soloTurbo.speed, 'turbo');
+assert.equal(soloTurbo.speedVotes.isTie, false);
+
+const tieFastTurbo = resolveRoomBattlePreferences([
+  { prefSpeed: 'fast', prefDisplayMode: 'sequential', disconnected: false },
+  { prefSpeed: 'turbo', prefDisplayMode: 'sequential', disconnected: false },
+]);
+assert.equal(tieFastTurbo.speed, 'turbo', '倍速 vs 超速の同数引き分けは超速優先');
+assert.equal(tieFastTurbo.speedVotes.isTie, true);
+
+const tieAll3 = resolveRoomBattlePreferences([
+  { prefSpeed: 'normal', prefDisplayMode: 'sequential', disconnected: false },
+  { prefSpeed: 'fast', prefDisplayMode: 'sequential', disconnected: false },
+  { prefSpeed: 'turbo', prefDisplayMode: 'sequential', disconnected: false },
+]);
+assert.equal(tieAll3.speed, 'turbo', '3種同票時は最速の超速優先');
+assert.equal(tieAll3.speedVotes.isTie, true);
+
+const majTurbo = resolveRoomBattlePreferences([
+  { prefSpeed: 'turbo', prefDisplayMode: 'sequential', disconnected: false },
+  { prefSpeed: 'turbo', prefDisplayMode: 'sequential', disconnected: false },
+  { prefSpeed: 'normal', prefDisplayMode: 'sequential', disconnected: false },
+  { prefSpeed: 'fast', prefDisplayMode: 'sequential', disconnected: false },
+]);
+assert.equal(majTurbo.speed, 'turbo', '超速が単独最多なら超速');
+assert.equal(majTurbo.speedVotes.isTie, false);
+console.log('✅ マルチプレイ多数決＆引き分け（速い方優先／同時優先）＆切断者除外ルール検証合格');
 
 // 3. HTML / CSS / JS UI配置＆順次再生実装チェック
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -106,6 +152,7 @@ assert.deepEqual(missingIds, [], `index.html に存在しないID参照: ${missi
 assert.ok(css.includes('.unit-card.acting-spotlight'), '行動スポットライトCSSがあること');
 assert.ok(css.includes('.unit-card.impact-spotlight'), '影響対象スポットライトCSSがあること');
 assert.ok(css.includes("[data-battle-speed='fast'] .floating-pop"), '倍速時ポップアップ調整CSSがあること');
+assert.ok(css.includes("[data-battle-speed='turbo'] .floating-pop"), '超速時ポップアップ調整CSSがあること');
 assert.ok(appJs.includes('startSequentialActionPlayback'), '順番表示再生ロジックがあること');
 assert.ok(appJs.includes('flushPendingSequenceToLatest'), '同時切替時追いつきロジックがあること');
 console.log('✅ ヘッダーUI・順次表示エンジン・DOM ID完全一致検証合格');

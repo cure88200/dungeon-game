@@ -19,9 +19,9 @@ import {
   BOSS_ENCOUNTERS,
   BASIC_ATTACK_SKILL_IDS,
   BIRTHSTONE_RING_IDS,
-} from './data.js?v=1.1.4';
-import { computePlayerBaseStats } from './storage.js?v=1.1.4';
-import { extractSingleEmoji } from './emojis.js?v=1.1.4';
+} from './data.js?v=1.1.5';
+import { computePlayerBaseStats } from './storage.js?v=1.1.5';
+import { extractSingleEmoji } from './emojis.js?v=1.1.5';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低10%命中を保証）
@@ -488,7 +488,7 @@ function advanceAdaptiveScalingInBattle(state) {
 }
 
 /**
- * 戦闘テンポ設定（倍速が従来のテンポ、通常はやや落ち着いたテンポ）
+ * 戦闘テンポ設定（通常 / 倍速 / 超速）
  */
 export const BATTLE_SPEED_MODES = {
   normal: {
@@ -511,6 +511,16 @@ export const BATTLE_SPEED_MODES = {
     seqImpactStepMs: 230,
     seqTailWaitMs: 220,
   },
+  turbo: {
+    id: 'turbo',
+    label: '超速',
+    icon: '⏭',
+    enemyTurnMs: 320,
+    allyAutoTurnMs: 250,
+    seqActionLeadMs: 120,
+    seqImpactStepMs: 100,
+    seqTailWaitMs: 100,
+  },
 };
 
 /**
@@ -531,34 +541,43 @@ export const ACTION_DISPLAY_MODES = {
 
 /**
  * マルチプレイ参加者リストの投票からゲームスピード＆表示順の採用値を多数決で決定する
- * - ゲームスピード：引き分け時は「早い方(倍速: fast)」優先
+ * - ゲームスピード：引き分け時はより速い方（超速: turbo > 倍速: fast > 通常: normal）を優先
  * - 行動/結果表示：引き分け時は「同時表示(simultaneous)」優先
  */
 export function resolveRoomBattlePreferences(participants = []) {
   const active = (participants || []).filter((p) => !p.disconnected);
+  let speedTurbo = 0;
   let speedFast = 0;
   let speedNormal = 0;
   let dispSim = 0;
   let dispSeq = 0;
 
   for (const p of active) {
-    if (p.prefSpeed === 'fast') speedFast += 1;
+    if (p.prefSpeed === 'turbo') speedTurbo += 1;
+    else if (p.prefSpeed === 'fast') speedFast += 1;
     else speedNormal += 1;
 
     if (p.prefDisplayMode === 'simultaneous') dispSim += 1;
     else dispSeq += 1;
   }
 
-  const speed = speedFast >= speedNormal ? 'fast' : 'normal';
+  const maxSpeedVotes = Math.max(speedTurbo, speedFast, speedNormal);
+  const tiedTopCount =
+    (speedTurbo === maxSpeedVotes ? 1 : 0) +
+    (speedFast === maxSpeedVotes ? 1 : 0) +
+    (speedNormal === maxSpeedVotes ? 1 : 0);
+  const speed =
+    speedTurbo === maxSpeedVotes ? 'turbo' : speedFast === maxSpeedVotes ? 'fast' : 'normal';
   const displayMode = dispSim >= dispSeq ? 'simultaneous' : 'sequential';
 
   return {
     speed,
     displayMode,
     speedVotes: {
+      turbo: speedTurbo,
       fast: speedFast,
       normal: speedNormal,
-      isTie: active.length > 0 && speedFast === speedNormal,
+      isTie: active.length > 0 && tiedTopCount > 1,
     },
     displayVotes: {
       simultaneous: dispSim,

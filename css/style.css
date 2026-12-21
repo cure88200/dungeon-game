@@ -2497,6 +2497,10 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   animation-duration: 1.3s;
 }
 
+[data-battle-speed='turbo'] .floating-pop {
+  animation-duration: 0.75s;
+}
+
 .floating-pop.pop-crit {
   font-size: 1.08rem;
   outline: 2px solid var(--fg-emphasis);

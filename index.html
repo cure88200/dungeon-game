@@ -31,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.1.4" />
+  <link rel="stylesheet" href="./css/style.css?v=1.1.5" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -91,7 +91,7 @@
         id="btn-speed-toggle"
         class="btn btn-secondary btn-sm header-mode-btn"
         type="button"
-        title="ゲームスピード切替（通常 / 倍速。マルチプレイ時は多数決・引き分けは倍速優先）"
+        title="ゲームスピード切替（通常 / 倍速 / 超速。マルチプレイ時は多数決・引き分けは速い方優先）"
         aria-label="ゲームスピードの切り替え"
       >
         ▶ 速度: 通常
@@ -797,7 +797,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.1.4</span>
+      <span id="app-version-label" class="app-version-badge">v1.1.5</span>
     </button>
     <button
       id="btn-pwa-install"
@@ -1128,6 +1128,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.1.4"></script>
+  <script type="module" src="./js/app.js?v=1.1.5"></script>
 </body>
 </html>

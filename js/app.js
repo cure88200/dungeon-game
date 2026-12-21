@@ -16,12 +16,12 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.1.4';
+} from './data.js?v=1.1.5';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.4';
+} from './emojis.js?v=1.1.5';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -54,7 +54,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.4';
+} from './storage.js?v=1.1.5';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -93,9 +93,9 @@ import {
   remapClientIdInRunState,
   ensureBattleStateResumable,
   resolveEnemyTimelineLetters,
-} from './battle.js?v=1.1.4';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.4';
-import { sound } from './audio.js?v=1.1.4';
+} from './battle.js?v=1.1.5';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.5';
+import { sound } from './audio.js?v=1.1.5';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -117,9 +117,13 @@ const BATTLE_SPEED_STORAGE_KEY = 'yuru_rogue_speed_v1';
 const DISPLAY_MODE_STORAGE_KEY = 'yuru_rogue_display_mode_v1';
 const SKILL_CONFIRM_STORAGE_KEY = 'yuru_rogue_skill_confirm_v1';
 
+function normalizeBattleSpeedPref(val) {
+  return val === 'turbo' || val === 'fast' ? val : 'normal';
+}
+
 function loadBattleSpeedPref() {
   try {
-    return localStorage.getItem(BATTLE_SPEED_STORAGE_KEY) === 'fast' ? 'fast' : 'normal';
+    return normalizeBattleSpeedPref(localStorage.getItem(BATTLE_SPEED_STORAGE_KEY));
   } catch (_) {
     return 'normal';
   }
@@ -154,7 +158,7 @@ const appState = {
   inWaitingRoom: false,
   selectedDifficulty: saveData.preferredDifficulty || 'normal',
   upgradeTargetJobId: sessionJobId,
-  prefSpeed: loadBattleSpeedPref(), // 'normal' | 'fast'
+  prefSpeed: loadBattleSpeedPref(), // 'normal' | 'fast' | 'turbo'
   prefDisplayMode: loadDisplayModePref(), // 'sequential' | 'simultaneous'
   prefSkillConfirm: loadSkillConfirmPref(), // boolean: 2段階タップ確認発動
   roomPreferences: null,
@@ -471,16 +475,16 @@ function updateBattlePrefButtonsUI() {
 
   const speedBtn = $('btn-speed-toggle');
   if (speedBtn) {
-    speedBtn.classList.toggle('is-alt-mode', appState.prefSpeed === 'fast');
+    speedBtn.classList.toggle('is-alt-mode', appState.prefSpeed !== 'normal');
     if (isRoom) {
       speedBtn.textContent =
         mySp.id === effSp.id
           ? `${effSp.icon} 速度: ${effSp.label}`
           : `${mySp.icon} 速度: ${mySp.label}→${effSp.label}`;
-      speedBtn.title = `あなたの選択: ${mySp.label} ／ ルーム採用: ${effSp.label} (通常:${eff.speedVotes.normal} vs 倍速:${eff.speedVotes.fast}・同数は倍速優先)`;
+      speedBtn.title = `あなたの選択: ${mySp.label} ／ ルーム採用: ${effSp.label} (通常:${eff.speedVotes.normal} / 倍速:${eff.speedVotes.fast} / 超速:${eff.speedVotes.turbo}・同数は速い方優先)`;
     } else {
       speedBtn.textContent = `${mySp.icon} 速度: ${mySp.label}`;
-      speedBtn.title = `ゲームスピード: ${mySp.label}（クリックで 通常 / 倍速 を切替）`;
+      speedBtn.title = `ゲームスピード: ${mySp.label}（クリックで 通常 / 倍速 / 超速 を切替）`;
     }
   }
 
@@ -542,7 +546,8 @@ function toggleSkillConfirmPref() {
 
 function toggleBattleSpeedPref() {
   sound.play('click');
-  appState.prefSpeed = appState.prefSpeed === 'fast' ? 'normal' : 'fast';
+  const cur = normalizeBattleSpeedPref(appState.prefSpeed);
+  appState.prefSpeed = cur === 'normal' ? 'fast' : cur === 'fast' ? 'turbo' : 'normal';
   try {
     localStorage.setItem(BATTLE_SPEED_STORAGE_KEY, appState.prefSpeed);
   } catch (_) {}
@@ -2498,7 +2503,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
         upgrades: sanitizeGuestUpgrades(payload.upgrades),
         plannedPotions: guestPlannedItems.potion || 0,
         plannedItems: guestPlannedItems,
-        prefSpeed: payload.prefSpeed === 'fast' ? 'fast' : 'normal',
+        prefSpeed: normalizeBattleSpeedPref(payload.prefSpeed),
         prefDisplayMode: payload.prefDisplayMode === 'simultaneous' ? 'simultaneous' : 'sequential',
         isHost: false,
         proxyControlled: false,
@@ -2602,7 +2607,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
       if (!payload || typeof payload !== 'object') return;
       const idx = appState.roomParticipants.findIndex((p) => p.clientId === senderClientId);
       if (idx >= 0) {
-        const nextPrefSpeed = payload.prefSpeed === 'fast' ? 'fast' : 'normal';
+        const nextPrefSpeed = normalizeBattleSpeedPref(payload.prefSpeed);
         const nextPrefDisplay =
           payload.prefDisplayMode === 'simultaneous' ? 'simultaneous' : 'sequential';
         if (appState.screen === 'battle' && appState.gameState) {
@@ -3716,9 +3721,13 @@ function processIncomingGameState(state) {
     if (preTimeline && preTimeline.length > 0 && state.phase !== 'lobby') {
       const isBattleEnding = state.phase !== 'battle';
       const holdMs = isBattleEnding
-        ? effPrefs.speed === 'fast'
+        ? effPrefs.speed === 'turbo'
+          ? 140
+          : effPrefs.speed === 'fast'
           ? 280
           : 520
+        : effPrefs.speed === 'turbo'
+        ? 100
         : effPrefs.speed === 'fast'
         ? 200
         : 380;
@@ -6467,7 +6476,7 @@ function renderTimelineTrack(state) {
     if (movedNodes.length > 0) {
       void track.offsetWidth;
       const effSpeed = getEffectiveBattlePreferences().speed;
-      const animMs = effSpeed === 'fast' ? 190 : 280;
+      const animMs = effSpeed === 'turbo' ? 110 : effSpeed === 'fast' ? 190 : 280;
       for (const node of movedNodes) {
         node.style.transition = `transform ${animMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
         node.style.transform = 'translateX(0)';
@@ -7612,9 +7621,11 @@ function spawnFloatingText(containerEl, text, className) {
   }
   pop.textContent = text;
   containerEl.appendChild(pop);
+  const effSpeed = getEffectiveBattlePreferences().speed;
+  const baseTtlMs = effSpeed === 'turbo' ? 800 : effSpeed === 'fast' ? 1350 : 1900;
   setTimeout(() => {
     pop.remove();
-  }, 1900 + staggerMs);
+  }, baseTtlMs + staggerMs);
 }
 
 // ==================== ユーティリティ ====================

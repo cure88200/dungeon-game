@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.4', 'APP_VERSION が 1.1.4 であること');
-assert.ok(html.includes('v1.1.4'), 'index.html に v1.1.4 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.4'), 'CSSキャッシュバスターが v1.1.4 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.4'), 'JSキャッシュバスターが v1.1.4 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.5', 'APP_VERSION が 1.1.5 であること');
+assert.ok(html.includes('v1.1.5'), 'index.html に v1.1.5 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.5'), 'CSSキャッシュバスターが v1.1.5 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.5'), 'JSキャッシュバスターが v1.1.5 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.4)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.5)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.4', `${file} のモジュールインポートバージョンが 1.1.4 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.5', `${file} のモジュールインポートバージョンが 1.1.5 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.4)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.5)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.4', '最新リリースノートが 1.1.4 であること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.5', '最新リリースノートが 1.1.5 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4898,7 +4898,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.4'"), 'sw.js のバージョンが 1.1.4 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.5'"), 'sw.js のバージョンが 1.1.5 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -5717,9 +5717,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 55-5. SW・ガイド・README・更新履歴の整合確認
   const swSrc55 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc55.includes("SW_VERSION = '1.1.4'") && swSrc55.includes("SW_CACHE_REV = '2'"), 'sw.js が v1.1.4-r2 であること');
-  const v114Note = dataMod.RELEASE_NOTES[0];
-  assert.equal(v114Note.version, '1.1.4');
+  assert.ok(/const SW_VERSION = '\d+\.\d+\.\d+';/.test(swSrc55) && /const SW_CACHE_REV = '\d+';/.test(swSrc55), 'sw.js にバージョンとキャッシュリビジョンが定義されていること');
+  const v114Note = dataMod.RELEASE_NOTES.find((r) => r.version === '1.1.4');
+  assert.ok(v114Note, 'v1.1.4 の更新履歴が存在すること');
   assert.ok(v114Note.items.some((s) => s.includes('確認発動')));
   assert.ok(v114Note.items.some((s) => s.includes('アニメーション') && s.includes('行動順予測')));
   assert.ok(v114Note.items.some((s) => s.includes('最後の敵を撃破')));
@@ -5752,7 +5752,39 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   );
 }
 
-console.log('✅ v1.1.4 スキル2段階確認発動・タイムライン変化アニメ・行動後更新・敵アルファベット識別を含む全検証に完全合格しました！');
+// 56. v1.1.5 ゲームスピード「超速(turbo)」追加検証
+{
+  const { BATTLE_SPEED_MODES, resolveRoomBattlePreferences } = battleMod;
+  assert.ok(BATTLE_SPEED_MODES.turbo, 'BATTLE_SPEED_MODES.turbo が定義されていること');
+  assert.equal(BATTLE_SPEED_MODES.turbo.label, '超速');
+  assert.ok(
+    BATTLE_SPEED_MODES.turbo.enemyTurnMs < BATTLE_SPEED_MODES.fast.enemyTurnMs &&
+      BATTLE_SPEED_MODES.turbo.allyAutoTurnMs < BATTLE_SPEED_MODES.fast.allyAutoTurnMs &&
+      BATTLE_SPEED_MODES.turbo.seqImpactStepMs < BATTLE_SPEED_MODES.fast.seqImpactStepMs,
+    '超速モードが倍速モードより全項目で高速であること'
+  );
+  assert.equal(
+    resolveRoomBattlePreferences([
+      { prefSpeed: 'fast', prefDisplayMode: 'sequential', disconnected: false },
+      { prefSpeed: 'turbo', prefDisplayMode: 'sequential', disconnected: false },
+    ]).speed,
+    'turbo',
+    '倍速と超速の同数引き分け時は超速が優先されること'
+  );
+  assert.ok(appJs.includes('function normalizeBattleSpeedPref('), 'app.js に normalizeBattleSpeedPref があること');
+  assert.ok(
+    appJs.includes("cur === 'normal' ? 'fast' : cur === 'fast' ? 'turbo' : 'normal'"),
+    '速度切替が 通常 -> 倍速 -> 超速 -> 通常 で循環すること'
+  );
+  assert.ok(css.includes("[data-battle-speed='turbo'] .floating-pop"), 'CSSに超速フローティング時間短縮があること');
+  assert.ok(html.includes('通常 / 倍速 / 超速') && readme.includes('通常 / 倍速 / 超速'), 'HTMLツールチップとREADMEに超速が記載されていること');
+  const swSrc56 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(swSrc56.includes("SW_VERSION = '1.1.5'") && swSrc56.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.5-r1 であること');
+  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.5');
+  assert.ok(dataMod.RELEASE_NOTES[0].items.some((s) => s.includes('超速')));
+}
+
+console.log('✅ v1.1.5 ゲームスピード「超速」を含む全検証に完全合格しました！');
 
 
 
