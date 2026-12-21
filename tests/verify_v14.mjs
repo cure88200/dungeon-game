@@ -5602,7 +5602,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 54-4. SW・ガイド・UI表示・更新履歴の整合確認
   const swSrc54 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc54.includes("SW_VERSION = '1.1.3'") && swSrc54.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.3-r1 であること');
+  assert.ok(swSrc54.includes("SW_VERSION = '1.1.3'") && swSrc54.includes("SW_CACHE_REV = '2'"), 'sw.js が v1.1.3-r2 であること');
+  assert.ok(html.includes('(100 − 現在ゲージ) ÷ SPD') && html.includes('現在ゲージ ＋ SPD × minDt'), 'ガイドモーダルに速度(SPD)と行動ゲージの計算式が記載されていること');
   assert.ok(html.includes('clamp(攻撃側の命中率 − 防御側の回避率, 10%, 100%)'), 'ガイドモーダルに最低命中10%の計算式が記載されていること');
   assert.ok(html.includes('かすり軽減') && html.includes('90%'), 'ガイドモーダルに上限90%・かすり軽減の解説があること');
   assert.ok(html.includes('11〜20Fは0〜1体') && html.includes('21〜30Fは1〜2体'), 'ガイドモーダルに階層別ユニーク出現制限が記載されていること');
