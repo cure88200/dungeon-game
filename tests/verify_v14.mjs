@@ -5166,7 +5166,8 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(appJs.includes('getPersistentClientId(') && appJs.includes('saveLastRoomSession('), 'js/app.js が永続クライアントIDと直近ルームセッションを使用すること');
   assert.ok(appJs.includes('getPlayerRewardCount('), 'js/app.js が報酬受取数ヘルパーを使用すること');
   assert.ok(appJs.includes('CATCH-UP BONUS'), '報酬画面に追いつきボーナス表示が組み込まれていること');
-  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_CACHE_REV = '1'"), 'sw.js のキャッシュリビジョンが v1.1.2 向けに 1 に初期化されていること');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_CACHE_REV = '2'"), 'sw.js のキャッシュリビジョンが 2 に更新されていること');
+  assert.ok(html.includes('🎯 命中率・回避率の詳しい仕様') && html.includes('高命中相殺') && html.includes('最低 <strong>15%</strong>'), 'ルールモーダルに命中率・回避率の詳細仕様が記載されていること');
 
   const v111Note = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.1');
   assert.ok(v111Note, 'v1.1.1 の更新履歴が存在すること');
