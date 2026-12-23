@@ -5212,16 +5212,12 @@ body.reward-chat-open .command-card {
 }
 
 /* =========================================================
-   実験的隠しUIスタイル: Monochrome Neubrutalism (Dark HC / Light HC モノトーン維持)
+   実験的隠しUIスタイル: Monochrome Neubrutalism (Dark HC / Light HC モノトーン＆角丸維持)
    チャットで "Neubrutalism" 送信時に data-ui-style="neubrutalism" で切替
-   - 既存のモノトーン配色（GitHub High Contrast）を維持
-   - パネルの角とシャドウの角の隙間を 0.5px 刻みの押し出しシャドウで完全に埋める
+   - 既存のモノトーン配色（GitHub High Contrast）と角丸を維持
+   - パネルの角とシャドウの角の間を 0.5px 刻みの押し出しシャドウで滑らかに埋める
    ========================================================= */
 [data-ui-style='neubrutalism'] {
-  --radius-lg: 0px;
-  --radius-md: 0px;
-  --radius-sm: 0px;
-
   --nb-line: #f0f3f6;
   --nb-line-subtle: #8b949e;
   --nb-shadow: #d0d7de;
@@ -5376,17 +5372,6 @@ body.reward-chat-open .command-card {
 }
 
 [data-ui-style='neubrutalism'] .conn-badge,
-[data-ui-style='neubrutalism'] .gem-counter,
-[data-ui-style='neubrutalism'] .app-version-btn,
-[data-ui-style='neubrutalism'] .app-pwa-install-btn,
-[data-ui-style='neubrutalism'] .pre-boss-gems-pill,
-[data-ui-style='neubrutalism'] .floor-number,
-[data-ui-style='neubrutalism'] .skill-meta-pill,
-[data-ui-style='neubrutalism'] .app-version-badge {
-  border-radius: 0;
-}
-
-[data-ui-style='neubrutalism'] .conn-badge,
 [data-ui-style='neubrutalism'] .gem-counter {
   border: 2px solid var(--nb-line-subtle);
   box-shadow: var(--nb-extrude-2);
@@ -5425,10 +5410,9 @@ body.reward-chat-open .command-card {
   box-shadow: none;
 }
 
-/* カード・アコーディオン・モーダル（角埋め押し出しシャドウ） */
+/* カード・アコーディオン・モーダル（角丸維持＋角埋め押し出しシャドウ） */
 [data-ui-style='neubrutalism'] .card {
   border: 2.5px solid var(--nb-shadow);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-5);
 }
 
@@ -5438,7 +5422,6 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .acc-label {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-2);
   font-weight: 900;
 }
@@ -5450,7 +5433,6 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .overlay-box,
 [data-ui-style='neubrutalism'] .emoji-modal-box {
   border: 3px solid var(--nb-shadow-strong);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-strong-7);
 }
 
@@ -5459,7 +5441,6 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .icon-btn,
 [data-ui-style='neubrutalism'] .stamp-btn {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-3);
   font-weight: 800;
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, color 0.08s ease, border-color 0.08s ease;
@@ -5524,7 +5505,6 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .text-input,
 [data-ui-style='neubrutalism'] .save-textarea {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-2);
 }
 
@@ -5543,7 +5523,6 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .job-detail-bar,
 [data-ui-style='neubrutalism'] .difficulty-detail-bar {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
@@ -5586,7 +5565,6 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .tl-node {
   border-width: 2px;
-  border-radius: 0;
   box-shadow: var(--nb-extrude-2);
 }
 
@@ -5602,7 +5580,6 @@ body.reward-chat-open .command-card {
 /* ユニットカード・HP/CTバー */
 [data-ui-style='neubrutalism'] .unit-card {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
@@ -5629,13 +5606,11 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .bar-track {
   height: 12px;
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
 }
 
 /* ターンバナー・スキルボタン・報酬／ボス前カード */
 [data-ui-style='neubrutalism'] .turn-banner {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
@@ -5646,7 +5621,6 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .skill-btn {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-3);
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
 }
@@ -5680,7 +5654,6 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .reward-card,
 [data-ui-style='neubrutalism'] .pre-boss-card {
   border-width: 2.5px;
-  border-radius: 0;
   box-shadow: var(--nb-extrude-4);
   transition: transform 0.08s ease, box-shadow 0.08s ease;
 }
@@ -5710,12 +5683,10 @@ body.reward-chat-open .command-card {
 /* チャット・トースト・ボスカットイン */
 [data-ui-style='neubrutalism'] .comm-feed {
   border: 2px solid var(--nb-line-subtle);
-  border-radius: 0;
 }
 
 [data-ui-style='neubrutalism'] .toast {
   border: 2.5px solid var(--nb-shadow-strong);
-  border-radius: 0;
   box-shadow: var(--nb-extrude-strong-5);
 }
 
@@ -5727,7 +5698,6 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .boss-cutin-banner {
   border-width: 3px;
-  border-radius: 0;
   box-shadow: var(--nb-extrude-strong-7);
 }
 

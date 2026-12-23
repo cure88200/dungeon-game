@@ -6439,8 +6439,13 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     false,
     'Neubrutalism スタイルが基本のモノトーン配色（--bg-canvas / --fg-default 等）を上書きしていないこと'
   );
+  assert.equal(
+    nbCssBlock.includes('--radius-') || nbCssBlock.includes('border-radius: 0'),
+    false,
+    'Neubrutalism スタイルが元の角丸（--radius-* / border-radius）を角落ちさせず維持していること'
+  );
 
-  // バージョン・更新履歴・README は据え置き（隠し機能）、SW キャッシュリビジョンのみ r3 へ更新
+  // バージョン・更新履歴・README は据え置き（隠し機能）、SW キャッシュリビジョンのみ r4 へ更新
   assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
   assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴に新規バージョンが追加されていないこと');
   assert.equal(
@@ -6450,9 +6455,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   );
   const swSrc60 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(
-    swSrc60.includes("SW_VERSION = '1.1.7'") && swSrc60.includes("SW_CACHE_REV = '3'"),
-    'sw.js が v1.1.7-r3 であること'
+    swSrc60.includes("SW_VERSION = '1.1.7'") && swSrc60.includes("SW_CACHE_REV = '4'"),
+    'sw.js が v1.1.7-r4 であること'
   );
 }
 
-console.log('✅ v1.1.7 隠しNeubrutalismスタイル(SW r3)を含む全検証に完全合格しました！');
+console.log('✅ v1.1.7 隠しNeubrutalismスタイル(SW r4)を含む全検証に完全合格しました！');
