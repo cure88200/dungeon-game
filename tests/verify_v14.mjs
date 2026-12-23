@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.5', 'APP_VERSION が 1.1.5 であること');
-assert.ok(html.includes('v1.1.5'), 'index.html に v1.1.5 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.5'), 'CSSキャッシュバスターが v1.1.5 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.5'), 'JSキャッシュバスターが v1.1.5 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.6', 'APP_VERSION が 1.1.6 であること');
+assert.ok(html.includes('v1.1.6'), 'index.html に v1.1.6 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.6'), 'CSSキャッシュバスターが v1.1.6 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.6'), 'JSキャッシュバスターが v1.1.6 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.5)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.6)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.5', `${file} のモジュールインポートバージョンが 1.1.5 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.6', `${file} のモジュールインポートバージョンが 1.1.6 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.5)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.6)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.5', '最新リリースノートが 1.1.5 であること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.6', '最新リリースノートが 1.1.6 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4898,7 +4898,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.5'"), 'sw.js のバージョンが 1.1.5 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.6'"), 'sw.js のバージョンが 1.1.6 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -5188,7 +5188,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
 
   // 52-4. ソロ中ルーム開放・UI/プロトコル配線・SWキャッシュリビジョン・更新履歴・README検証
   assert.ok(htmlIds.has('btn-battle-open-room'), 'index.html にソロ中ルーム開放ボタン btn-battle-open-room があること');
-  assert.ok(html.includes('FLOOR 1 (ボス 10F)'), 'index.html の初期フロア表示がボス10F基準になっていること');
+  assert.ok(html.includes('B1F (ボス B10F)'), 'index.html の初期フロア表示がボスB10F基準の地下表記になっていること');
   assert.ok(appJs.includes('async function openRoomFromSoloRun()'), 'js/app.js に openRoomFromSoloRun 関数が実装されていること');
   assert.ok(appJs.includes("case 'RECLAIM_CONFIRMED':"), 'js/app.js に RECLAIM_CONFIRMED ハンドラが実装されていること');
   assert.ok(appJs.includes('net.detachGuestConnection(oldCid)'), 'js/app.js が元キャラ復帰時に古い接続を切り離すこと');
@@ -5606,7 +5606,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(html.includes('(100 − 現在ゲージ) ÷ SPD') && html.includes('現在ゲージ ＋ SPD × minDt'), 'ガイドモーダルに速度(SPD)と行動ゲージの計算式が記載されていること');
   assert.ok(html.includes('clamp(攻撃側の命中率 − 防御側の回避率, 10%, 100%)'), 'ガイドモーダルに最低命中10%の計算式が記載されていること');
   assert.ok(html.includes('かすり軽減') && html.includes('90%'), 'ガイドモーダルに上限90%・かすり軽減の解説があること');
-  assert.ok(html.includes('11〜20Fは0〜1体') && html.includes('21〜30Fは1〜2体'), 'ガイドモーダルに階層別ユニーク出現制限が記載されていること');
+  assert.ok(html.includes('B11F〜B20Fは0〜1体') && html.includes('B21F〜B30Fは1〜2体'), 'ガイドモーダルに階層別ユニーク出現制限が記載されていること');
   assert.ok(appJs.includes("b.type === 'acc_down'") && appJs.includes('かすり軽減+'), 'app.js が acc_down デバフチップとかすり軽減表示に対応していること');
   const v113Note = dataMod.RELEASE_NOTES.find((r) => r.version === '1.1.3');
   assert.ok(v113Note, 'v1.1.3 の更新履歴が存在すること');
@@ -5779,12 +5779,440 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.ok(css.includes("[data-battle-speed='turbo'] .floating-pop"), 'CSSに超速フローティング時間短縮があること');
   assert.ok(html.includes('通常 / 倍速 / 超速') && readme.includes('通常 / 倍速 / 超速'), 'HTMLツールチップとREADMEに超速が記載されていること');
   const swSrc56 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc56.includes("SW_VERSION = '1.1.5'") && swSrc56.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.5-r1 であること');
-  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.5');
-  assert.ok(dataMod.RELEASE_NOTES[0].items.some((s) => s.includes('超速')));
+  assert.ok(/const SW_VERSION = '\d+\.\d+\.\d+';/.test(swSrc56) && /const SW_CACHE_REV = '\d+';/.test(swSrc56), 'sw.js にバージョンとキャッシュリビジョンが定義されていること');
+  const v115Note = dataMod.RELEASE_NOTES.find((r) => r.version === '1.1.5');
+  assert.ok(v115Note, 'v1.1.5 の更新履歴が存在すること');
+  assert.ok(v115Note.items.some((s) => s.includes('超速')));
 }
 
-console.log('✅ v1.1.5 ゲームスピード「超速」を含む全検証に完全合格しました！');
+// 57. v1.1.6 地下ダンジョン表記統一（B1F/B9F/B10F）＆ ボス部屋前8フロア戻り機能（レリック保持） 総合検証
+{
+  const { formatFloorLabel, GAME_CONFIG, ACHIEVEMENTS, DIFFICULTIES, RELEASE_NOTES } = dataMod;
+  const {
+    createRunState,
+    setupFloorBattle,
+    enterPreBossEvent,
+    buyPreBossMerchantItem,
+    openPreBossChest,
+    finishPreBossEvent,
+    backtrackFromPreBossEvent,
+    getPreBossBacktrackFloor,
+    useBattleConsumable,
+    executePlayerAction,
+    selectPlayerReward,
+    resolveProxyPendingPhases,
+    removePlayerFromRun,
+    remapClientIdInRunState,
+    retreatRun,
+  } = battleMod;
 
+  // 57-1. formatFloorLabel & getPreBossBacktrackFloor 基本検証
+  assert.equal(GAME_CONFIG.PRE_BOSS_BACKTRACK_FLOORS, 8, 'ボス前戻り段数が8フロアであること');
+  assert.equal(formatFloorLabel(1), 'B1F');
+  assert.equal(formatFloorLabel(9), 'B9F');
+  assert.equal(formatFloorLabel(10), 'B10F');
+  assert.equal(formatFloorLabel(19), 'B19F');
+  assert.equal(formatFloorLabel(100), 'B100F');
+  assert.equal(formatFloorLabel(0), 'B1F');
+  assert.equal(formatFloorLabel(0, '未クリア'), '未クリア');
+  assert.equal(formatFloorLabel(0, '未到達'), '未到達');
 
+  assert.equal(getPreBossBacktrackFloor(9), 1, 'B9Fの8フロア前はB1Fであること');
+  assert.equal(getPreBossBacktrackFloor(19), 11, 'B19Fの8フロア前はB11Fであること');
+  assert.equal(getPreBossBacktrackFloor(29), 21, 'B29Fの8フロア前はB21Fであること');
+  assert.equal(getPreBossBacktrackFloor(3), 1, '8フロア前が1未満になる場合はB1Fにクランプされること');
 
+  const allUnlocks57 = dataMod.getInitialUnlockedIds();
+  const mkProf57 = (clientId, name, jobId, isHost = false, extra = {}) => ({
+    clientId,
+    name,
+    avatar: jobId === 'saintpriest' ? '🌿' : '⚔️',
+    jobId,
+    isHost,
+    unlockedIds: allUnlocks57,
+    upgrades: { hp: 3, atk: 3, spd: 2, luck: 0 },
+    plannedItems: { potion: 2, hawk_feather: 1, curse_charm: 1, substitute_doll: 1 },
+    ...extra,
+  });
+
+  // 57-2. ソロ＆2人での B9F->B1F（商人購入後・オーバーヒール・討伐成長・永続召喚保持）、B19F->B11F（宝箱開封後）、B29F->B21F、B9F再到達検証
+  {
+    const soloRun = createRunState(
+      [mkProf57('BT-SW', '帰還検証剣士', 'swordmaster', true)],
+      allUnlocks57,
+      {},
+      'normal'
+    );
+    const sw = soloRun.players[0];
+    setupFloorBattle(soloRun, 9);
+    soloRun.maxClearedFloor = 9;
+    soloRun.runStats.kills = 25;
+    sw.relics.relic_power_ring = 3;
+    sw.relics.relic_swift_boots = 2;
+    sw.skills.push('heal_pulse');
+    sw.rewardsReceivedCount = 8;
+    sw.runKillStacks = 14;
+    // 身代わり人形を召喚（負傷させて B9F->B1F 戻りでも回復せず引き継がれるか確認）
+    soloRun.activeUnitId = sw.id;
+    sw.gauge = 100;
+    const dollUse = useBattleConsumable(soloRun, 'BT-SW', 'substitute_doll', sw.id);
+    assert.equal(dollUse.ok, true);
+    const dollUnit = soloRun.players.find((u) => u.isDoll && u.alive);
+    assert.ok(dollUnit, '身代わり人形が召喚されていること');
+    dollUnit.hp = 33;
+    sw.cooldowns = { issen: 3 };
+    sw.pendingCast = { skillId: 'meteor_burst', targetId: sw.id, remainingTurns: 1 };
+    sw.buffs.push({ type: 'atk_up', buffKey: 'temp_bt', name: '一時バフ', value: 0.2, turns: 2 });
+
+    // 少し負傷した状態で B9F 商人部屋へ入り、1点購入してから B1F へ戻る
+    const maxHpAt9 = battleMod.getEffectiveStats(sw).maxHp;
+    sw.maxHp = maxHpAt9;
+    sw.hp = Math.round(maxHpAt9 * 0.4);
+    const hpBeforeBacktrack = sw.hp;
+    enterPreBossEvent(soloRun, 'merchant');
+    assert.equal(soloRun.phase, 'pre_boss_event');
+    assert.equal(soloRun.preBossEvent.fromFloor, 9);
+    assert.equal(soloRun.preBossEvent.nextFloor, 10);
+    assert.equal(soloRun.preBossEvent.backtrackFloor, 1);
+
+    const boughtItemId = soloRun.preBossEvent.offers[0].itemId;
+    const qtyBeforeBuy = sw.items[boughtItemId] || 0;
+    const buyRes = buyPreBossMerchantItem(soloRun, 'BT-SW', 0);
+    assert.equal(buyRes.ok, true, '戻る前に商人から購入できること');
+    const spentAfterBuy = soloRun.playerRunGemsSpent['BT-SW'];
+    assert.ok(spentAfterBuy > 0, '商人での魔石消費が記録されること');
+
+    const logLenBeforeBt = soloRun.logs.length;
+    const btRes = backtrackFromPreBossEvent(soloRun, 'BT-SW', { hostClientId: 'BT-SW' });
+    assert.equal(btRes.ok, true, 'B9FからB1Fへの戻りが成功すること');
+    assert.equal(btRes.allDone, true);
+    assert.equal(btRes.decision, 'backtrack');
+    assert.equal(btRes.resolvedDecision, 'backtrack');
+    assert.equal(btRes.targetFloor, 1);
+    assert.equal(soloRun.floor, 1, 'B1Fへ戻っていること');
+    assert.equal(soloRun.phase, 'battle', 'B1Fの戦闘フェーズへ遷移していること');
+    assert.equal(soloRun.preBossEvent, null, 'preBossEventがクリアされていること');
+    assert.equal(soloRun.backtrackCount, 1, 'backtrackCountが1に増えること');
+    assert.equal(soloRun.maxClearedFloor, 9, 'maxClearedFloorが9のまま後退しないこと');
+    assert.equal(soloRun.maxReachedFloor, 9, 'maxReachedFloorが9のまま後退しないこと');
+    assert.equal(soloRun.enemies.some((e) => e.isBoss), false, 'B1Fにボスが出ないこと');
+
+    // 保持項目の検証
+    assert.equal(sw.relics.relic_power_ring, 3, '所持レリック(剛力の腕輪×3)が保持されること');
+    assert.equal(sw.relics.relic_swift_boots, 2, '所持レリック(疾風のブーツ×2)が保持されること');
+    assert.equal(sw.skills.includes('heal_pulse'), true, '習得済み追加スキルが保持されること');
+    assert.equal(sw.items[boughtItemId], qtyBeforeBuy + 1, '商人で購入した消費アイテムが保持されること');
+    assert.equal(sw.rewardsReceivedCount, 8, '報酬受取数が保持されること');
+    assert.equal(sw.runKillStacks, 14, '剣士の討伐成長スタックが保持されること');
+    assert.equal(soloRun.playerRunGemsSpent['BT-SW'], spentAfterBuy, '商人での魔石消費額が保持されること');
+    const keptDoll = soloRun.players.find((u) => u.isDoll && u.alive);
+    assert.ok(keptDoll && keptDoll.hp === 33, '身代わり人形が回復せずHPそのままB1Fへ引き継がれること');
+
+    // リセット＆B1F遷移（isFloorTransition）の検証
+    assert.deepEqual(sw.cooldowns, {}, 'スキルCTがリセットされること');
+    assert.equal(sw.pendingCast, null, '詠唱中状態がクリアされること');
+    assert.equal(sw.buffs.some((b) => b.buffKey === 'temp_bt'), false, '一時バフがクリアされること');
+    assert.equal(sw.buffs.some((b) => b.type === 'early_blessing'), true, 'B1Fでは序盤の加護が再付与されること');
+    assert.ok(sw.hp > hpBeforeBacktrack && sw.hp < sw.maxHp, `B9F->B1Fで全快上書きではなく22%移動休息回復が行われること (${hpBeforeBacktrack} -> ${sw.hp} / ${sw.maxHp})`);
+    assert.ok(soloRun.floorTransitionEvent && soloRun.floorTransitionEvent.floor === 1 && soloRun.floorTransitionEvent.isBacktrack === true, 'floorTransitionEventにB1Fへの戻り回復が記録されること');
+
+    const btLogs = soloRun.logs.slice(logLenBeforeBt).map((l) => l.text).join('\n');
+    assert.ok(btLogs.includes('B9F') && btLogs.includes('B1F'), `戻りログにB9FとB1Fが出力されること: ${btLogs}`);
+
+    // B1Fから再度B9Fへ到達して倒すと、新しいボス前イベントへ問題なく入れてB10Fボスへ進めること
+    setupFloorBattle(soloRun, 9);
+    soloRun.enemies.forEach((e, i) => {
+      if (i === 0) {
+        e.hp = 1;
+        e.baseEvadeRate = 0;
+      } else {
+        e.hp = 0;
+        e.alive = false;
+      }
+    });
+    soloRun.activeUnitId = sw.id;
+    sw.gauge = 100;
+    sw.baseAccuracy = 2.0;
+    executePlayerAction(soloRun, 'BT-SW', 'slash', soloRun.enemies[0].id);
+    assert.equal(soloRun.phase, 'reward', '再到達したB9F撃破後に報酬フェーズへ入ること');
+    selectPlayerReward(soloRun, 'BT-SW', 0);
+    assert.equal(soloRun.phase, 'pre_boss_event', '再到達したB9Fの報酬完了後に新たなボス前イベントへ入ること');
+    assert.equal(soloRun.preBossEvent.fromFloor, 9);
+    assert.equal(soloRun.preBossEvent.backtrackFloor, 1);
+    const proceedBoss = finishPreBossEvent(soloRun, 'BT-SW', 'boss');
+    assert.equal(proceedBoss.ok, true);
+    assert.equal(proceedBoss.resolvedDecision, 'boss');
+    assert.equal(soloRun.floor, 10, '再到達後にボス部屋へ進むとB10Fへ遷移すること');
+    assert.ok(soloRun.enemies.some((e) => e.isBoss), 'B10Fにボスが出現すること');
+
+    // 不正タイミング・不正選択の拒否
+    assert.equal(backtrackFromPreBossEvent(soloRun, 'BT-SW').ok, false, '戦闘中にbacktrackFromPreBossEventは失敗すること');
+    enterPreBossEvent(soloRun, 'merchant');
+    assert.equal(finishPreBossEvent(soloRun, 'BT-SW', 'invalid_choice').ok, false, '無効なdecisionは拒否されること');
+
+    // 司祭のオーバーヒールが B9F->B1F 戻りで削られないこと ＆ B3F自主帰還でも reachedFloor は最高到達階層(9)を維持すること
+    const ohRun = createRunState(
+      [mkProf57('BT-PR', '超過司祭', 'saintpriest', true)],
+      allUnlocks57,
+      {},
+      'normal'
+    );
+    const pr = ohRun.players[0];
+    setupFloorBattle(ohRun, 9);
+    ohRun.maxClearedFloor = 9;
+    pr.hp = Math.round(pr.maxHp * 1.4);
+    const overhealBefore = pr.hp;
+    enterPreBossEvent(ohRun, 'chest');
+    backtrackFromPreBossEvent(ohRun, 'BT-PR');
+    assert.equal(ohRun.floor, 1);
+    assert.ok(pr.hp >= overhealBefore && pr.hp > pr.maxHp, `B9F->B1F戻りで司祭オーバーヒールが削られないこと (${overhealBefore} -> ${pr.hp} / maxHp=${pr.maxHp})`);
+    setupFloorBattle(ohRun, 3);
+    retreatRun(ohRun);
+    assert.equal(ohRun.resultSummary.reachedFloor, 9, '戻った後にB3Fで帰還してもreachedFloorは最高到達階層B9Fを維持すること');
+    assert.equal(ohRun.resultSummary.currentFloor, 3, 'currentFloorは帰還時のB3Fであること');
+    assert.equal(ohRun.resultSummary.backtrackCount, 1, 'resultSummaryにbacktrackCountが記録されること');
+    assert.ok(ohRun.logs.some((l) => l.text.includes('B3F から自主帰還')), '自主帰還ログがB3F表記であること');
+
+    // B19F -> B11F（宝箱部屋で無料ランダム箱を開封後、レリック・宝箱ドロップ保持、B11Fでは序盤の加護なし）
+    const deepRun = createRunState(
+      [mkProf57('BT-DEEP', '深層検証', 'swordmaster', true)],
+      allUnlocks57,
+      {},
+      'normal'
+    );
+    const dp = deepRun.players[0];
+    setupFloorBattle(deepRun, 19);
+    deepRun.maxClearedFloor = 19;
+    deepRun.runStats.kills = 40;
+    dp.relics.relic_power_ring = 4;
+    enterPreBossEvent(deepRun, 'chest');
+    assert.equal(deepRun.preBossEvent.fromFloor, 19);
+    assert.equal(deepRun.preBossEvent.nextFloor, 20);
+    assert.equal(deepRun.preBossEvent.backtrackFloor, 11);
+    const randChestIdx = deepRun.preBossEvent.chests.findIndex((c) => c.category === 'free_random');
+    const chestOpen = openPreBossChest(deepRun, 'BT-DEEP', randChestIdx);
+    assert.equal(chestOpen.ok, true, 'B19F宝箱部屋で宝箱を開封できること');
+    const logLen19 = deepRun.logs.length;
+    const bt19 = backtrackFromPreBossEvent(deepRun, 'BT-DEEP');
+    assert.equal(bt19.ok, true);
+    assert.equal(bt19.targetFloor, 11);
+    assert.equal(deepRun.floor, 11, 'B19Fから8フロア前のB11Fへ戻ること');
+    assert.equal(deepRun.maxReachedFloor, 19, 'B19F->B11FでもmaxReachedFloorが19を維持すること');
+    assert.ok(dp.relics.relic_power_ring >= 4, 'B19F->B11Fでレリックが保持されること');
+    assert.equal(dp.buffs.some((b) => b.type === 'early_blessing'), false, 'B11F戻りでは序盤の加護が付かないこと');
+    const bt19Logs = deepRun.logs.slice(logLen19).map((l) => l.text).join('\n');
+    assert.ok(bt19Logs.includes('B19F') && bt19Logs.includes('B11F'), `B19F->B11Fログが出ること: ${bt19Logs}`);
+
+    // B29F -> B21F
+    setupFloorBattle(deepRun, 29);
+    enterPreBossEvent(deepRun, 'merchant');
+    assert.equal(deepRun.preBossEvent.backtrackFloor, 21);
+    const bt29 = backtrackFromPreBossEvent(deepRun, 'BT-DEEP');
+    assert.equal(bt29.ok, true);
+    assert.equal(deepRun.floor, 21, 'B29Fから8フロア前のB21Fへ戻ること');
+  }
+
+  // 57-3. マルチプレイ投票（全員一致・2Pホスト同数優先・投票切替・3P多数決・AFK代理棄権・退出・remapClientId・v1.1.5旧スナップショット互換）
+  {
+    const h = mkProf57('MP-H', 'ホスト', 'swordmaster', true);
+    const g1 = mkProf57('MP-G1', 'ゲスト1', 'archer', false);
+    const g2 = mkProf57('MP-G2', 'ゲスト2', 'saintpriest', false);
+
+    // (a) 2P全員一致で戻る（ホスト先行投票中は遷移せず、ゲスト投票でB1Fへ）
+    const r2u = createRunState([h, g1], allUnlocks57, {}, 'normal');
+    setupFloorBattle(r2u, 9);
+    enterPreBossEvent(r2u, 'merchant');
+    const hVote = backtrackFromPreBossEvent(r2u, 'MP-H', { hostClientId: 'MP-H' });
+    assert.equal(hVote.ok, true);
+    assert.equal(hVote.allDone, false, 'ゲストの買い物/準備完了前は遷移しないこと');
+    assert.equal(r2u.phase, 'pre_boss_event');
+    assert.equal(r2u.preBossEvent.decisionsByPlayer['MP-H'], 'backtrack');
+    const gVote = backtrackFromPreBossEvent(r2u, 'MP-G1', { hostClientId: 'MP-H' });
+    assert.equal(gVote.ok, true);
+    assert.equal(gVote.allDone, true);
+    assert.equal(gVote.resolvedDecision, 'backtrack');
+    assert.equal(r2u.floor, 1, '2P全員が戻るを選んだらB1Fへ遷移すること');
+
+    // (b) 2P同数引き分け：ホスト='backtrack' vs ゲスト='boss' -> ホスト優先でB1F（投票切替も確認）
+    const r2tieBack = createRunState([h, g1], allUnlocks57, {}, 'normal');
+    setupFloorBattle(r2tieBack, 9);
+    enterPreBossEvent(r2tieBack, 'chest');
+    finishPreBossEvent(r2tieBack, 'MP-H', 'boss', { hostClientId: 'MP-H' });
+    assert.equal(r2tieBack.preBossEvent.decisionsByPlayer['MP-H'], 'boss');
+    // 待機中にホストが戻るへ投票切替
+    backtrackFromPreBossEvent(r2tieBack, 'MP-H', { hostClientId: 'MP-H' });
+    assert.equal(r2tieBack.preBossEvent.decisionsByPlayer['MP-H'], 'backtrack', '待機中に進行先投票を切り替えられること');
+    const tieRes1 = finishPreBossEvent(r2tieBack, 'MP-G1', 'boss', { hostClientId: 'MP-H' });
+    assert.equal(tieRes1.allDone, true);
+    assert.equal(tieRes1.resolvedDecision, 'backtrack', '2P同数時はホストの最新投票(backtrack)が優先されること');
+    assert.equal(r2tieBack.floor, 1);
+
+    // (c) 2P同数引き分け：ホスト='boss' vs ゲスト='backtrack' -> ホスト優先でB10Fボス
+    const r2tieBoss = createRunState([h, g1], allUnlocks57, {}, 'normal');
+    setupFloorBattle(r2tieBoss, 9);
+    enterPreBossEvent(r2tieBoss, 'merchant');
+    backtrackFromPreBossEvent(r2tieBoss, 'MP-G1', { hostClientId: 'MP-H' });
+    const tieRes2 = finishPreBossEvent(r2tieBoss, 'MP-H', 'boss', { hostClientId: 'MP-H' });
+    assert.equal(tieRes2.allDone, true);
+    assert.equal(tieRes2.resolvedDecision, 'boss', '2P同数時にホストがbossならB10Fボスへ進むこと');
+    assert.equal(r2tieBoss.floor, 10);
+    assert.ok(r2tieBoss.enemies.some((e) => e.isBoss));
+
+    // (d) 3P多数決：ホスト='boss' vs ゲスト2名='backtrack' -> 2対1でB1Fへ
+    const r3maj = createRunState([h, g1, g2], allUnlocks57, {}, 'normal');
+    setupFloorBattle(r3maj, 9);
+    enterPreBossEvent(r3maj, 'merchant');
+    finishPreBossEvent(r3maj, 'MP-H', 'boss', { hostClientId: 'MP-H' });
+    backtrackFromPreBossEvent(r3maj, 'MP-G1', { hostClientId: 'MP-H' });
+    const majRes = backtrackFromPreBossEvent(r3maj, 'MP-G2', { hostClientId: 'MP-H' });
+    assert.equal(majRes.allDone, true);
+    assert.equal(majRes.resolvedDecision, 'backtrack', '3Pで2名がbacktrackを選んだら多数決でB1Fへ戻ること');
+    assert.equal(r3maj.floor, 1);
+
+    // (e) 3Pでゲスト2名が代理操作(AFK)中：'auto'棄権となりホストのbacktrack決定を邪魔しないこと
+    const r3proxy = createRunState([h, g1, g2], allUnlocks57, {}, 'normal');
+    setupFloorBattle(r3proxy, 19);
+    enterPreBossEvent(r3proxy, 'chest');
+    const px = resolveProxyPendingPhases(r3proxy, ['MP-G1', 'MP-G2'], 'MP-H');
+    assert.equal(px.resolvedCount, 2, '代理ゲスト2名がボス前イベントを自動完了すること');
+    assert.equal(r3proxy.preBossEvent.decisionsByPlayer['MP-G1'], 'auto', '代理ゲストはauto棄権として記録されること');
+    assert.equal(r3proxy.preBossEvent.decisionsByPlayer['MP-G2'], 'auto');
+    const hostBackRes = backtrackFromPreBossEvent(r3proxy, 'MP-H', { hostClientId: 'MP-H' });
+    assert.equal(hostBackRes.allDone, true);
+    assert.equal(hostBackRes.resolvedDecision, 'backtrack', '代理ゲスト2名がいてもホストのbacktrackがそのまま通ること');
+    assert.equal(r3proxy.floor, 11, 'B19FからB11Fへ戻ること');
+
+    // (f) removePlayerFromRun：ホストがbacktrack投票済みで未投票ゲストが退出したらB1Fへ遷移すること
+    const rLeave = createRunState([h, g1], allUnlocks57, {}, 'normal');
+    setupFloorBattle(rLeave, 9);
+    enterPreBossEvent(rLeave, 'merchant');
+    backtrackFromPreBossEvent(rLeave, 'MP-H', { hostClientId: 'MP-H' });
+    assert.equal(rLeave.phase, 'pre_boss_event');
+    const lvRes = removePlayerFromRun(rLeave, 'MP-G1');
+    assert.equal(lvRes.ok, true);
+    assert.equal(rLeave.phase, 'battle');
+    assert.equal(rLeave.floor, 1, '残存ホストのbacktrack投票を尊重してB1Fへ遷移すること');
+
+    // (g) remapClientIdInRunState が hostClientId と decisionsByPlayer を付け替えること
+    const rRemap = createRunState([h, g1], allUnlocks57, {}, 'normal');
+    setupFloorBattle(rRemap, 9);
+    enterPreBossEvent(rRemap, 'merchant');
+    backtrackFromPreBossEvent(rRemap, 'MP-H', { hostClientId: 'MP-H' });
+    remapClientIdInRunState(rRemap, 'MP-H', 'MP-H-NEW');
+    assert.equal(rRemap.hostClientId, 'MP-H-NEW', 'hostClientIdが新IDへ付け替わること');
+    assert.equal(rRemap.preBossEvent.decisionsByPlayer['MP-H-NEW'], 'backtrack', 'decisionsByPlayerのキーが新IDへ付け替わること');
+    assert.equal(rRemap.preBossEvent.decisionsByPlayer['MP-H'], undefined);
+
+    // (h) 旧v1.1.5スナップショット（fromFloor/backtrackFloor/decisionsByPlayer/hostClientId欠損）でも安全に復元・戻りできること
+    storageMod.clearActiveRunSnapshot();
+    const oldSnapRun = createRunState([mkProf57('OLD-1', '旧保存', 'swordmaster', true)], allUnlocks57, {}, 'normal');
+    setupFloorBattle(oldSnapRun, 9);
+    enterPreBossEvent(oldSnapRun, 'merchant');
+    delete oldSnapRun.hostClientId;
+    delete oldSnapRun.maxReachedFloor;
+    delete oldSnapRun.backtrackCount;
+    delete oldSnapRun.preBossEvent.fromFloor;
+    delete oldSnapRun.preBossEvent.backtrackFloor;
+    delete oldSnapRun.preBossEvent.decisionsByPlayer;
+    storageMod.saveActiveRunSnapshot({
+      mode: 'solo',
+      roomCode: '',
+      runId: oldSnapRun.runId,
+      hostClientId: 'OLD-1',
+      selectedDifficulty: 'normal',
+      gameState: oldSnapRun,
+    });
+    const restoredOld = storageMod.loadActiveRunSnapshot();
+    assert.ok(restoredOld && restoredOld.gameState.phase === 'pre_boss_event');
+    const oldBtRes = backtrackFromPreBossEvent(restoredOld.gameState, 'OLD-1');
+    assert.equal(oldBtRes.ok, true, '旧スナップショット形式でもB9F->B1F戻りが安全に動作すること');
+    assert.equal(restoredOld.gameState.floor, 1);
+    assert.equal(restoredOld.gameState.backtrackCount, 1);
+    storageMod.clearActiveRunSnapshot();
+  }
+
+  // 57-4. 地下ダンジョン・B表記のエンジン/UI/HTML/CSS/README/SW/RELEASE_NOTES 網羅検証
+  {
+    // マスターデータの地下ダンジョン化確認
+    for (const d of Object.values(DIFFICULTIES)) {
+      assert.ok(d.description.includes('地下10階層ごと') && d.description.includes('B10F'), `難易度 ${d.id} が地下表記であること`);
+    }
+    assert.equal(ACHIEVEMENTS.find((a) => a.id === 'ach_clear_floor_15')?.title, '深蒼の踏破者');
+    assert.equal(ACHIEVEMENTS.find((a) => a.id === 'ach_clear_floor_50')?.unlockName, 'B50Fクリア記念魔石');
+    assert.ok(ACHIEVEMENTS.find((a) => a.id === 'ach_clear_floor_50')?.unlockEffectDesc.includes('最深域の証'));
+    assert.equal(ACHIEVEMENTS.find((a) => a.id === 'ach_floor_100')?.title, '地下百階層の伝説');
+    assert.ok(ACHIEVEMENTS.find((a) => a.id === 'ach_floor_10')?.description.includes('B10F'));
+
+    // 戦闘ログのB表記確認
+    const logCheckRun = createRunState([mkProf57('LOG-1', 'ログ検証', 'swordmaster', true)], allUnlocks57, {}, 'normal');
+    assert.ok(logCheckRun.logs.some((l) => l.text.includes('B1F') && l.text.includes('B10F')), '初期戦闘ログが B1F / B10F 表記であること');
+    assert.ok(logCheckRun.logs.some((l) => l.text.includes('B1F〜B3F')), '序盤の加護ログが B1F〜B3F 表記であること');
+
+    // アクティブソースに bare Floor N / bare NF / 上向き塔表現が残っていないこと（v1.1.5以前の歴史RELEASE_NOTES・JSコメント除外）
+    const activeFilesToAudit = ['js/data.js', 'js/battle.js', 'js/storage.js', 'js/app.js', 'index.html', 'README.md'];
+    const bareFloorRegex = /\bFloor\s*\d|\bFLOOR\s*\d|\bFloor\s*\$\{|\bFLOOR\s*\$\{|(?<![A-Za-z0-9_B])\d+F\b|(?<!B)\$\{[^}]*\}F\b/;
+    const upwardTermRegex = /塔|登る|上る|最上階|最上層|蒼穹|頂点の証/;
+    for (const rel of activeFilesToAudit) {
+      const lines = fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
+      const v115Idx = rel === 'js/data.js' ? lines.findIndex((l) => l.includes("version: '1.1.5'")) : Infinity;
+      lines.forEach((line, idx) => {
+        if (rel === 'js/data.js' && idx >= v115Idx) return;
+        if (rel.endsWith('.js') && /^\s*(\/\/|\*|\/\*)/.test(line)) return;
+        assert.equal(bareFloorRegex.test(line), false, `${rel}:${idx + 1} にB無しのフロア表記が残っていないこと: ${line.trim()}`);
+        assert.equal(upwardTermRegex.test(line), false, `${rel}:${idx + 1} に地上・塔・上向き表現が残っていないこと: ${line.trim()}`);
+      });
+    }
+
+    // UI DOM ID・CSS・app.js P2P/モーダル配線・ルールモーダル・README・SW・RELEASE_NOTES検証
+    for (const id of [
+      'btn-pre-boss-backtrack',
+      'pre-boss-backtrack-hint',
+      'modal-backtrack-confirm',
+      'backtrack-modal-title',
+      'btn-close-backtrack-modal',
+      'backtrack-confirm-main',
+      'backtrack-confirm-desc',
+      'backtrack-confirm-warn',
+      'btn-confirm-backtrack',
+      'btn-cancel-backtrack',
+    ]) {
+      assert.ok(htmlIds.has(id), `ボス前8フロア戻り用ID ${id} が index.html に存在すること`);
+    }
+    for (const cls of ['.btn-pre-boss-backtrack', '.is-voted', '.pre-boss-backtrack-hint', '.backtrack-confirm-warn']) {
+      assert.ok(css.includes(cls), `css/style.css に ${cls} が定義されていること`);
+    }
+    for (const sym of [
+      "case 'PRE_BOSS_BACKTRACK':",
+      'function openBacktrackConfirmModal(',
+      'function closeBacktrackConfirmModal(',
+      'function executeConfirmedPreBossBacktrack(',
+      'function triggerPreBossBacktrack(',
+      'backtrackFromPreBossEvent(',
+      'formatFloorLabel(',
+      'state.backtrackCount || 0',
+    ]) {
+      assert.ok(appJs.includes(sym), `js/app.js に ${sym} が実装されていること`);
+    }
+    assert.ok(
+      html.includes('地下ダンジョン') &&
+        html.includes('B9F→B1F') &&
+        html.includes('B19F→B11F') &&
+        html.includes('8フロア前'),
+      'index.html のルールモーダルに地下ダンジョンと8フロア戻り仕様が記載されていること'
+    );
+    assert.ok(
+      readme.includes('地下ダンジョン') &&
+        readme.includes('B9F→B1F') &&
+        readme.includes('B19F→B11F') &&
+        readme.includes('8フロア前'),
+      'README.md に地下ダンジョンと8フロア戻り仕様が記載されていること'
+    );
+    const swSrc57 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    assert.ok(swSrc57.includes("SW_VERSION = '1.1.6'") && swSrc57.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.6-r1 であること');
+    assert.equal(RELEASE_NOTES[0].version, '1.1.6', '最新リリースノートが 1.1.6 であること');
+    assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('8フロア前') && s.includes('B1F') && s.includes('B11F')));
+    assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('地下ダンジョン') && s.includes('B1F')));
+  }
+}
+
+console.log('✅ v1.1.6 地下ダンジョン表記統一＆ボス前8フロア戻り機能を含む全検証に完全合格しました！');

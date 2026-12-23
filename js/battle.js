@@ -19,9 +19,10 @@ import {
   BOSS_ENCOUNTERS,
   BASIC_ATTACK_SKILL_IDS,
   BIRTHSTONE_RING_IDS,
-} from './data.js?v=1.1.5';
-import { computePlayerBaseStats } from './storage.js?v=1.1.5';
-import { extractSingleEmoji } from './emojis.js?v=1.1.5';
+  formatFloorLabel,
+} from './data.js?v=1.1.6';
+import { computePlayerBaseStats } from './storage.js?v=1.1.6';
+import { extractSingleEmoji } from './emojis.js?v=1.1.6';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低10%命中を保証）
@@ -1026,7 +1027,7 @@ function createHumanPlayerObject(p, idx = 0) {
   };
 }
 
-/** 新規ダンジョンランの初期ゲーム状態を生成する（ホスト側で実行） */
+/** 新規地下ダンジョンランの初期ゲーム状態を生成する（ホスト側で実行） */
 export function createRunState(
   participants,
   unionUnlockedIds,
@@ -1037,13 +1038,18 @@ export function createRunState(
   const bossInterval = diff.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
 
   const players = participants.map((p, idx) => createHumanPlayerObject(p, idx));
+  const hostClientId =
+    participants.find((p) => p?.isHost)?.clientId || players[0]?.clientId || null;
 
   const state = {
     runId: `RUN-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     phase: 'battle', // 'battle' | 'reward' | 'pre_boss_event' | 'continue_choice' | 'result'
     difficultyId: diff.id,
     difficultyLabel: diff.label,
+    hostClientId,
     floor: 1,
+    maxReachedFloor: 1,
+    backtrackCount: 0,
     bossInterval,
     bossesDefeated: 0,
     loopCount: 0,
@@ -1076,11 +1082,11 @@ export function createRunState(
     },
   };
 
-  setupFloorBattle(state, 1);
+  setupFloorBattle(state, 1, { isInitialStart: true });
   return state;
 }
 
-/** ダンジョン進行中のルームへ途中参加者を合流させる（合流階層に応じたデバフ付与） */
+/** 地下ダンジョン進行中のルームへ途中参加者を合流させる（合流階層に応じたデバフ付与） */
 export function addLateJoinerToRun(state, participant) {
   if (!state || state.phase === 'result' || !participant?.clientId) {
     return { ok: false, reason: '現在は途中合流できません。' };
@@ -1106,7 +1112,7 @@ export function addLateJoinerToRun(state, participant) {
     spdPenalty = Math.min(0.25, Number((0.06 + floorSteps * 0.03).toFixed(2)));
     newPlayer.buffs.push({
       type: 'late_join_debuff',
-      name: `深層酔い(F${floor}合流 ATK-${Math.round(atkPenalty * 100)}%/SPD-${Math.round(spdPenalty * 100)}%)`,
+      name: `深層酔い(${formatFloorLabel(floor)}合流 ATK-${Math.round(atkPenalty * 100)}%/SPD-${Math.round(spdPenalty * 100)}%)`,
       atkMulDelta: -atkPenalty,
       spdMulDelta: -spdPenalty,
       turns: 1,
@@ -1162,7 +1168,7 @@ export function addLateJoinerToRun(state, participant) {
   if (floor >= 2) {
     appendBattleLog(
       state,
-      `🚪 ${newPlayer.icon} ${newPlayer.name}が Floor ${floor} に途中参加！（合流デバフ: HP${Math.round(
+      `🚪 ${newPlayer.icon} ${newPlayer.name}が ${formatFloorLabel(floor)} に途中参加！（合流デバフ: HP${Math.round(
         hpRatio * 100
       )}% / ATK-${Math.round(atkPenalty * 100)}%・SPD-${Math.round(spdPenalty * 100)}% ※次階層で解消）`,
       'system'
@@ -1170,7 +1176,7 @@ export function addLateJoinerToRun(state, participant) {
   } else {
     appendBattleLog(
       state,
-      `🚪 ${newPlayer.icon} ${newPlayer.name}が Floor 1 に途中参加！（HP90%・ゲージ0から合流）`,
+      `🚪 ${newPlayer.icon} ${newPlayer.name}が ${formatFloorLabel(1)} に途中参加！（HP90%・ゲージ0から合流）`,
       'system'
     );
   }
@@ -1720,8 +1726,18 @@ export function generateFloorEncounterPattern(floor, partySize = 1) {
 }
 
 /** 指定階層のバトルをセットアップする（階層が深くなるほど敵数・強さが段階的に増加） */
-export function setupFloorBattle(state, floor) {
+export function setupFloorBattle(state, floor, options = {}) {
+  const isBacktrack = Boolean(options?.isBacktrack);
+  const isInitialStart =
+    options?.isInitialStart ??
+    (!isBacktrack &&
+      floor === 1 &&
+      !(Number(state.maxClearedFloor) > 0) &&
+      !(Number(state.runStats?.turns) > 0));
+  const isFloorTransition = !isInitialStart;
+
   state.floor = floor;
+  state.maxReachedFloor = Math.max(Number(state.maxReachedFloor) || 1, floor);
   state.phase = 'battle';
   state.lastBossReward = false;
   state.rewardChoices = {};
@@ -1842,7 +1858,7 @@ export function setupFloorBattle(state, floor) {
       p.alive = true;
       p.hp = Math.max(1, Math.round(p.maxHp * 0.45));
       floorHealSummaries.push({ id: p.id, name: p.name, heal: p.hp, revived: true });
-    } else if (floor > 1) {
+    } else if (isFloorTransition) {
       const healRes = applyHealToUnit(p, p.maxHp, Math.round(p.maxHp * 0.22), p);
       if (healRes.heal > 0) {
         floorHealSummaries.push({ id: p.id, name: p.name, heal: healRes.heal, revived: false });
@@ -1878,8 +1894,8 @@ export function setupFloorBattle(state, floor) {
   });
 
   state.floorTransitionEvent =
-    floor > 1 && floorHealSummaries.length > 0
-      ? { seq: (state.actionSeq || 0) + 1, floor, heals: floorHealSummaries }
+    isFloorTransition && floorHealSummaries.length > 0
+      ? { seq: (state.actionSeq || 0) + 1, floor, heals: floorHealSummaries, isBacktrack }
       : null;
 
   // 部屋を跨いで維持される召喚（身代わり人形・ガーネットのペンダントのカーバンクル等）を各オーナー直後へ再配置
@@ -1893,7 +1909,7 @@ export function setupFloorBattle(state, floor) {
   for (const su of persistedSummons) {
     if (su.ownerId && !aliveHumanIds.has(su.ownerId)) continue;
     // 回復可能な階層跨ぎ召喚獣（カーバンクル等）は階層移動休息回復も反映しつつステータス同期
-    if (!su.isDoll && !su.unhealable && floor > 1) {
+    if (!su.isDoll && !su.unhealable && isFloorTransition) {
       const ownerObj = state.players.find((hp) => hp.id === su.ownerId);
       const suDef = SUMMONS[su.summonKey];
       if (ownerObj && suDef) {
@@ -1941,32 +1957,38 @@ export function setupFloorBattle(state, floor) {
   }
 
   const nextBossFloor = (loopIndex + 1) * interval;
+  const floorLabel = formatFloorLabel(floor);
+  const nextBossLabel = formatFloorLabel(nextBossFloor);
   const floorTitle = isBossFloor
-    ? `🔥 [${diff.label}] Floor ${floor} — 節目ボス出現！！（撃破でレアドロップ）`
-    : `⚔️ [${diff.label}] Floor ${floor} — 戦闘開始！（次のボス: ${nextBossFloor}F）`;
+    ? `🔥 [${diff.label}] ${floorLabel} — 節目ボス出現！！（撃破でレアドロップ）`
+    : `⚔️ [${diff.label}] ${floorLabel} — 戦闘開始！（次のボス: ${nextBossLabel}）`;
   appendBattleLog(state, floorTitle, 'system');
-  if (floor > 1 && keptDolls.length > 0) {
+  if (isFloorTransition && keptDolls.length > 0) {
     appendBattleLog(
       state,
-      `🧸 身代わり人形 ×${keptDolls.length}体は壊れずに Floor ${floor} へ引き継がれた！（回復不可）`,
+      `🧸 身代わり人形 ×${keptDolls.length}体は壊れずに ${floorLabel} へ引き継がれた！（回復不可）`,
       'system'
     );
   }
-  if (floor > 1 && keptCarbuncles.length > 0) {
+  if (isFloorTransition && keptCarbuncles.length > 0) {
     appendBattleLog(
       state,
-      `🦊 ガーネットの契約カーバンクル ×${keptCarbuncles.length}体が Floor ${floor} へ同行した！`,
+      `🦊 ガーネットの契約カーバンクル ×${keptCarbuncles.length}体が ${floorLabel} へ同行した！`,
       'system'
     );
   }
-  if (floor > 1 && floorHealSummaries.length > 0) {
+  if (isFloorTransition && floorHealSummaries.length > 0) {
     const healLine = floorHealSummaries
       .map((x) => `${x.name} +${x.heal}HP${x.revived ? '(蘇生)' : ''}`)
       .join(' / ');
-    appendBattleLog(state, `💚 階層踏破回復（前階クリア休息）：${healLine}`, 'heal');
+    appendBattleLog(
+      state,
+      `💚 階層踏破回復（${isBacktrack ? '移動休息' : '前階クリア休息'}）：${healLine}`,
+      'heal'
+    );
   }
   if (floor <= 3) {
-    appendBattleLog(state, '🛡️ [序盤の加護] Floor 1〜3の間は味方全員の被ダメージ-20%＆命中率+10%！', 'buff');
+    appendBattleLog(state, '🛡️ [序盤の加護] B1F〜B3Fの間は味方全員の被ダメージ-20%＆命中率+10%！', 'buff');
   }
   if (adaptive.powerRating > 1.05) {
     const initHp = adaptive.currentHpMul ?? adaptive.hpMul;
@@ -5691,7 +5713,7 @@ function checkBattleOutcomeOrAdvance(state) {
       generateFloorRewards(state, true);
       appendBattleLog(
         state,
-        `👑 Floor ${state.floor} ボス討伐！！ レアドロップ報酬を1つ選んでください！`,
+        `👑 ${formatFloorLabel(state.floor)} ボス討伐！！ レアドロップ報酬を1つ選んでください！`,
         'kill'
       );
     } else {
@@ -5699,7 +5721,7 @@ function checkBattleOutcomeOrAdvance(state) {
       generateFloorRewards(state, false);
       appendBattleLog(
         state,
-        `🎉 Floor ${state.floor} クリア！ 戦利品（レリック／スキル）を1つ選んでください！`,
+        `🎉 ${formatFloorLabel(state.floor)} クリア！ 戦利品（レリック／スキル）を1つ選んでください！`,
         'kill'
       );
     }
@@ -6095,16 +6117,16 @@ export function selectPlayerReward(state, clientId, optionIndex) {
   const allSelected = humanPlayers.every((p) => Boolean(state.rewardSelections[p.clientId]));
   if (allSelected) {
     if (state.lastBossReward) {
-      // ボスレアドロップ取得後、「クリアして帰還する」か「さらに深層へ潜る」かを選択するフェーズへ
+      // ボスレアドロップ取得後、「クリアして帰還する」か「さらに地下深層へ潜る」かを選択するフェーズへ
       state.phase = 'continue_choice';
       state.continueVotes = {};
       appendBattleLog(
         state,
-        `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
+        `⛺ ${formatFloorLabel(state.floor)} ボス討伐完了！「このまま帰還クリア」するか「さらに地下深層（${formatFloorLabel(state.floor + 1)}〜）へ潜る」か選んでください！`,
         'system'
       );
     } else if (shouldTriggerPreBossEvent(state)) {
-      // ボス部屋の直前（例：9F→10Fボス前）では商人または宝箱部屋が出現
+      // ボス部屋の直前（例：B9F→B10Fボス前）では商人または宝箱部屋が出現
       enterPreBossEvent(state);
     } else {
       setupFloorBattle(state, state.floor + 1);
@@ -6374,6 +6396,15 @@ function applyChestDropToPlayer(state, player, drop) {
 }
 
 /**
+ * ボス部屋直前から戻る先のフロア番号を算出する（8フロア前・下限 B1F）
+ */
+export function getPreBossBacktrackFloor(floor) {
+  const safeFloor = Math.max(1, Math.floor(Number(floor) || 1));
+  const step = Math.max(1, Math.floor(Number(GAME_CONFIG.PRE_BOSS_BACKTRACK_FLOORS) || 8));
+  return Math.max(1, safeFloor - step);
+}
+
+/**
  * ボス部屋直前イベントフェーズ（旅の商人 または 様々な宝箱部屋）へ遷移する
  */
 export function enterPreBossEvent(state, forcedKind = null) {
@@ -6385,7 +6416,9 @@ export function enterPreBossEvent(state, forcedKind = null) {
       : Math.random() < 0.5
       ? 'merchant'
       : 'chest';
-  const nextFloor = Math.max(1, Number(state.floor) || 1) + 1;
+  const fromFloor = Math.max(1, Number(state.floor) || 1);
+  const nextFloor = fromFloor + 1;
+  const backtrackFloor = getPreBossBacktrackFloor(fromFloor);
 
   state.phase = 'pre_boss_event';
   state.activeUnitId = null;
@@ -6395,17 +6428,20 @@ export function enterPreBossEvent(state, forcedKind = null) {
     const offers = buildMerchantOffers(humanPlayers, nextFloor, state.bossInterval);
     state.preBossEvent = {
       kind: 'merchant',
+      fromFloor,
       nextFloor,
+      backtrackFloor,
       title: '旅の商人の露店',
       description:
         'ボス部屋を目前に、行商人が露店を開いていた！この探索で取得した魔石を使って消費アイテムを購入できます（階層や購入回数に応じて価格が上がります／購入品は持ち帰り不可）。',
       offers,
       completedPlayers: {},
+      decisionsByPlayer: {},
       purchasesByPlayer: {},
     };
     appendBattleLog(
       state,
-      `🛒 Floor ${nextFloor} のボス部屋前で『旅の商人』に出会った！（取得した探索魔石で消費アイテムを購入可能）`,
+      `🛒 ${formatFloorLabel(nextFloor)} のボス部屋前で『旅の商人』に出会った！（取得した探索魔石で消費アイテムを購入可能）`,
       'system'
     );
   } else {
@@ -6417,7 +6453,9 @@ export function enterPreBossEvent(state, forcedKind = null) {
     const roomTitle = roomTitles[Math.floor(Math.random() * roomTitles.length)];
     state.preBossEvent = {
       kind: 'chest',
+      fromFloor,
       nextFloor,
+      backtrackFloor,
       title: roomTitle,
       description:
         'ボス部屋の直前で複数の宝箱を見つけた！魔石を使って開けるレア宝箱や、無料で試せる運命の宝箱・完全ランダム宝箱から1つだけ開けられます。',
@@ -6425,10 +6463,11 @@ export function enterPreBossEvent(state, forcedKind = null) {
       openedByPlayer: {},
       resultsByPlayer: {},
       completedPlayers: {},
+      decisionsByPlayer: {},
     };
     appendBattleLog(
       state,
-      `🧰 Floor ${nextFloor} のボス部屋前で『${roomTitle}』を発見した！`,
+      `🧰 ${formatFloorLabel(nextFloor)} のボス部屋前で『${roomTitle}』を発見した！`,
       'system'
     );
   }
@@ -6602,28 +6641,123 @@ export function openPreBossChest(state, clientId, chestIndex) {
 }
 
 /**
- * ボス部屋前イベントの操作を完了し、全員完了時にボス階層へ進む
+ * 全員完了時のボス部屋前イベント進行先（'boss' | 'backtrack'）を多数決（同数時はホスト選択優先）で決定する
+ * 代理操作の 'auto' 棄権票は投票数に含めない
  */
-export function finishPreBossEvent(state, clientId) {
+function resolvePreBossDecision(state, hostClientId = null) {
+  const ev = state?.preBossEvent;
+  const humanPlayers = getHumanPlayers(state);
+  const decisions = ev?.decisionsByPlayer || {};
+  let bossVotes = 0;
+  let backtrackVotes = 0;
+
+  for (const p of humanPlayers) {
+    const d = decisions[p.clientId];
+    if (d === 'backtrack') {
+      backtrackVotes += 1;
+    } else if (d === 'boss') {
+      bossVotes += 1;
+    }
+  }
+
+  if (backtrackVotes > bossVotes) return 'backtrack';
+  if (bossVotes > backtrackVotes) return 'boss';
+
+  const resolvedHostId = hostClientId || state.hostClientId || humanPlayers[0]?.clientId || null;
+  const hostDecision = resolvedHostId ? decisions[resolvedHostId] : null;
+  return hostDecision === 'backtrack' ? 'backtrack' : 'boss';
+}
+
+/**
+ * 全員完了後のボス部屋前イベントから、ボス部屋または8フロア前へ遷移する
+ */
+function finalizePreBossTransition(state, hostClientId = null) {
+  const ev = state.preBossEvent;
+  const fromFloor = Math.max(1, Number(ev?.fromFloor ?? state.floor) || 1);
+  const nextFloor = Math.max(1, Number(ev?.nextFloor) || fromFloor + 1);
+  const backtrackFloor = Math.max(
+    1,
+    Number(ev?.backtrackFloor) || getPreBossBacktrackFloor(fromFloor)
+  );
+  const resolvedDecision = resolvePreBossDecision(state, hostClientId);
+  state.preBossEvent = null;
+
+  if (resolvedDecision === 'backtrack') {
+    state.backtrackCount = Math.max(0, Math.floor(Number(state.backtrackCount) || 0)) + 1;
+    appendBattleLog(
+      state,
+      `↩️ パーティはレリック・スキルを保持したまま ${formatFloorLabel(fromFloor)} から ${formatFloorLabel(backtrackFloor)} へ戻った！（8フロア前へ帰還）`,
+      'system'
+    );
+    setupFloorBattle(state, backtrackFloor, { isBacktrack: true, fromFloor });
+    return { resolvedDecision, targetFloor: backtrackFloor, nextFloor, backtrackFloor };
+  }
+
+  setupFloorBattle(state, nextFloor);
+  return { resolvedDecision, targetFloor: nextFloor, nextFloor, backtrackFloor };
+}
+
+/**
+ * ボス部屋前イベントの操作を完了し、全員完了時にボス階層または8フロア前へ遷移する
+ * @param {'boss' | 'backtrack' | 'auto'} [decision='boss']
+ */
+export function finishPreBossEvent(state, clientId, decision = 'boss', options = {}) {
   if (!state || state.phase !== 'pre_boss_event' || !state.preBossEvent) {
     return { ok: false };
+  }
+  const normalizedDecision = decision == null ? 'boss' : decision;
+  if (
+    normalizedDecision !== 'boss' &&
+    normalizedDecision !== 'backtrack' &&
+    normalizedDecision !== 'auto'
+  ) {
+    return { ok: false, reason: '無効な進行選択です。' };
   }
   const humanPlayers = getHumanPlayers(state);
   if (!humanPlayers.some((p) => p.clientId === clientId)) {
     return { ok: false };
   }
-  state.preBossEvent.completedPlayers = state.preBossEvent.completedPlayers || {};
-  state.preBossEvent.completedPlayers[clientId] = true;
-
-  const allDone = humanPlayers.every((p) =>
-    Boolean(state.preBossEvent.completedPlayers[p.clientId])
+  const ev = state.preBossEvent;
+  const fromFloor = Math.max(1, Number(ev.fromFloor ?? state.floor) || 1);
+  const nextFloor = Math.max(1, Number(ev.nextFloor) || fromFloor + 1);
+  const backtrackFloor = Math.max(
+    1,
+    Number(ev.backtrackFloor) || getPreBossBacktrackFloor(fromFloor)
   );
+  ev.completedPlayers = ev.completedPlayers || {};
+  ev.decisionsByPlayer = ev.decisionsByPlayer || {};
+  ev.completedPlayers[clientId] = true;
+  ev.decisionsByPlayer[clientId] = normalizedDecision;
+
+  const allDone = humanPlayers.every((p) => Boolean(ev.completedPlayers[p.clientId]));
   if (allDone) {
-    const nextFloor = Math.max(1, Number(state.floor) || 1) + 1;
-    state.preBossEvent = null;
-    setupFloorBattle(state, nextFloor);
+    const transition = finalizePreBossTransition(state, options?.hostClientId || null);
+    return {
+      ok: true,
+      allDone: true,
+      decision: normalizedDecision,
+      resolvedDecision: transition.resolvedDecision,
+      targetFloor: transition.targetFloor,
+      nextFloor: transition.nextFloor,
+      backtrackFloor: transition.backtrackFloor,
+    };
   }
-  return { ok: true, allDone };
+  return {
+    ok: true,
+    allDone: false,
+    decision: normalizedDecision,
+    resolvedDecision: null,
+    targetFloor: null,
+    nextFloor,
+    backtrackFloor,
+  };
+}
+
+/**
+ * ボス部屋前イベントから8フロア前へ戻る選択を確定する（レリック・スキル・消費アイテム保持）
+ */
+export function backtrackFromPreBossEvent(state, clientId, options = {}) {
+  return finishPreBossEvent(state, clientId, 'backtrack', options);
 }
 
 /**
@@ -6648,7 +6782,7 @@ export function chooseContinueOrClear(state, clientId, decision, isHostAuthority
       state.loopCount = (state.loopCount || 0) + 1;
       appendBattleLog(
         state,
-        `🔥 パーティはさらなる深層（Floor ${state.floor + 1}〜）への挑戦を決意した！`,
+        `🔥 パーティはさらなる地下深層（${formatFloorLabel(state.floor + 1)}〜）への挑戦を決意した！`,
         'system'
       );
       setupFloorBattle(state, state.floor + 1);
@@ -6659,7 +6793,7 @@ export function chooseContinueOrClear(state, clientId, decision, isHostAuthority
   return { ok: true, resolved: null };
 }
 
-/** ダンジョン探索中の自主帰還（魔石を75%持ち帰ってリザルトへ移行） */
+/** 地下ダンジョン探索中の自主帰還（魔石を75%持ち帰ってリザルトへ移行） */
 export function retreatRun(state) {
   if (!state || state.phase === 'result') {
     return { ok: false, reason: '現在は帰還できません。' };
@@ -6735,6 +6869,8 @@ function finalizeRun(state, outcome = 'defeat') {
   const { diff, bosses, floorGems, bossGems, killGems, clearBonus } =
     computeRawGemComponents(state);
   const baseTotalGems = previewCurrentBaseGems(state, mode);
+  const currentFloor = Math.max(1, Number(state.floor) || 1);
+  const reachedFloor = Math.max(currentFloor, Number(state.maxReachedFloor) || 1);
 
   state.resultSummary = {
     outcome: mode,
@@ -6744,7 +6880,9 @@ function finalizeRun(state, outcome = 'defeat') {
     difficultyId: diff.id,
     difficultyLabel: diff.label,
     gemMul: diff.gemMul || 1.0,
-    reachedFloor: state.floor,
+    reachedFloor,
+    currentFloor,
+    backtrackCount: Math.max(0, Math.floor(Number(state.backtrackCount) || 0)),
     bossesDefeated: bosses,
     totalKills: state.runStats.kills,
     totalTurns: state.runStats.turns,
@@ -6760,19 +6898,19 @@ function finalizeRun(state, outcome = 'defeat') {
   if (isVictory) {
     appendBattleLog(
       state,
-      `🏆 Floor ${state.floor} まで踏破（ボス討伐 ${bosses}体）！ 見事ダンジョンクリア（魔石100%持ち帰り）！！`,
+      `🏆 ${formatFloorLabel(currentFloor)} まで踏破（ボス討伐 ${bosses}体）！ 見事地下ダンジョンクリア（魔石100%持ち帰り）！！`,
       'kill'
     );
   } else if (isRetreat) {
     appendBattleLog(
       state,
-      `🏕️ パーティは Floor ${state.floor} から自主帰還した！（魔石75%持ち帰り）`,
+      `🏕️ パーティは ${formatFloorLabel(currentFloor)} から自主帰還した！（魔石75%持ち帰り）`,
       'system'
     );
   } else {
     appendBattleLog(
       state,
-      `💀 Floor ${state.floor} でパーティは力尽きた…（魔石50%持ち帰り）`,
+      `💀 ${formatFloorLabel(currentFloor)} でパーティは力尽きた…（魔石50%持ち帰り）`,
       'danger'
     );
   }
@@ -6813,6 +6951,9 @@ export function removePlayerFromRun(state, targetClientId) {
     if (state.preBossEvent.completedPlayers) {
       delete state.preBossEvent.completedPlayers[targetClientId];
     }
+    if (state.preBossEvent.decisionsByPlayer) {
+      delete state.preBossEvent.decisionsByPlayer[targetClientId];
+    }
     if (state.preBossEvent.openedByPlayer) {
       delete state.preBossEvent.openedByPlayer[targetClientId];
     }
@@ -6831,6 +6972,9 @@ export function removePlayerFromRun(state, targetClientId) {
   appendBattleLog(state, `🚪 ${targetName} さんはパーティから離脱（退出）しました。`, 'system');
 
   const remainHumans = getHumanPlayers(state);
+  if (state.hostClientId === targetClientId) {
+    state.hostClientId = remainHumans[0]?.clientId || null;
+  }
   if (remainHumans.length === 0) {
     finalizeRun(state, 'defeat');
     return { ok: true, targetName };
@@ -6856,7 +7000,7 @@ export function removePlayerFromRun(state, targetClientId) {
         state.continueVotes = {};
         appendBattleLog(
           state,
-          `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
+          `⛺ ${formatFloorLabel(state.floor)} ボス討伐完了！「このまま帰還クリア」するか「さらに地下深層（${formatFloorLabel(state.floor + 1)}〜）へ潜る」か選んでください！`,
           'system'
         );
       } else if (shouldTriggerPreBossEvent(state)) {
@@ -6870,9 +7014,7 @@ export function removePlayerFromRun(state, targetClientId) {
       Boolean(state.preBossEvent.completedPlayers?.[p.clientId])
     );
     if (allDone) {
-      const nextFloor = Math.max(1, Number(state.floor) || 1) + 1;
-      state.preBossEvent = null;
-      setupFloorBattle(state, nextFloor);
+      finalizePreBossTransition(state);
     }
   } else if (state.phase === 'continue_choice') {
     const votes = remainHumans.map((p) => state.continueVotes?.[p.clientId]).filter(Boolean);
@@ -6936,7 +7078,7 @@ export function resolveProxyPendingPhases(state, proxyClientIds = [], hostClient
                 state.continueVotes = {};
                 appendBattleLog(
                   state,
-                  `⛺ Floor ${state.floor} ボス討伐完了！「このまま帰還クリア」するか「さらに深層（Floor ${state.floor + 1}〜）へ潜る」か選んでください！`,
+                  `⛺ ${formatFloorLabel(state.floor)} ボス討伐完了！「このまま帰還クリア」するか「さらに地下深層（${formatFloorLabel(state.floor + 1)}〜）へ潜る」か選んでください！`,
                   'system'
                 );
               } else if (shouldTriggerPreBossEvent(state)) {
@@ -6973,7 +7115,7 @@ export function resolveProxyPendingPhases(state, proxyClientIds = [], hostClient
             openPreBossChest(state, cid, freeIdx);
           }
         }
-        const res = finishPreBossEvent(state, cid);
+        const res = finishPreBossEvent(state, cid, 'auto', { hostClientId });
         if (res.ok) {
           resolvedCount += 1;
           resolvedSet.add(cid);
@@ -7060,6 +7202,10 @@ export function remapClientIdInRunState(state, oldClientId, newClientId) {
   if (!state || typeof state !== 'object') return state;
   if (!oldClientId || !newClientId || oldClientId === newClientId) return state;
 
+  if (state.hostClientId === oldClientId) {
+    state.hostClientId = newClientId;
+  }
+
   if (Array.isArray(state.players)) {
     for (const p of state.players) {
       if (!p) continue;
@@ -7098,6 +7244,7 @@ export function remapClientIdInRunState(state, oldClientId, newClientId) {
 
   if (state.preBossEvent && typeof state.preBossEvent === 'object') {
     remapObjectKey(state.preBossEvent.completedPlayers, oldClientId, newClientId);
+    remapObjectKey(state.preBossEvent.decisionsByPlayer, oldClientId, newClientId);
     remapObjectKey(state.preBossEvent.purchasesByPlayer, oldClientId, newClientId);
     remapObjectKey(state.preBossEvent.openedByPlayer, oldClientId, newClientId);
     remapObjectKey(state.preBossEvent.resultsByPlayer, oldClientId, newClientId);

@@ -3,8 +3,9 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.1.5',
+  APP_VERSION: '1.1.6',
   BOSS_INTERVAL: 10,
+  PRE_BOSS_BACKTRACK_FLOORS: 8,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
   MAX_CARRY_PER_CONSUMABLE: 3,
   MAX_EVADE_RATE: 0.90,
@@ -24,7 +25,19 @@ export const GAME_CONFIG = {
 };
 
 /**
- * ダンジョン難易度設定（10階層ごとにボス出現・全滅まで周回続行または帰還クリア選択可能）
+ * 地下ダンジョンのフロア表記（例: 1 -> 'B1F', 10 -> 'B10F'）を返す
+ * 0以下が渡された場合、zeroLabel 指定時はそれを返し、未指定時は 'B1F' へクランプする
+ */
+export function formatFloorLabel(floor, zeroLabel = null) {
+  const n = Math.floor(Number(floor) || 0);
+  if (n <= 0) {
+    return zeroLabel !== null ? String(zeroLabel) : 'B1F';
+  }
+  return `B${n}F`;
+}
+
+/**
+ * 地下ダンジョン難易度設定（地下10階層ごとにボス出現・全滅まで周回続行または帰還クリア選択可能）
  * ※ NORMAL を 1.0 倍基準とし、プレイヤーの強化・成長に合わせて動的スケーリングも適用する
  */
 export const DIFFICULTIES = {
@@ -38,7 +51,7 @@ export const DIFFICULTIES = {
     enemySpdMul: 0.9,
     gemMul: 0.6,
     playerScaleExp: { hp: 0.52, atk: 0.36, spd: 0.40 },
-    description: '10階層ごとにボス出現 ／ 敵HP 0.7倍・ATK 0.75倍・成長適応控えめで遊びやすい ／ 獲得魔石 ×0.6',
+    description: '地下10階層ごと（B10F, B20F...）にボス出現 ／ 敵HP 0.7倍・ATK 0.75倍・成長適応控えめで遊びやすい ／ 獲得魔石 ×0.6',
   },
   normal: {
     id: 'normal',
@@ -50,7 +63,7 @@ export const DIFFICULTIES = {
     enemySpdMul: 1.0,
     gemMul: 1.0,
     playerScaleExp: { hp: 0.68, atk: 0.48, spd: 0.54 },
-    description: '10階層ごとにボス出現 ／ 敵HP 1.0倍・ATK 1.0倍・成長適応ありの標準バランス ／ 獲得魔石 ×1.0',
+    description: '地下10階層ごと（B10F, B20F...）にボス出現 ／ 敵HP 1.0倍・ATK 1.0倍・成長適応ありの標準バランス ／ 獲得魔石 ×1.0',
   },
   hard: {
     id: 'hard',
@@ -62,7 +75,7 @@ export const DIFFICULTIES = {
     enemySpdMul: 1.08,
     gemMul: 1.4,
     playerScaleExp: { hp: 0.78, atk: 0.56, spd: 0.62 },
-    description: '10階層ごとにボス出現 ／ 敵HP 1.4倍・ATK 1.3倍・高成長適応の熟練者向け ／ 獲得魔石 ×1.4',
+    description: '地下10階層ごと（B10F, B20F...）にボス出現 ／ 敵HP 1.4倍・ATK 1.3倍・高成長適応の熟練者向け ／ 獲得魔石 ×1.4',
   },
   inferno: {
     id: 'inferno',
@@ -74,7 +87,7 @@ export const DIFFICULTIES = {
     enemySpdMul: 1.16,
     gemMul: 2.0,
     playerScaleExp: { hp: 0.86, atk: 0.64, spd: 0.70 },
-    description: '10階層ごとにボス出現 ／ 敵HP 1.9倍・ATK 1.6倍・極限成長適応＆強敵護衛 ／ 獲得魔石 ×2.0',
+    description: '地下10階層ごと（B10F, B20F...）にボス出現 ／ 敵HP 1.9倍・ATK 1.6倍・極限成長適応＆強敵護衛 ／ 獲得魔石 ×2.0',
   },
 };
 
@@ -1262,7 +1275,7 @@ export const RELICS = {
     icon: '💰',
     rarity: 'uncommon',
     initialUnlocked: false,
-    unlockHint: '実績『ダンジョンへ累計 2回 出撃する』で解放',
+    unlockHint: '実績『地下ダンジョンへ累計 2回 出撃する』で解放',
     description: '全ステータス(HP/ATK/SPD) +5% ＆ 帰還時の獲得魔石ボーナス +15%（スタック可）',
   },
   relic_counter_thorn: {
@@ -1271,7 +1284,7 @@ export const RELICS = {
     icon: '🌵',
     rarity: 'uncommon',
     initialUnlocked: false,
-    unlockHint: '実績『ダンジョンへ累計 5回 出撃する』で解放',
+    unlockHint: '実績『地下ダンジョンへ累計 5回 出撃する』で解放',
     description: '最大HP +14% ＆ 被ダメージ -6% ＆ 会心ダメージ +15%（スタック可）',
   },
   relic_quick_quiver: {
@@ -1341,7 +1354,7 @@ export const RELICS = {
     icon: '🧐',
     rarity: 'rare',
     initialUnlocked: false,
-    unlockHint: '実績『Floor 3 に到達する』で解放',
+    unlockHint: '実績『B3F に到達する』で解放',
     description: 'クリティカル率 +10%、クリティカル威力 +40%（スタック可）',
   },
   relic_dodge_sandal: {
@@ -1350,7 +1363,7 @@ export const RELICS = {
     icon: '💨',
     rarity: 'rare',
     initialUnlocked: false,
-    unlockHint: '実績『ダンジョンへ累計 10回 出撃する』で解放',
+    unlockHint: '実績『地下ダンジョンへ累計 10回 出撃する』で解放',
     description: '回避率 +14% ＆ 各バトル開始時の初期行動ゲージ +18（スタック可）',
   },
   relic_mystic_tome: {
@@ -1368,7 +1381,7 @@ export const RELICS = {
     icon: '🌙',
     rarity: 'rare',
     initialUnlocked: false,
-    unlockHint: '実績『Floor 5 に到達する』で解放',
+    unlockHint: '実績『B5F に到達する』で解放',
     description: '毎ターン最大HPの 5% 自動回復 ＆ 回避率 +8%（スタック可）',
   },
   relic_rage_gauntlet: {
@@ -1421,7 +1434,7 @@ export const RELICS = {
     icon: '👑',
     rarity: 'legendary',
     initialUnlocked: false,
-    unlockHint: '実績『ボスを討伐してダンジョンを 1回 クリアする』で解放',
+    unlockHint: '実績『ボスを討伐して地下ダンジョンを 1回 クリアする』で解放',
     description: '全ステータス(HP/ATK/SPD) +20% ＆ 自分の手番ごとに最大HPの 10% 自動回復（スタック可）',
   },
   relic_chronos_eye: {
@@ -1439,7 +1452,7 @@ export const RELICS = {
     icon: '🪽',
     rarity: 'legendary',
     initialUnlocked: false,
-    unlockHint: '実績『Floor 10 に到達する』で解放',
+    unlockHint: '実績『B10F に到達する』で解放',
     description: '回避率 +16% ＆ 毎ターンHP 8% 自動回復 ＆ 22%の確率で行動後ゲージ 50 残存（スタック可）',
   },
   relic_overload_core: {
@@ -1734,7 +1747,7 @@ export const SUMMONS = {
     persistAcrossFloors: true,
     tauntWeight: 6.0,
     description:
-      '敵の単体攻撃を引きつけやすい（狙われ率6倍）デコイ人形。攻撃せず行動順も回らないうえ回復不可だが、複数召喚でき壊れない限り次の階層へ引き継がれる。',
+      '敵の単体攻撃を引きつけやすい（狙われ率6倍）デコイ人形。攻撃せず行動順も回らないうえ回復不可だが、複数召喚でき壊れない限り次の地下階層へ引き継がれる。',
   },
 };
 
@@ -1910,12 +1923,12 @@ export const ENEMIES = {
     evadeRate: 0.05,
     baseAccuracy: 1.08,
     isBoss: true,
-    description: '節目の階層を統べる古竜。時空崩壊ブレスのチャージが見えたら遅延スキルかガードで対抗せよ！',
+    description: '地下の節目階層を統べる古竜。時空崩壊ブレスのチャージが見えたら遅延スキルかガードで対抗せよ！',
   },
 };
 
 /**
- * 通常エネミー・10層以降ユニーク強敵のキー一覧（動的ランダム編成生成で使用）
+ * 通常エネミー・B10F以降ユニーク強敵のキー一覧（動的ランダム編成生成で使用）
  */
 export const NORMAL_ENEMY_KEYS = ['slime', 'goblin', 'wisp', 'golem'];
 export const UNIQUE_ENEMY_KEYS = [
@@ -2042,7 +2055,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_floor_3',
     title: '深層への一歩',
-    description: 'ダンジョン Floor 3 に到達する',
+    description: '地下ダンジョン B3F に到達する',
     statKey: 'maxFloor',
     targetValue: 3,
     unlockKind: 'relic',
@@ -2066,7 +2079,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_1',
     title: '古竜討伐者',
-    description: 'ボスを討伐してダンジョンを 1回 クリア帰還する',
+    description: 'ボスを討伐して地下ダンジョンを 1回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 1,
     unlockKind: 'relic',
@@ -2078,7 +2091,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_runs_2',
     title: '迷宮への挑戦',
-    description: 'ダンジョンへ累計 2回 出撃する',
+    description: '地下ダンジョンへ累計 2回 出撃する',
     statKey: 'totalRuns',
     targetValue: 2,
     unlockKind: 'relic',
@@ -2090,7 +2103,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_runs_5',
     title: '歴戦の冒険者',
-    description: 'ダンジョンへ累計 5回 出撃する',
+    description: '地下ダンジョンへ累計 5回 出撃する',
     statKey: 'totalRuns',
     targetValue: 5,
     unlockKind: 'relic',
@@ -2102,7 +2115,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_runs_10',
     title: '不屈の探索者',
-    description: 'ダンジョンへ累計 10回 出撃する',
+    description: '地下ダンジョンへ累計 10回 出撃する',
     statKey: 'totalRuns',
     targetValue: 10,
     unlockKind: 'relic',
@@ -2198,7 +2211,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_floor_5',
     title: '節目の踏破',
-    description: 'ダンジョン Floor 5 に到達する',
+    description: '地下ダンジョン B5F に到達する',
     statKey: 'maxFloor',
     targetValue: 5,
     unlockKind: 'relic',
@@ -2210,7 +2223,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_floor_10',
     title: '深層迷宮の踏破者',
-    description: 'ダンジョン Floor 10 に到達する',
+    description: '地下ダンジョン B10F に到達する',
     statKey: 'maxFloor',
     targetValue: 10,
     unlockKind: 'relic',
@@ -2222,7 +2235,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_3',
     title: '伝説の英雄譚',
-    description: 'ボスを討伐してダンジョンを累計 3回 クリア帰還する',
+    description: 'ボスを討伐して地下ダンジョンを累計 3回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 3,
     unlockKind: 'skill',
@@ -2236,7 +2249,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_floor_1',
     title: '迷宮への第一関門',
-    description: 'Floor 1 の戦闘をクリアする',
+    description: 'B1F の戦闘をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 1,
     unlockKind: 'milestone',
@@ -2248,133 +2261,133 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_floor_5',
     title: '迷宮中層突破',
-    description: 'Floor 5 をクリアする',
+    description: 'B5F をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 5,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '5Fクリア記念魔石',
-    unlockEffectDesc: 'Floor 5 を突破した証として魔石を獲得！',
+    unlockName: 'B5Fクリア記念魔石',
+    unlockEffectDesc: 'B5F を突破した証として魔石を獲得！',
     rewardGems: 10,
   },
   {
     id: 'ach_clear_floor_10',
     title: '古竜の試練突破',
-    description: 'Floor 10（ボス階層）をクリアする',
+    description: 'B10F（ボス階層）をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 10,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '10Fクリア記念魔石',
-    unlockEffectDesc: '最初のボス階層（Floor 10）の古竜を撃破した栄誉の報酬！',
+    unlockName: 'B10Fクリア記念魔石',
+    unlockEffectDesc: '最初のボス階層（B10F）の古竜を撃破した栄誉の報酬！',
     rewardGems: 20,
   },
   {
     id: 'ach_clear_floor_15',
-    title: '蒼穹の踏破者',
-    description: 'Floor 15 をクリアする',
+    title: '深蒼の踏破者',
+    description: 'B15F をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 15,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '15Fクリア記念魔石',
+    unlockName: 'B15Fクリア記念魔石',
     unlockEffectDesc: '幾多の強敵を乗り越えた冒険者への大報酬！',
     rewardGems: 30,
   },
   {
     id: 'ach_clear_floor_20',
     title: '星海を渡る者',
-    description: 'Floor 20（深層ボス階層）をクリアする',
+    description: 'B20F（深層ボス階層）をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 20,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '20Fクリア記念魔石',
-    unlockEffectDesc: 'Floor 20 クリア達成の栄冠！魔石を獲得！',
+    unlockName: 'B20Fクリア記念魔石',
+    unlockEffectDesc: 'B20F クリア達成の栄冠！魔石を獲得！',
     rewardGems: 45,
   },
   {
     id: 'ach_clear_floor_30',
     title: '刻を越える覇者',
-    description: 'Floor 30 をクリアする',
+    description: 'B30F をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 30,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '30Fクリア記念魔石',
-    unlockEffectDesc: '絶え間ない適応スケーリングを制して Floor 30 を踏破！',
+    unlockName: 'B30Fクリア記念魔石',
+    unlockEffectDesc: '絶え間ない適応スケーリングを制して B30F を踏破！',
     rewardGems: 70,
   },
   {
     id: 'ach_clear_floor_50',
     title: '永劫の迷宮王',
-    description: 'Floor 50 をクリアする',
+    description: 'B50F をクリアする',
     statKey: 'maxClearedFloor',
     targetValue: 50,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '50Fクリア記念魔石',
-    unlockEffectDesc: '前人未踏の Floor 50 クリアを達成した頂点の証！',
+    unlockName: 'B50Fクリア記念魔石',
+    unlockEffectDesc: '前人未踏の B50F クリアを達成した最深域の証！',
     rewardGems: 120,
   },
   {
     id: 'ach_floor_15',
     title: '未知なる領域',
-    description: 'ダンジョン Floor 15 に到達する',
+    description: '地下ダンジョン B15F に到達する',
     statKey: 'maxFloor',
     targetValue: 15,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '15F到達ボーナス魔石',
+    unlockName: 'B15F到達ボーナス魔石',
     unlockEffectDesc: 'さらなる深層へ足を踏み入れた探求者の褒賞。',
     rewardGems: 18,
   },
   {
     id: 'ach_floor_20',
     title: '深淵の最前線',
-    description: 'ダンジョン Floor 20 に到達する',
+    description: '地下ダンジョン B20F に到達する',
     statKey: 'maxFloor',
     targetValue: 20,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '20F到達ボーナス魔石',
-    unlockEffectDesc: 'Floor 20 到達達成の特別ボーナス！',
+    unlockName: 'B20F到達ボーナス魔石',
+    unlockEffectDesc: 'B20F 到達達成の特別ボーナス！',
     rewardGems: 28,
   },
   {
     id: 'ach_floor_30',
     title: '時空の境界線',
-    description: 'ダンジョン Floor 30 に到達する',
+    description: '地下ダンジョン B30F に到達する',
     statKey: 'maxFloor',
     targetValue: 30,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '30F到達ボーナス魔石',
-    unlockEffectDesc: 'Floor 30 到達達成の特別ボーナス！',
+    unlockName: 'B30F到達ボーナス魔石',
+    unlockEffectDesc: 'B30F 到達達成の特別ボーナス！',
     rewardGems: 48,
   },
   {
     id: 'ach_floor_50',
     title: '迷宮の神域',
-    description: 'ダンジョン Floor 50 に到達する',
+    description: '地下ダンジョン B50F に到達する',
     statKey: 'maxFloor',
     targetValue: 50,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '50F到達ボーナス魔石',
-    unlockEffectDesc: 'Floor 50 到達達成の大褒賞！',
+    unlockName: 'B50F到達ボーナス魔石',
+    unlockEffectDesc: 'B50F 到達達成の大褒賞！',
     rewardGems: 90,
   },
   {
     id: 'ach_floor_100',
-    title: '百階層の伝説',
-    description: 'ダンジョン Floor 100 に到達する',
+    title: '地下百階層の伝説',
+    description: '地下ダンジョン B100F に到達する',
     statKey: 'maxFloor',
     targetValue: 100,
     unlockKind: 'milestone',
     unlockId: null,
-    unlockName: '100F到達伝説魔石',
-    unlockEffectDesc: 'Floor 100 到達という偉業に対する貴重な魔石！',
+    unlockName: 'B100F到達伝説魔石',
+    unlockEffectDesc: 'B100F 到達という偉業に対する貴重な魔石！',
     rewardGems: 200,
   },
   {
@@ -2608,7 +2621,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_5',
     title: '常勝の凱旋者',
-    description: 'ボスを討伐してダンジョンを累計 5回 クリア帰還する',
+    description: 'ボスを討伐して地下ダンジョンを累計 5回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 5,
     unlockKind: 'milestone',
@@ -2620,7 +2633,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_10',
     title: '迷宮攻略の達人',
-    description: 'ボスを討伐してダンジョンを累計 10回 クリア帰還する',
+    description: 'ボスを討伐して地下ダンジョンを累計 10回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 10,
     unlockKind: 'milestone',
@@ -2632,7 +2645,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_25',
     title: '不敗の征覇王',
-    description: 'ボスを討伐してダンジョンを累計 25回 クリア帰還する',
+    description: 'ボスを討伐して地下ダンジョンを累計 25回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 25,
     unlockKind: 'milestone',
@@ -2644,7 +2657,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_clear_50',
     title: '永遠なる栄光の語り部',
-    description: 'ボスを討伐してダンジョンを累計 50回 クリア帰還する',
+    description: 'ボスを討伐して地下ダンジョンを累計 50回 クリア帰還する',
     statKey: 'totalClears',
     targetValue: 50,
     unlockKind: 'milestone',
@@ -2692,7 +2705,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_runs_25',
     title: '熟達の迷宮案内人',
-    description: 'ダンジョンへ累計 25回 出撃する',
+    description: '地下ダンジョンへ累計 25回 出撃する',
     statKey: 'totalRuns',
     targetValue: 25,
     unlockKind: 'milestone',
@@ -2704,7 +2717,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_runs_50',
     title: '迷宮を家とする者',
-    description: 'ダンジョンへ累計 50回 出撃する',
+    description: '地下ダンジョンへ累計 50回 出撃する',
     statKey: 'totalRuns',
     targetValue: 50,
     unlockKind: 'milestone',
@@ -2716,7 +2729,7 @@ export const ACHIEVEMENTS = [
   {
     id: 'ach_runs_100',
     title: '百戦往還の冒険王',
-    description: 'ダンジョンへ累計 100回 出撃する',
+    description: '地下ダンジョンへ累計 100回 出撃する',
     statKey: 'totalRuns',
     targetValue: 100,
     unlockKind: 'milestone',
@@ -2918,6 +2931,15 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.1.6',
+    title: '地下ダンジョン表記統一＆ボス前8フロア戻り機能を追加',
+    items: [
+      'ボス部屋前イベント（旅の商人・宝箱部屋）でボス部屋へ挑む前に、8フロア前（B9F時はB1F、B19F時はB11F、B29F時はB21F）へ戻って再探索できる選択肢を追加しました。',
+      '8フロア前へ戻った際も、獲得済みのレリック・習得スキル・所持消費アイテム・討伐成長などはすべて保持されたまま、ビルドを整えて改めてボス戦へ挑めます（マルチプレイでは全員の買い物・開封完了後に多数決・同数時はホスト選択で進行先が決まります）。',
+      'ダンジョン全体のフロア概念を地下ダンジョンへ統一し、フロア表記を B1F / B9F / B10F のような地下表記へ統一しました。',
+    ],
+  },
   {
     version: '1.1.5',
     title: 'ゲームスピード「超速」を追加',

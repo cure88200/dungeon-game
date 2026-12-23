@@ -16,12 +16,13 @@ import {
   QUICK_REACTIONS,
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
-} from './data.js?v=1.1.5';
+  formatFloorLabel,
+} from './data.js?v=1.1.6';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.5';
+} from './emojis.js?v=1.1.6';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -54,7 +55,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.5';
+} from './storage.js?v=1.1.6';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -84,18 +85,20 @@ import {
   getAvailableRunGems,
   computePlayerFinalGems,
   computeUnitGemBonusRatio,
+  getPreBossBacktrackFloor,
   buyPreBossMerchantItem,
   getMerchantOfferCurrentPrice,
   openPreBossChest,
   finishPreBossEvent,
+  backtrackFromPreBossEvent,
   resolveProxyPendingPhases,
   findRejoinParticipantIndex,
   remapClientIdInRunState,
   ensureBattleStateResumable,
   resolveEnemyTimelineLetters,
-} from './battle.js?v=1.1.5';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.5';
-import { sound } from './audio.js?v=1.1.5';
+} from './battle.js?v=1.1.6';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.6';
+import { sound } from './audio.js?v=1.1.6';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -707,7 +710,7 @@ function renderLobbyResumeBanner() {
 
   if (badgeEl) badgeEl.textContent = meta.modeLabel;
   if (titleEl) {
-    titleEl.textContent = `💾 中断中のランデータ（Floor ${meta.floor} ・ ${meta.diffLabel} ・ ${meta.phaseLabel}）`;
+    titleEl.textContent = `💾 中断中のランデータ（${formatFloorLabel(meta.floor)} ・ ${meta.diffLabel} ・ ${meta.phaseLabel}）`;
   }
   if (metaEl) {
     metaEl.textContent = `${meta.partyLabel} ／ HP ${meta.hpText} ／ 撃破 ${meta.kills}体 ／ 保存: ${meta.savedAtText}`;
@@ -732,8 +735,8 @@ function openResumeRunModal(saved) {
   if (mainEl) {
     mainEl.textContent =
       saved.mode === 'guest'
-        ? `前回のマルチ探索（ルーム [${saved.roomCode}] / Floor ${meta.floor}）へ再合流しますか？`
-        : `保存済みのラン（Floor ${meta.floor} ・ ${meta.diffLabel}）を続きから再開しますか？`;
+        ? `前回のマルチ探索（ルーム [${saved.roomCode}] / ${formatFloorLabel(meta.floor)}）へ再合流しますか？`
+        : `保存済みのラン（${formatFloorLabel(meta.floor)} ・ ${meta.diffLabel}）を続きから再開しますか？`;
   }
 
   if (summaryEl) {
@@ -744,7 +747,7 @@ function openResumeRunModal(saved) {
       </div>
       <div class="resume-summary-row">
         <span class="resume-summary-label">進行状況</span>
-        <span class="resume-summary-value">Floor ${meta.floor} / ${escapeHtml(meta.diffLabel)}（${escapeHtml(meta.phaseLabel)}）</span>
+        <span class="resume-summary-value">${formatFloorLabel(meta.floor)} / ${escapeHtml(meta.diffLabel)}（${escapeHtml(meta.phaseLabel)}）</span>
       </div>
       <div class="resume-summary-row">
         <span class="resume-summary-label">パーティ</span>
@@ -841,7 +844,7 @@ function insertResumeRunLogSeparator(state) {
   const diff = DIFFICULTIES[state.difficultyId || state.difficulty] || DIFFICULTIES.normal;
   const divider = document.createElement('div');
   divider.className = 'feed-run-divider';
-  divider.textContent = `━━ 中断ラン再開 [${diff?.label || 'NORMAL'}] Floor ${Number(state.floor) || 1} ━━`;
+  divider.textContent = `━━ 中断ラン再開 [${diff?.label || 'NORMAL'}] ${formatFloorLabel(Number(state.floor) || 1)} ━━`;
   feed.appendChild(divider);
   trimAndScrollFeed(feed);
 }
@@ -995,7 +998,7 @@ async function resumeSavedActiveRun() {
     onHostGameStateUpdated();
     showToast(
       '💾 ラン再開',
-      `Floor ${restoredState.floor}（${restoredState.difficultyLabel || 'NORMAL'}）から再開しました！`,
+      `${formatFloorLabel(restoredState.floor)}（${restoredState.difficultyLabel || 'NORMAL'}）から再開しました！`,
       false,
       3200
     );
@@ -1211,6 +1214,10 @@ function bindUIEvents() {
       const retreatModal = $('modal-retreat-confirm');
       if (retreatModal && !retreatModal.classList.contains('hidden')) {
         closeRetreatConfirmModal();
+      }
+      const backtrackModal = $('modal-backtrack-confirm');
+      if (backtrackModal && !backtrackModal.classList.contains('hidden')) {
+        closeBacktrackConfirmModal();
       }
       const kickModal = $('modal-kick-confirm');
       if (kickModal && !kickModal.classList.contains('hidden')) {
@@ -1501,11 +1508,37 @@ function bindUIEvents() {
     triggerContinueDecision('continue');
   });
 
-  // ボス部屋前イベント：ボス部屋へ進むボタン
+  // ボス部屋前イベント：ボス部屋へ進む ／ 8フロア前へ戻るボタン
   $('btn-pre-boss-proceed').addEventListener('click', () => {
     sound.play('click');
     sound.haptic('tap');
     triggerPreBossProceed();
+  });
+
+  $('btn-pre-boss-backtrack')?.addEventListener('click', () => {
+    sound.play('click');
+    sound.haptic('tap');
+    openBacktrackConfirmModal();
+  });
+
+  $('btn-close-backtrack-modal')?.addEventListener('click', () => {
+    sound.play('click');
+    closeBacktrackConfirmModal();
+  });
+
+  $('btn-cancel-backtrack')?.addEventListener('click', () => {
+    sound.play('click');
+    closeBacktrackConfirmModal();
+  });
+
+  $('btn-confirm-backtrack')?.addEventListener('click', () => {
+    executeConfirmedPreBossBacktrack();
+  });
+
+  $('modal-backtrack-confirm')?.addEventListener('click', (e) => {
+    if (e.target === $('modal-backtrack-confirm')) {
+      closeBacktrackConfirmModal();
+    }
   });
 
   // リザルトからロビーへ帰還
@@ -1673,7 +1706,7 @@ function insertNewRunLogSeparator(state) {
   const diff = DIFFICULTIES[state?.difficulty] || DIFFICULTIES.normal;
   const divider = document.createElement('div');
   divider.className = 'feed-run-divider';
-  divider.textContent = `━━ 新規探索開始 [${diff?.label || 'NORMAL'}] Floor ${Number(state?.floor) || 1} ━━`;
+  divider.textContent = `━━ 新規探索開始 [${diff?.label || 'NORMAL'}] ${formatFloorLabel(Number(state?.floor) || 1)} ━━`;
   feed.appendChild(divider);
   trimAndScrollFeed(feed);
 }
@@ -1689,7 +1722,7 @@ function triggerBossCutin(state) {
   const bossSubEl = $('boss-cutin-sub');
   const mainName = bosses.length > 0 ? bosses.map((b) => `${b.avatar || '👹'} ${b.name}`).join(' ＆ ') : '強力な守護者';
   if (bossTitleEl) {
-    bossTitleEl.textContent = `Floor ${state.floor} BOSS BATTLE`;
+    bossTitleEl.textContent = `${formatFloorLabel(state.floor)} BOSS BATTLE`;
   }
   if (bossSubEl) {
     bossSubEl.textContent = `${mainName} が立ちはだかる！`;
@@ -1764,7 +1797,7 @@ function triggerFloorHealPopups(state) {
     if (unitEl && h.heal > 0) {
       spawnFloatingText(
         unitEl,
-        `+${h.heal} 階クリア回復${h.revived ? ' (蘇生)' : ''}`,
+        `+${h.heal} 階層突破回復${h.revived ? ' (蘇生)' : ''}`,
         'pop-heal'
       );
     }
@@ -1812,6 +1845,77 @@ function executeConfirmedRetreat() {
     appState.potionGlowAlert = false;
     onHostGameStateUpdated();
   }
+}
+
+/**
+ * ボス前イベント：8フロア前へ戻る確認モーダルを開く
+ */
+function openBacktrackConfirmModal() {
+  const modal = $('modal-backtrack-confirm');
+  const state = appState.gameState;
+  const ev = state?.preBossEvent;
+  if (!modal || !state || state.phase !== 'pre_boss_event' || !ev) return;
+
+  const fromFloor = Math.max(1, Number(ev.fromFloor) || Number(state.floor) || 1);
+  const nextFloor = Math.max(1, Number(ev.nextFloor) || fromFloor + 1);
+  const backtrackFloor =
+    Number.isFinite(Number(ev.backtrackFloor)) && Number(ev.backtrackFloor) >= 1
+      ? Math.floor(Number(ev.backtrackFloor))
+      : getPreBossBacktrackFloor(fromFloor);
+  if (backtrackFloor >= fromFloor) return;
+
+  const humanPlayers = (state.players || []).filter((p) => p && !p.isSummon);
+  const nextLabel = formatFloorLabel(nextFloor);
+  const backtrackLabel = formatFloorLabel(backtrackFloor);
+
+  const titleEl = $('backtrack-modal-title');
+  const mainEl = $('backtrack-confirm-main');
+  const descEl = $('backtrack-confirm-desc');
+  const warnEl = $('backtrack-confirm-warn');
+  const confirmBtn = $('btn-confirm-backtrack');
+
+  if (titleEl) {
+    titleEl.textContent = `↩️ ${backtrackLabel} へ戻る確認`;
+  }
+  if (mainEl) {
+    mainEl.textContent = `${nextLabel} のボス部屋へ挑まず、8フロア前の ${backtrackLabel} へ戻って再探索しますか？`;
+  }
+  if (descEl) {
+    descEl.textContent =
+      '現在所持しているレリック・習得スキル・消費アイテム・獲得魔石はすべて保持されます（階層移動回復が発生し、状態異常・バフ・スキルCTはリセットされます）。';
+  }
+  if (warnEl) {
+    const unopenedChest = ev.kind === 'chest' && !ev.resultsByPlayer?.[clientId];
+    if (unopenedChest) {
+      warnEl.textContent =
+        '⚠️ まだ宝箱を開けていません！このまま戻ると、この部屋の宝箱は開けられなくなります。';
+      warnEl.classList.remove('hidden');
+    } else if (humanPlayers.length > 1) {
+      warnEl.textContent =
+        '👥 マルチプレイでは全員の準備完了後に多数決（同数はホスト優先）で移動先が決まります。';
+      warnEl.classList.remove('hidden');
+    } else {
+      warnEl.textContent = '';
+      warnEl.classList.add('hidden');
+    }
+  }
+  if (confirmBtn) {
+    confirmBtn.textContent = `↩️ ${backtrackLabel}へ戻る`;
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeBacktrackConfirmModal() {
+  const modal = $('modal-backtrack-confirm');
+  if (modal) modal.classList.add('hidden');
+}
+
+function executeConfirmedPreBossBacktrack() {
+  closeBacktrackConfirmModal();
+  sound.play('click');
+  sound.haptic('tap');
+  triggerPreBossBacktrack();
 }
 
 /**
@@ -2552,7 +2656,7 @@ function handleHostReceiveMessage(senderClientId, msg) {
         sound.play('chat');
         const joinText =
           isInDungeon && appState.gameState.phase !== 'result'
-            ? `🚪 ${guestEntry.name} さんが探索中(Floor ${appState.gameState.floor})のパーティに途中参加しました！`
+            ? `🚪 ${guestEntry.name} さんが探索中(${formatFloorLabel(appState.gameState.floor)})のパーティに途中参加しました！`
             : `🎉 ${guestEntry.name} さんがルームに参加しました！`;
         appendFeedItem(joinText, 'system');
         net.broadcastToGuests({
@@ -2765,7 +2869,23 @@ function handleHostReceiveMessage(senderClientId, msg) {
 
     case 'PRE_BOSS_PROCEED': {
       if (!appState.gameState) return;
-      const res = finishPreBossEvent(appState.gameState, senderClientId);
+      const choice = payload?.choice === 'backtrack' ? 'backtrack' : 'boss';
+      const res = finishPreBossEvent(appState.gameState, senderClientId, choice, {
+        hostClientId: clientId,
+      });
+      if (res.ok) {
+        const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
+        if (senderM) senderM.proxyControlled = false;
+        onHostGameStateUpdated();
+      }
+      break;
+    }
+
+    case 'PRE_BOSS_BACKTRACK': {
+      if (!appState.gameState) return;
+      const res = backtrackFromPreBossEvent(appState.gameState, senderClientId, {
+        hostClientId: clientId,
+      });
       if (res.ok) {
         const senderM = appState.roomParticipants.find((m) => m.clientId === senderClientId);
         if (senderM) senderM.proxyControlled = false;
@@ -3615,6 +3735,8 @@ function processIncomingGameState(state) {
   if (!state) return;
 
   if (state.floor !== appState.lastObservedFloor) {
+    const prevObservedFloor = appState.lastObservedFloor;
+    const isBacktrackTransition = prevObservedFloor > 0 && state.floor < prevObservedFloor;
     // 階層遷移時は前階層の順番再生が残っていればクリーンアップ
     clearSequencePlayback();
     appState.lastSnapshotUnits = null;
@@ -3623,6 +3745,16 @@ function processIncomingGameState(state) {
     appState.selectedItemId = null;
     appState.lastObservedFloor = state.floor;
     handleStatProgress({ floor: state.floor });
+    if (isBacktrackTransition) {
+      appState.lastBossCutinFloor = 0;
+      sound.play('buff');
+      showToast(
+        `↩️ ${formatFloorLabel(state.floor)} へ戻りました`,
+        `レリック・スキル・アイテムを保持したまま ${formatFloorLabel(state.floor)} から再探索します！`,
+        false,
+        3600
+      );
+    }
     const interval = state.bossInterval || GAME_CONFIG.BOSS_INTERVAL || 10;
     if (
       state.floor % interval === 0 &&
@@ -4031,13 +4163,32 @@ function triggerPreBossProceed() {
   if (!state || state.phase !== 'pre_boss_event' || !state.preBossEvent) return;
 
   if (net.role === 'host' || net.role === 'solo') {
-    const res = finishPreBossEvent(state, clientId);
+    const res = finishPreBossEvent(state, clientId, 'boss', { hostClientId: clientId });
     if (res.ok) {
       onHostGameStateUpdated();
     }
   } else if (net.role === 'guest') {
     net.sendToHost({
       type: 'PRE_BOSS_PROCEED',
+      payload: { choice: 'boss' },
+    });
+  }
+}
+
+function triggerPreBossBacktrack() {
+  const state = appState.gameState;
+  if (!state || state.phase !== 'pre_boss_event' || !state.preBossEvent) return;
+
+  if (net.role === 'host' || net.role === 'solo') {
+    const res = backtrackFromPreBossEvent(state, clientId, { hostClientId: clientId });
+    if (res.ok) {
+      onHostGameStateUpdated();
+    } else if (res.reason) {
+      showToast('移動不可', res.reason);
+    }
+  } else if (net.role === 'guest') {
+    net.sendToHost({
+      type: 'PRE_BOSS_BACKTRACK',
       payload: {},
     });
   }
@@ -4638,7 +4789,7 @@ function renderDifficultySelector() {
   const isGuest = net.role === 'guest';
   hostHint.textContent = isGuest
     ? 'マルチプレイの難易度はホストが決定します'
-    : '10階層ごとにボス登場 ／ 倒すごとにクリア帰還か深層続行かを選択できます';
+    : '地下10階層ごとにボス登場 ／ 倒すごとにクリア帰還かさらに深層へ潜るか選択できます';
 
   for (const diff of Object.values(DIFFICULTIES)) {
     const isSelected = diff.id === appState.selectedDifficulty;
@@ -4684,7 +4835,7 @@ function renderDifficultySelector() {
 
   const launchBtn = $('btn-launch-coop');
   if (launchBtn) {
-    launchBtn.textContent = `このメンバーでダンジョンへ出撃！（${curDiff.label}・${curDiff.bossInterval}F毎ボス） →`;
+    launchBtn.textContent = `このメンバーで地下ダンジョンへ出撃！（${curDiff.label}・地下${curDiff.bossInterval}階層毎ボス） →`;
   }
 }
 
@@ -4915,8 +5066,8 @@ function renderAchievementsAndCodexTab() {
   $('lifetime-stats-bar').innerHTML = `
     <span class="stat-pill">出撃回数<strong>${s.totalRuns || 0}回</strong></span>
     <span class="stat-pill">累計撃破数<strong>${(s.totalKills || 0).toLocaleString()}体</strong></span>
-    <span class="stat-pill">最高クリア階層<strong>Floor ${s.maxClearedFloor || 0}</strong></span>
-    <span class="stat-pill">最高到達階層<strong>Floor ${s.maxFloor || 0}</strong></span>
+    <span class="stat-pill">最高クリア階層<strong>${escapeHtml(formatFloorLabel(s.maxClearedFloor || 0, '未クリア'))}</strong></span>
+    <span class="stat-pill">最高到達階層<strong>${escapeHtml(formatFloorLabel(s.maxFloor || 0, '未到達'))}</strong></span>
     <span class="stat-pill">最大ダメージ<strong>${(s.maxSingleDamage || 0).toLocaleString()}</strong></span>
     <span class="stat-pill">特殊スキル使用<strong>${(s.totalSkillsUsed || 0).toLocaleString()}回</strong></span>
     <span class="stat-pill">累計与ダメージ<strong>${(s.totalDamage || 0).toLocaleString()}</strong></span>
@@ -5673,8 +5824,8 @@ function renderBattleUI(stateOverride = null, options = {}) {
   const nextBossFloor = Math.ceil(state.floor / interval) * interval;
   const floorBadge = $('battle-floor-badge');
   floorBadge.textContent = isBossFloor
-    ? `BOSS FLOOR ${state.floor}`
-    : `FLOOR ${state.floor} (ボス ${nextBossFloor}F)`;
+    ? `BOSS ${formatFloorLabel(state.floor)}`
+    : `${formatFloorLabel(state.floor)} (ボス ${formatFloorLabel(nextBossFloor)})`;
   floorBadge.classList.toggle('is-boss-floor', isBossFloor);
   $('battle-turn-badge').textContent = `Turn ${state.turnCount}`;
 
@@ -5845,7 +5996,7 @@ function renderBattleUI(stateOverride = null, options = {}) {
   $('overlay-pre-boss-event').classList.toggle('hidden', !isPreBossActive);
   document.body.classList.toggle('reward-chat-open', isRewardActive || isPreBossActive);
   if (isRewardActive) {
-    const rwKey = `${state.runId || 'run'}:${state.floor}`;
+    const rwKey = `${state.runId || 'run'}:${state.floor}:${state.backtrackCount || 0}`;
     if (appState.lastRewardOpenedKey !== rwKey) {
       appState.lastRewardOpenedKey = rwKey;
       const commAcc = $('acc-comm');
@@ -5854,13 +6005,15 @@ function renderBattleUI(stateOverride = null, options = {}) {
     renderRewardOverlay(state);
   }
   if (isPreBossActive) {
-    const preKey = `${state.runId || 'run'}:${state.floor}:${state.preBossEvent?.kind || 'event'}`;
+    const preKey = `${state.runId || 'run'}:${state.floor}:${state.preBossEvent?.kind || 'event'}:${state.backtrackCount || 0}`;
     if (appState.lastPreBossOpenedKey !== preKey) {
       appState.lastPreBossOpenedKey = preKey;
       const commAcc = $('acc-comm');
       if (commAcc) commAcc.open = true;
     }
     renderPreBossEventOverlay(state);
+  } else {
+    closeBacktrackConfirmModal();
   }
 
   $('overlay-continue').classList.toggle(
@@ -6972,18 +7125,18 @@ function renderRewardOverlay(state) {
       ? `BOSS RARE DROP! ・ 追いつき 1/${myTotalPicks}`
       : `BATTLE CLEAR ・ 追いつき 1/${myTotalPicks}`;
     $('reward-title').textContent = isBossDrop
-      ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ目を選択（✨追いつきで計${myTotalPicks}回獲得）`
-      : `Floor ${state.floor} 突破報酬：1つ目を選択（✨追いつきボーナスで計${myTotalPicks}回獲得！）`;
+      ? `${formatFloorLabel(state.floor)} ボス討伐レアドロップ！ 1つ目を選択（✨追いつきで計${myTotalPicks}回獲得）`
+      : `${formatFloorLabel(state.floor)} 突破報酬：1つ目を選択（✨追いつきボーナスで計${myTotalPicks}回獲得！）`;
     $('reward-sub').textContent =
       `報酬受取数（現在 ${myRewardCnt}回）がパーティ内最大より少ないため、この後に追加レリックをもう1つ選べます！`;
   } else {
     $('reward-kicker').textContent = isBossDrop ? 'BOSS RARE DROP!' : 'BATTLE CLEAR';
     $('reward-title').textContent = isBossDrop
-      ? `Floor ${state.floor} ボス討伐レアドロップ！ 1つ選んで獲得しよう`
-      : `Floor ${state.floor} 突破報酬：1つ選んで取得してください`;
+      ? `${formatFloorLabel(state.floor)} ボス討伐レアドロップ！ 1つ選んで獲得しよう`
+      : `${formatFloorLabel(state.floor)} 突破報酬：1つ選んで取得してください`;
     $('reward-sub').textContent = isBossDrop
       ? '獲得後、「クリアして帰還する」か「さらに深層へ潜る」か選択できます（下のチャットで相談・共有が可能です）'
-      : '全員が選択を完了すると次の階層へ進みます（下のチャット欄で相談やリアクションが可能です）';
+      : '全員が選択を完了すると次の地下階層へ下ります（下のチャット欄で相談やリアクションが可能です）';
   }
 
   const cardsGrid = $('reward-cards-grid');
@@ -7084,12 +7237,21 @@ function renderPreBossEventOverlay(state) {
   const availGems = getAvailableRunGems(state, clientId);
   const spentGems = Math.max(0, Math.floor(Number(state.playerRunGemsSpent?.[clientId]) || 0));
   const isDone = Boolean(ev.completedPlayers?.[clientId]);
-  const nextFloor = Math.max(1, Number(ev.nextFloor) || Number(state.floor) + 1);
+  const fromFloor = Math.max(1, Number(ev.fromFloor) || Number(state.floor) || 1);
+  const nextFloor = Math.max(1, Number(ev.nextFloor) || fromFloor + 1);
+  const backtrackFloor =
+    Number.isFinite(Number(ev.backtrackFloor)) && Number(ev.backtrackFloor) >= 1
+      ? Math.floor(Number(ev.backtrackFloor))
+      : getPreBossBacktrackFloor(fromFloor);
+  const canBacktrack = backtrackFloor < fromFloor;
+  const nextFloorLabel = formatFloorLabel(nextFloor);
+  const backtrackFloorLabel = formatFloorLabel(backtrackFloor);
+  const myDecision = ev.decisionsByPlayer?.[clientId] || (isDone ? 'boss' : null);
 
   $('pre-boss-kicker').textContent = isMerchant
     ? 'PRE-BOSS MERCHANT'
     : 'PRE-BOSS TREASURE ROOM';
-  $('pre-boss-title').textContent = `Floor ${nextFloor} ボス部屋前：${ev.title}`;
+  $('pre-boss-title').textContent = `${nextFloorLabel} ボス部屋前：${ev.title}`;
   $('pre-boss-sub').textContent = ev.description || '';
   $('pre-boss-gems-pill').textContent =
     spentGems > 0
@@ -7102,6 +7264,8 @@ function renderPreBossEventOverlay(state) {
   banner.classList.add('hidden');
   banner.classList.remove('is-empty');
   banner.innerHTML = '';
+
+  const myResult = !isMerchant ? ev.resultsByPlayer?.[clientId] || null : null;
 
   if (isMerchant) {
     (ev.offers || []).forEach((offer, idx) => {
@@ -7176,15 +7340,7 @@ function renderPreBossEventOverlay(state) {
         <p>${boughtText}</p>
       `;
     }
-
-    const proceedBtn = $('btn-pre-boss-proceed');
-    proceedBtn.disabled = isDone;
-    proceedBtn.classList.toggle('is-done', isDone);
-    proceedBtn.textContent = isDone
-      ? '✓ 準備完了・仲間の完了を待機中...'
-      : `⚔️ Floor ${nextFloor} ボス部屋へ進む（買い物完了）`;
   } else {
-    const myResult = ev.resultsByPlayer?.[clientId] || null;
     (ev.chests || []).forEach((chest, idx) => {
       const cost = Math.max(0, Math.floor(Number(chest.cost) || 0));
       const canAfford = availGems >= cost;
@@ -7261,21 +7417,57 @@ function renderPreBossEventOverlay(state) {
         `;
       }
     }
+  }
 
-    const proceedBtn = $('btn-pre-boss-proceed');
-    proceedBtn.disabled = isDone;
+  const votedBoss = isDone && myDecision === 'boss';
+  const votedBacktrack = isDone && myDecision === 'backtrack';
+
+  const proceedBtn = $('btn-pre-boss-proceed');
+  if (proceedBtn) {
+    proceedBtn.disabled = votedBoss;
     proceedBtn.classList.toggle('is-done', isDone);
-    proceedBtn.textContent = isDone
-      ? '✓ 準備完了・仲間の完了を待機中...'
+    proceedBtn.classList.toggle('is-voted', votedBoss);
+    proceedBtn.setAttribute('aria-pressed', String(votedBoss));
+    proceedBtn.textContent = votedBoss
+      ? `✓ ${nextFloorLabel} ボス部屋へ進む（仲間待ち...）`
+      : votedBacktrack
+      ? `⚔️ ${nextFloorLabel} ボス部屋へ変更する`
+      : isMerchant
+      ? `⚔️ ${nextFloorLabel} ボス部屋へ進む（買い物完了）`
       : myResult
-      ? `⚔️ Floor ${nextFloor} ボス部屋へ進む（準備完了）`
-      : `⚔️ 開けずに Floor ${nextFloor} ボス部屋へ進む`;
+      ? `⚔️ ${nextFloorLabel} ボス部屋へ進む（準備完了）`
+      : `⚔️ 開けずに ${nextFloorLabel} ボス部屋へ進む`;
+  }
+
+  const backtrackBtn = $('btn-pre-boss-backtrack');
+  if (backtrackBtn) {
+    backtrackBtn.classList.toggle('hidden', !canBacktrack);
+    backtrackBtn.disabled = !canBacktrack || votedBacktrack;
+    backtrackBtn.classList.toggle('is-done', isDone);
+    backtrackBtn.classList.toggle('is-voted', votedBacktrack);
+    backtrackBtn.setAttribute('aria-pressed', String(votedBacktrack));
+    backtrackBtn.title = `8フロア前の ${backtrackFloorLabel} へ戻ります（所持レリック・習得スキル・消費アイテム保持）`;
+    backtrackBtn.textContent = votedBacktrack
+      ? `✓ ${backtrackFloorLabel}へ戻る（仲間待ち...）`
+      : votedBoss
+      ? `↩️ ${backtrackFloorLabel}へ戻るに変更（レリック保持）`
+      : `↩️ ${backtrackFloorLabel}へ戻る（レリック保持）`;
+  }
+
+  const backtrackHint = $('pre-boss-backtrack-hint');
+  if (backtrackHint) {
+    backtrackHint.classList.toggle('hidden', !canBacktrack);
+    backtrackHint.textContent =
+      humanPlayers.length > 1
+        ? `※ 8階層前（${backtrackFloorLabel}）へ戻ると、所持レリック・習得スキル・消費アイテムを保持したまま再探索できます（マルチ時は全員完了後に多数決・同数はホスト優先）`
+        : `※ 8階層前（${backtrackFloorLabel}）へ戻ると、所持レリック・習得スキル・消費アイテムを保持したまま再探索できます`;
   }
 
   const statusRow = $('pre-boss-party-status');
   statusRow.innerHTML = '';
   for (const p of humanPlayers) {
     const pDone = Boolean(ev.completedPlayers?.[p.clientId]);
+    const pDecision = ev.decisionsByPlayer?.[p.clientId] || (pDone ? 'boss' : null);
     const pChestRes = ev.resultsByPlayer?.[p.clientId];
     const pBoughtCount = (ev.purchasesByPlayer?.[p.clientId] || []).length;
     const wrap = document.createElement('span');
@@ -7285,7 +7477,13 @@ function renderPreBossEventOverlay(state) {
 
     let statusTxt = '準備中...';
     if (pDone) {
-      statusTxt = '✓ 準備完了';
+      if (pDecision === 'backtrack') {
+        statusTxt = `↩️ ${backtrackFloorLabel}へ戻る希望`;
+      } else if (pDecision === 'auto') {
+        statusTxt = '🤖 代理完了（ホスト準拠）';
+      } else {
+        statusTxt = `⚔️ ${nextFloorLabel}ボス挑戦`;
+      }
     } else if (isMerchant && pBoughtCount > 0) {
       statusTxt = `🛒 購入中 (${pBoughtCount}点)`;
     } else if (!isMerchant && pChestRes) {
@@ -7308,13 +7506,13 @@ function renderContinueOverlay(state) {
   const myUnit = state.players.find((p) => !p.isSummon && p.clientId === clientId);
   const estClearGems = computePlayerFinalGems(state, myUnit, 'boss_clear');
 
-  $('continue-title').textContent = `Floor ${state.floor} ボス討伐完了！どうしますか？`;
-  $('continue-deep-desc').textContent = `Floor ${state.floor + 1}〜（次のボスは ${nextBossFloor}F）へ進みます。敵は階層ごとにさらに強くなりますが、より多くの魔石とビルド強化を狙えます（途中自主帰還なら75%、全滅しても50%を持ち帰れます）。`;
+  $('continue-title').textContent = `${formatFloorLabel(state.floor)} ボス討伐完了！どうしますか？`;
+  $('continue-deep-desc').textContent = `${formatFloorLabel(state.floor + 1)}〜（次のボスは ${formatFloorLabel(nextBossFloor)}）へ潜ります。敵は地下階層ごとにさらに強くなりますが、より多くの魔石とビルド強化を狙えます（途中自主帰還なら75%、全滅しても50%を持ち帰れます）。`;
 
   $('continue-summary-grid').innerHTML = `
     <div class="result-stat-box">
       <span>現在到達階層</span>
-      <strong>Floor ${Number(state.floor) || 1}</strong>
+      <strong>${formatFloorLabel(Number(state.floor) || 1)}</strong>
     </div>
     <div class="result-stat-box">
       <span>討伐ボス数</span>
@@ -7397,7 +7595,7 @@ function renderResultOverlay(state, earnedGems) {
     </div>
     <div class="result-stat-box">
       <span>到達階層 / ボス討伐</span>
-      <strong>${Number(sum.reachedFloor) || 1}F / ${Number(sum.bossesDefeated) || 0}体</strong>
+      <strong>${formatFloorLabel(Number(sum.reachedFloor) || 1)} / ${Number(sum.bossesDefeated) || 0}体</strong>
     </div>
     <div class="result-stat-box">
       <span>撃破エネミー数</span>

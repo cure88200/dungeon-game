@@ -11,8 +11,8 @@ import {
   SHOP_ITEMS,
   CONSUMABLE_ITEMS,
   getInitialUnlockedIds,
-} from './data.js?v=1.1.5';
-import { extractSingleEmoji } from './emojis.js?v=1.1.5';
+} from './data.js?v=1.1.6';
+import { extractSingleEmoji } from './emojis.js?v=1.1.6';
 
 const SAVE_STORAGE_KEY = 'yuru_rogue_save_v1';
 const SESSION_CLIENT_KEY = 'yuru_rogue_client_id_v1';
@@ -488,7 +488,7 @@ export function purchasePotionPack() {
   return purchaseShopItem('potion_pack');
 }
 
-/** ダンジョン出撃時に拠点ストックから各消費アイテムを最大持込数(各種3個)まで引き落とす */
+/** 地下ダンジョン出撃時に拠点ストックから各消費アイテムを最大持込数(各種3個)まで引き落とす */
 export function consumeRunEntryItems(carryOverrideMap = null) {
   const save = loadSaveData();
   save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
@@ -516,7 +516,7 @@ export function consumeRunEntryItems(carryOverrideMap = null) {
   return { brought, save: loadSaveData() };
 }
 
-/** ダンジョン出撃時に拠点ストックから最大 maxCarry 個までポーションを引き落とす（後方互換） */
+/** 地下ダンジョン出撃時に拠点ストックから最大 maxCarry 個までポーションを引き落とす（後方互換） */
 export function consumeRunEntryPotions(maxCarry = 3) {
   const save = loadSaveData();
   save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
@@ -531,7 +531,7 @@ export function consumeRunEntryPotions(maxCarry = 3) {
   return { brought, save: loadSaveData() };
 }
 
-/** ダンジョン帰還・終了時に未使用の消費アイテム群を拠点ストックへ返却・保存する */
+/** 地下ダンジョン帰還・終了時に未使用の消費アイテム群を拠点ストックへ返却・保存する */
 export function returnUnusedItemsToStock(remainingItems = {}) {
   const save = loadSaveData();
   save.itemStocks = sanitizeItemStocks(save.itemStocks, save.potionStock);
@@ -552,7 +552,7 @@ export function returnUnusedItemsToStock(remainingItems = {}) {
   return save;
 }
 
-/** ダンジョン帰還・終了時に未使用のポーションを拠点ストックへ返却する（後方互換） */
+/** 地下ダンジョン帰還・終了時に未使用のポーションを拠点ストックへ返却する（後方互換） */
 export function returnUnusedPotionsToStock(remainingCount = 0) {
   return returnUnusedItemsToStock({ potion: remainingCount });
 }

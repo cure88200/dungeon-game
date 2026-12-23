@@ -4764,19 +4764,67 @@ body.reward-chat-open .command-card {
 
 .pre-boss-action-bar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  margin-bottom: 0.85rem;
+  align-items: stretch;
+  gap: 0.65rem;
+  margin-bottom: 0.55rem;
 }
 
-.btn-pre-boss-proceed {
-  min-width: min(100%, 290px);
-  padding: 0.72rem 1.25rem;
-  font-size: 0.95rem;
+.btn-pre-boss-proceed,
+.btn-pre-boss-backtrack {
+  flex: 1 1 240px;
+  min-width: min(100%, 240px);
+  max-width: 100%;
+  padding: 0.72rem 1.15rem;
+  font-size: 0.94rem;
   font-weight: 800;
 }
 
-.btn-pre-boss-proceed.is-done {
-  opacity: 0.82;
+.btn-pre-boss-backtrack {
+  border: 2px dashed var(--border-emphasis);
+  background: var(--bg-subtle);
+  color: var(--fg-emphasis);
+}
+
+.btn-pre-boss-backtrack:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-emphasis);
+  outline: 2px solid var(--border-emphasis);
+  outline-offset: 2px;
+}
+
+.btn-pre-boss-proceed.is-done,
+.btn-pre-boss-backtrack.is-done {
+  opacity: 0.88;
+}
+
+.btn-pre-boss-proceed.is-voted,
+.btn-pre-boss-backtrack.is-voted {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border: 2px solid var(--fg-emphasis);
+  outline: 2px solid var(--border-emphasis);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+.pre-boss-backtrack-hint {
+  margin: 0 0 0.85rem;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+  line-height: 1.45;
+}
+
+.backtrack-confirm-warn {
+  margin-top: 0.45rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border-emphasis);
+  background: var(--bg-inset);
+  color: var(--fg-emphasis);
+  font-weight: 700;
 }
 
 /* =========================================================
