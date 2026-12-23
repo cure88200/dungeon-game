@@ -5211,4 +5211,538 @@ body.reward-chat-open .command-card {
   }
 }
 
+/* =========================================================
+   実験的隠しUIスタイル: Monochrome Neubrutalism (Dark HC / Light HC モノトーン維持)
+   チャットで "Neubrutalism" 送信時に data-ui-style="neubrutalism" で切替
+   - 既存のモノトーン配色（GitHub High Contrast）を維持
+   - パネルの角とシャドウの角の隙間を 0.5px 刻みの押し出しシャドウで完全に埋める
+   ========================================================= */
+[data-ui-style='neubrutalism'] {
+  --radius-lg: 0px;
+  --radius-md: 0px;
+  --radius-sm: 0px;
 
+  --nb-line: #f0f3f6;
+  --nb-line-subtle: #8b949e;
+  --nb-shadow: #d0d7de;
+  --nb-shadow-strong: #ffffff;
+  --nb-shadow-subtle: #8b949e;
+  --nb-shadow-inverted: #7a828e;
+
+  --nb-extrude-2:
+    0.5px 0.5px 0 var(--nb-shadow-subtle),
+    1px 1px 0 var(--nb-shadow-subtle),
+    1.5px 1.5px 0 var(--nb-shadow-subtle),
+    2px 2px 0 var(--nb-shadow-subtle);
+  --nb-extrude-3:
+    0.5px 0.5px 0 var(--nb-shadow-subtle),
+    1px 1px 0 var(--nb-shadow-subtle),
+    1.5px 1.5px 0 var(--nb-shadow-subtle),
+    2px 2px 0 var(--nb-shadow-subtle),
+    2.5px 2.5px 0 var(--nb-shadow-subtle),
+    3px 3px 0 var(--nb-shadow-subtle);
+  --nb-extrude-4:
+    0.5px 0.5px 0 var(--nb-shadow),
+    1px 1px 0 var(--nb-shadow),
+    1.5px 1.5px 0 var(--nb-shadow),
+    2px 2px 0 var(--nb-shadow),
+    2.5px 2.5px 0 var(--nb-shadow),
+    3px 3px 0 var(--nb-shadow),
+    3.5px 3.5px 0 var(--nb-shadow),
+    4px 4px 0 var(--nb-shadow);
+  --nb-extrude-5:
+    0.5px 0.5px 0 var(--nb-shadow),
+    1px 1px 0 var(--nb-shadow),
+    1.5px 1.5px 0 var(--nb-shadow),
+    2px 2px 0 var(--nb-shadow),
+    2.5px 2.5px 0 var(--nb-shadow),
+    3px 3px 0 var(--nb-shadow),
+    3.5px 3.5px 0 var(--nb-shadow),
+    4px 4px 0 var(--nb-shadow),
+    4.5px 4.5px 0 var(--nb-shadow),
+    5px 5px 0 var(--nb-shadow);
+  --nb-extrude-6:
+    0.5px 0.5px 0 var(--nb-shadow),
+    1px 1px 0 var(--nb-shadow),
+    1.5px 1.5px 0 var(--nb-shadow),
+    2px 2px 0 var(--nb-shadow),
+    2.5px 2.5px 0 var(--nb-shadow),
+    3px 3px 0 var(--nb-shadow),
+    3.5px 3.5px 0 var(--nb-shadow),
+    4px 4px 0 var(--nb-shadow),
+    4.5px 4.5px 0 var(--nb-shadow),
+    5px 5px 0 var(--nb-shadow),
+    5.5px 5.5px 0 var(--nb-shadow),
+    6px 6px 0 var(--nb-shadow);
+
+  --nb-extrude-strong-4:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong);
+  --nb-extrude-strong-5:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong),
+    4.5px 4.5px 0 var(--nb-shadow-strong),
+    5px 5px 0 var(--nb-shadow-strong);
+  --nb-extrude-strong-6:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong),
+    4.5px 4.5px 0 var(--nb-shadow-strong),
+    5px 5px 0 var(--nb-shadow-strong),
+    5.5px 5.5px 0 var(--nb-shadow-strong),
+    6px 6px 0 var(--nb-shadow-strong);
+  --nb-extrude-strong-7:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong),
+    4.5px 4.5px 0 var(--nb-shadow-strong),
+    5px 5px 0 var(--nb-shadow-strong),
+    5.5px 5.5px 0 var(--nb-shadow-strong),
+    6px 6px 0 var(--nb-shadow-strong),
+    6.5px 6.5px 0 var(--nb-shadow-strong),
+    7px 7px 0 var(--nb-shadow-strong);
+
+  --nb-extrude-inv-3:
+    0.5px 0.5px 0 var(--nb-shadow-inverted),
+    1px 1px 0 var(--nb-shadow-inverted),
+    1.5px 1.5px 0 var(--nb-shadow-inverted),
+    2px 2px 0 var(--nb-shadow-inverted),
+    2.5px 2.5px 0 var(--nb-shadow-inverted),
+    3px 3px 0 var(--nb-shadow-inverted);
+  --nb-extrude-inv-4:
+    0.5px 0.5px 0 var(--nb-shadow-inverted),
+    1px 1px 0 var(--nb-shadow-inverted),
+    1.5px 1.5px 0 var(--nb-shadow-inverted),
+    2px 2px 0 var(--nb-shadow-inverted),
+    2.5px 2.5px 0 var(--nb-shadow-inverted),
+    3px 3px 0 var(--nb-shadow-inverted),
+    3.5px 3.5px 0 var(--nb-shadow-inverted),
+    4px 4px 0 var(--nb-shadow-inverted);
+  --nb-extrude-inv-5:
+    0.5px 0.5px 0 var(--nb-shadow-inverted),
+    1px 1px 0 var(--nb-shadow-inverted),
+    1.5px 1.5px 0 var(--nb-shadow-inverted),
+    2px 2px 0 var(--nb-shadow-inverted),
+    2.5px 2.5px 0 var(--nb-shadow-inverted),
+    3px 3px 0 var(--nb-shadow-inverted),
+    3.5px 3.5px 0 var(--nb-shadow-inverted),
+    4px 4px 0 var(--nb-shadow-inverted),
+    4.5px 4.5px 0 var(--nb-shadow-inverted),
+    5px 5px 0 var(--nb-shadow-inverted);
+
+  --shadow-overlay: var(--nb-extrude-strong-7);
+}
+
+[data-ui-style='neubrutalism'][data-theme='light-hc'] {
+  --nb-line: #010409;
+  --nb-line-subtle: #010409;
+  --nb-shadow: #010409;
+  --nb-shadow-strong: #010409;
+  --nb-shadow-subtle: #010409;
+  --nb-shadow-inverted: #66707b;
+}
+
+/* ヘッダー・フッター・バッジ */
+[data-ui-style='neubrutalism'] .app-header {
+  border-bottom: 3px solid var(--nb-line);
+  box-shadow: 0 3px 0 var(--nb-shadow-subtle);
+}
+
+[data-ui-style='neubrutalism'] .app-footer {
+  border-top: 3px solid var(--nb-line);
+  box-shadow: 0 -3px 0 var(--nb-shadow-subtle);
+}
+
+[data-ui-style='neubrutalism'] .conn-badge,
+[data-ui-style='neubrutalism'] .gem-counter,
+[data-ui-style='neubrutalism'] .app-version-btn,
+[data-ui-style='neubrutalism'] .app-pwa-install-btn,
+[data-ui-style='neubrutalism'] .pre-boss-gems-pill,
+[data-ui-style='neubrutalism'] .floor-number,
+[data-ui-style='neubrutalism'] .skill-meta-pill,
+[data-ui-style='neubrutalism'] .app-version-badge {
+  border-radius: 0;
+}
+
+[data-ui-style='neubrutalism'] .conn-badge,
+[data-ui-style='neubrutalism'] .gem-counter {
+  border: 2px solid var(--nb-line-subtle);
+  box-shadow: var(--nb-extrude-2);
+  font-weight: 800;
+}
+
+[data-ui-style='neubrutalism'] .conn-badge.conn-online {
+  border: 2px solid var(--nb-line);
+  box-shadow: var(--nb-extrude-3);
+}
+
+[data-ui-style='neubrutalism'] .header-mode-btn.is-alt-mode {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border-color: var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-inv-3);
+}
+
+[data-ui-style='neubrutalism'] .app-version-btn,
+[data-ui-style='neubrutalism'] .app-pwa-install-btn {
+  border: 2px solid var(--nb-line-subtle);
+  box-shadow: var(--nb-extrude-3);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease;
+}
+
+[data-ui-style='neubrutalism'] .app-version-btn:hover,
+[data-ui-style='neubrutalism'] .app-pwa-install-btn:hover {
+  transform: translate(-1px, -1px);
+  border-color: var(--nb-line);
+  box-shadow: var(--nb-extrude-strong-4);
+}
+
+[data-ui-style='neubrutalism'] .app-version-btn:active,
+[data-ui-style='neubrutalism'] .app-pwa-install-btn:active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+/* カード・アコーディオン・モーダル（角埋め押し出しシャドウ） */
+[data-ui-style='neubrutalism'] .card {
+  border: 2.5px solid var(--nb-shadow);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-5);
+}
+
+[data-ui-style='neubrutalism'] .lobby-acc-summary {
+  font-weight: 800;
+}
+
+[data-ui-style='neubrutalism'] .acc-label {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-2);
+  font-weight: 900;
+}
+
+[data-ui-style='neubrutalism'] .lobby-acc-body {
+  border-top: 2.5px solid var(--nb-shadow);
+}
+
+[data-ui-style='neubrutalism'] .overlay-box,
+[data-ui-style='neubrutalism'] .emoji-modal-box {
+  border: 3px solid var(--nb-shadow-strong);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-strong-7);
+}
+
+/* タクタイル・モノトーン ボタン＆入力 */
+[data-ui-style='neubrutalism'] .btn,
+[data-ui-style='neubrutalism'] .icon-btn,
+[data-ui-style='neubrutalism'] .stamp-btn {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-3);
+  font-weight: 800;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, color 0.08s ease, border-color 0.08s ease;
+}
+
+[data-ui-style='neubrutalism'] .join-row .btn,
+[data-ui-style='neubrutalism'] .chat-input-row .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+[data-ui-style='neubrutalism'] .btn:hover:not(:disabled),
+[data-ui-style='neubrutalism'] .icon-btn:hover:not(:disabled),
+[data-ui-style='neubrutalism'] .stamp-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  border-color: var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
+  outline: none;
+}
+
+[data-ui-style='neubrutalism'] .btn:active:not(:disabled),
+[data-ui-style='neubrutalism'] .icon-btn:active:not(:disabled),
+[data-ui-style='neubrutalism'] .stamp-btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+[data-ui-style='neubrutalism'] .btn:disabled {
+  box-shadow: none;
+  transform: none;
+}
+
+[data-ui-style='neubrutalism'] .btn-primary,
+[data-ui-style='neubrutalism'] .btn-accent {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border: 2px solid var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-inv-4);
+}
+
+[data-ui-style='neubrutalism'] .btn-primary:hover:not(:disabled),
+[data-ui-style='neubrutalism'] .btn-accent:hover:not(:disabled) {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border-color: var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-inv-5);
+  outline: none;
+}
+
+[data-ui-style='neubrutalism'] .btn-danger {
+  border: 2px dashed var(--nb-line);
+  box-shadow: var(--nb-extrude-3);
+}
+
+[data-ui-style='neubrutalism'] .btn-danger:hover:not(:disabled) {
+  background: var(--fg-emphasis);
+  color: var(--fg-on-emphasis);
+  border: 2px solid var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-inv-4);
+}
+
+[data-ui-style='neubrutalism'] .text-input,
+[data-ui-style='neubrutalism'] .save-textarea {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-2);
+}
+
+[data-ui-style='neubrutalism'] .text-input:focus,
+[data-ui-style='neubrutalism'] .save-textarea:focus {
+  border-color: var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
+}
+
+/* ロビー各カード（ジョブ・難易度・ショップ・育成・実績） */
+[data-ui-style='neubrutalism'] .job-card,
+[data-ui-style='neubrutalism'] .diff-card,
+[data-ui-style='neubrutalism'] .shop-card,
+[data-ui-style='neubrutalism'] .upgrade-card,
+[data-ui-style='neubrutalism'] .ach-card,
+[data-ui-style='neubrutalism'] .job-detail-bar,
+[data-ui-style='neubrutalism'] .difficulty-detail-bar {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-3);
+}
+
+[data-ui-style='neubrutalism'] .job-card,
+[data-ui-style='neubrutalism'] .diff-card {
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+}
+
+[data-ui-style='neubrutalism'] .job-card:hover:not(:disabled),
+[data-ui-style='neubrutalism'] .diff-card:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  border-color: var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
+}
+
+[data-ui-style='neubrutalism'] .job-card:active:not(:disabled),
+[data-ui-style='neubrutalism'] .diff-card:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+[data-ui-style='neubrutalism'] .job-card.is-selected,
+[data-ui-style='neubrutalism'] .diff-card.is-selected {
+  border: 2.5px solid var(--nb-shadow-strong);
+  outline: none;
+  box-shadow: var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .ach-card.completed {
+  border-color: var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
+}
+
+/* 戦闘HUD・タイムライン（FLIPアニメ干渉防止のため .tl-node には hover transform を掛けない） */
+[data-ui-style='neubrutalism'] .floor-number {
+  border: 2px solid var(--nb-line);
+  box-shadow: var(--nb-extrude-3);
+  font-weight: 900;
+}
+
+[data-ui-style='neubrutalism'] .tl-node {
+  border-width: 2px;
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-2);
+}
+
+[data-ui-style='neubrutalism'] .tl-node.is-current {
+  border: 2px solid var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-inv-3);
+}
+
+[data-ui-style='neubrutalism'] .tl-node.tl-empty {
+  box-shadow: none;
+}
+
+/* ユニットカード・HP/CTバー */
+[data-ui-style='neubrutalism'] .unit-card {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-3);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.active-turn {
+  border: 2.5px solid var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.selected-target,
+[data-ui-style='neubrutalism'] .unit-card.selected-ally-target {
+  border: 2.5px solid var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.boss-unit {
+  border: 3px solid var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-6);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.dead {
+  box-shadow: none;
+}
+
+[data-ui-style='neubrutalism'] .bar-track {
+  height: 12px;
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+}
+
+/* ターンバナー・スキルボタン・報酬／ボス前カード */
+[data-ui-style='neubrutalism'] .turn-banner {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-3);
+}
+
+[data-ui-style='neubrutalism'] .turn-banner.my-turn {
+  border: 2.5px solid var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
+}
+
+[data-ui-style='neubrutalism'] .skill-btn {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-3);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+}
+
+[data-ui-style='neubrutalism'] .skill-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  border-color: var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
+}
+
+[data-ui-style='neubrutalism'] .skill-btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+[data-ui-style='neubrutalism'] .skill-btn:disabled {
+  box-shadow: none;
+  transform: none;
+}
+
+[data-ui-style='neubrutalism'] .skill-btn.is-selected {
+  border: 2.5px solid var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .skill-meta-pill {
+  border-width: 1.5px;
+  font-weight: 800;
+}
+
+[data-ui-style='neubrutalism'] .reward-card,
+[data-ui-style='neubrutalism'] .pre-boss-card {
+  border-width: 2.5px;
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-4);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+[data-ui-style='neubrutalism'] .reward-card:hover:not(:disabled),
+[data-ui-style='neubrutalism'] .pre-boss-card:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--nb-extrude-strong-6);
+}
+
+[data-ui-style='neubrutalism'] .reward-card:active:not(:disabled),
+[data-ui-style='neubrutalism'] .pre-boss-card:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+[data-ui-style='neubrutalism'] .reward-card.chosen,
+[data-ui-style='neubrutalism'] .pre-boss-card.chosen {
+  box-shadow: var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .pre-boss-gems-pill {
+  border: 2px solid var(--nb-line);
+  box-shadow: var(--nb-extrude-3);
+}
+
+/* チャット・トースト・ボスカットイン */
+[data-ui-style='neubrutalism'] .comm-feed {
+  border: 2px solid var(--nb-line-subtle);
+  border-radius: 0;
+}
+
+[data-ui-style='neubrutalism'] .toast {
+  border: 2.5px solid var(--nb-shadow-strong);
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .toast.toast-unlock {
+  border: 2.5px solid var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-inv-5);
+  outline: none;
+}
+
+[data-ui-style='neubrutalism'] .boss-cutin-banner {
+  border-width: 3px;
+  border-radius: 0;
+  box-shadow: var(--nb-extrude-strong-7);
+}
+
+@media (max-width: 720px) {
+  [data-ui-style='neubrutalism'] .card,
+  [data-ui-style='neubrutalism'] .unit-card,
+  [data-ui-style='neubrutalism'] .skill-btn,
+  [data-ui-style='neubrutalism'] .reward-card,
+  [data-ui-style='neubrutalism'] .pre-boss-card {
+    box-shadow: var(--nb-extrude-3);
+  }
+
+  [data-ui-style='neubrutalism'] .btn,
+  [data-ui-style='neubrutalism'] .icon-btn,
+  [data-ui-style='neubrutalism'] .stamp-btn {
+    box-shadow: var(--nb-extrude-2);
+  }
+}

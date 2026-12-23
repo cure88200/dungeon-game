@@ -6325,11 +6325,134 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   );
   const swSrc59 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(
-    swSrc59.includes("SW_VERSION = '1.1.7'") && swSrc59.includes("SW_CACHE_REV = '2'"),
-    'フッター固定化に伴いバージョン表記と更新履歴は変更せず SW_CACHE_REV = 2 のみ更新されていること'
+    swSrc59.includes("SW_VERSION = '1.1.7'") && /const SW_CACHE_REV = '\d+';/.test(swSrc59),
+    'sw.js のバージョンが 1.1.7 でキャッシュリビジョンが定義されていること'
   );
   assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
   assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴が追加されていないこと');
 }
 
-console.log('✅ v1.1.7 フッター固定表示(SW r2)＆クイックシフトCT+1を含む全検証に完全合格しました！');
+// 60. 隠し機能：チャットで「Neubrutalism」送信によるUIスタイル切替（ログ非保存・バージョン＆更新履歴据え置き・SW r3）検証
+{
+  assert.ok(
+    html.includes("localStorage.getItem('yuru_rogue_ui_style_v1')") &&
+      html.includes("root.dataset.uiStyle = 'neubrutalism'"),
+    'index.html の先行スクリプトで保存済み Neubrutalism スタイルが初期復元されること'
+  );
+  assert.ok(
+    appJs.includes("const UI_STYLE_STORAGE_KEY = 'yuru_rogue_ui_style_v1';") &&
+      appJs.includes('function applyUiStyle(') &&
+      appJs.includes('function toggleNeubrutalismStyle(') &&
+      appJs.includes('function tryHandleSecretChatCommand('),
+    'js/app.js に隠しUIスタイル切替関数が定義されていること'
+  );
+
+  // chat-form submit と sendChatOrReaction の両方でチャット配信・ログ記録より前にコマンドを捕捉すること
+  const chatFormMatch = appJs.match(/\$\('chat-form'\)\.addEventListener\('submit'[\s\S]*?\n  \}\);/);
+  assert.ok(chatFormMatch, 'chat-form submit ハンドラが見つかること');
+  const formBody = chatFormMatch[0];
+  assert.ok(
+    formBody.includes('if (tryHandleSecretChatCommand(text)) return;') &&
+      formBody.indexOf('tryHandleSecretChatCommand(text)') < formBody.indexOf('sendChatOrReaction(text)'),
+    'chat-form submit が sendChatOrReaction より前に隠しコマンドを捕捉すること'
+  );
+
+  const sendFnMatch = appJs.match(/function sendChatOrReaction\(text\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(sendFnMatch, 'sendChatOrReaction 関数が見つかること');
+  const sendBody = sendFnMatch[0];
+  assert.ok(
+    sendBody.includes('if (tryHandleSecretChatCommand(text)) return;') &&
+      sendBody.indexOf('tryHandleSecretChatCommand(text)') < sendBody.indexOf('deliverChatLocally(') &&
+      sendBody.indexOf('tryHandleSecretChatCommand(text)') < sendBody.indexOf('broadcastToGuests(') &&
+      sendBody.indexOf('tryHandleSecretChatCommand(text)') < sendBody.indexOf('sendToHost('),
+    'sendChatOrReaction でもチャットログ出力・P2P送信より前に隠しコマンドを遮断すること'
+  );
+
+  // 関数単体実行シミュレーション：Neubrutalism 送信で ON/OFF 切替・localStorage 保存・通常文は素通り
+  const themeBlockMatch = appJs.match(
+    /function getThemeMetaColor[\s\S]*?function tryHandleSecretChatCommand[\s\S]*?\n\}/
+  );
+  assert.ok(themeBlockMatch, 'getThemeMetaColor〜tryHandleSecretChatCommand ブロックが抽出できること');
+  const mockStore = new Map();
+  const mockDataset = { theme: 'dark-hc' };
+  let metaColor = '#0a0c10';
+  const toasts = [];
+  const harness = new Function(
+    'mockStore',
+    'mockDataset',
+    'onMetaColor',
+    'toasts',
+    `
+    const UI_STYLE_STORAGE_KEY = 'yuru_rogue_ui_style_v1';
+    let currentTheme = 'dark-hc';
+    let currentUiStyle = 'default';
+    const document = { documentElement: { dataset: mockDataset } };
+    const localStorage = {
+      setItem: (k, v) => mockStore.set(k, v),
+      getItem: (k) => mockStore.get(k) ?? null,
+    };
+    const $ = (id) => id === 'meta-theme-color' ? { setAttribute: (_k, v) => onMetaColor(v) } : null;
+    const sound = { play: () => {}, haptic: () => {} };
+    const showToast = (t, b) => toasts.push({ t, b });
+    ${themeBlockMatch[0]}
+    return {
+      run: (txt) => tryHandleSecretChatCommand(txt),
+      getStyle: () => currentUiStyle,
+      setTheme: (th) => { currentTheme = th; mockDataset.theme = th; },
+    };
+    `
+  )(mockStore, mockDataset, (v) => { metaColor = v; }, toasts);
+
+  assert.equal(harness.run('こんにちは'), false, '通常チャット文は隠しコマンドとして消費されないこと');
+  assert.equal(harness.getStyle(), 'default');
+  assert.equal(mockDataset.uiStyle, undefined);
+
+  assert.equal(harness.run('Neubrutalism'), true, 'Neubrutalism 送信が隠しコマンドとして処理されること');
+  assert.equal(harness.getStyle(), 'neubrutalism');
+  assert.equal(mockDataset.uiStyle, 'neubrutalism');
+  assert.equal(mockStore.get('yuru_rogue_ui_style_v1'), 'neubrutalism');
+  assert.equal(metaColor, '#0a0c10');
+  assert.equal(toasts.length, 1);
+
+  harness.setTheme('light-hc');
+  assert.equal(harness.run('  neubrutalism  '), true, '大文字小文字・前後空白を問わず再送信でOFFへ戻せること');
+  assert.equal(harness.getStyle(), 'default');
+  assert.equal(mockDataset.uiStyle, undefined);
+  assert.equal(mockStore.get('yuru_rogue_ui_style_v1'), 'default');
+  assert.equal(metaColor, '#ffffff');
+  assert.equal(toasts.length, 2);
+
+  // CSS：モノトーン維持＆角とシャドウの角の間を埋める押し出しシャドウが Dark/Light 両対応で定義されていること
+  const nbCssStart = css.indexOf("[data-ui-style='neubrutalism']");
+  assert.ok(nbCssStart > 0, "css/style.css に [data-ui-style='neubrutalism'] が存在すること");
+  const nbCssBlock = css.slice(nbCssStart);
+  assert.ok(
+    nbCssBlock.includes("[data-ui-style='neubrutalism'][data-theme='light-hc']") &&
+      nbCssBlock.includes('--nb-extrude-5:') &&
+      nbCssBlock.includes('0.5px 0.5px 0 var(--nb-shadow)') &&
+      nbCssBlock.includes('5px 5px 0 var(--nb-shadow)') &&
+      nbCssBlock.includes('box-shadow: var(--nb-extrude-5);'),
+    'css/style.css に角埋め押し出しシャドウの Neubrutalism スタイルが定義されていること'
+  );
+  assert.equal(
+    nbCssBlock.includes('--bg-canvas:') || nbCssBlock.includes('--fg-default:'),
+    false,
+    'Neubrutalism スタイルが基本のモノトーン配色（--bg-canvas / --fg-default 等）を上書きしていないこと'
+  );
+
+  // バージョン・更新履歴・README は据え置き（隠し機能）、SW キャッシュリビジョンのみ r3 へ更新
+  assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
+  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴に新規バージョンが追加されていないこと');
+  assert.equal(
+    dataMod.RELEASE_NOTES.some((r) => JSON.stringify(r).toLowerCase().includes('neubrutalism')),
+    false,
+    '更新履歴に隠し機能 Neubrutalism が記載されていないこと'
+  );
+  const swSrc60 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(
+    swSrc60.includes("SW_VERSION = '1.1.7'") && swSrc60.includes("SW_CACHE_REV = '3'"),
+    'sw.js が v1.1.7-r3 であること'
+  );
+}
+
+console.log('✅ v1.1.7 隠しNeubrutalismスタイル(SW r3)を含む全検証に完全合格しました！');

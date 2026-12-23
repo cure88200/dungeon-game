@@ -19,9 +19,15 @@
       try {
         var saved = localStorage.getItem('yuru_rogue_hc_theme_v1');
         var theme = saved === 'light-hc' ? 'light-hc' : 'dark-hc';
+        var uiStyle = localStorage.getItem('yuru_rogue_ui_style_v1') === 'neubrutalism' ? 'neubrutalism' : 'default';
         var bg = theme === 'light-hc' ? '#ffffff' : '#0a0c10';
         var root = document.documentElement;
         root.dataset.theme = theme;
+        if (uiStyle === 'neubrutalism') {
+          root.dataset.uiStyle = 'neubrutalism';
+        } else {
+          delete root.dataset.uiStyle;
+        }
         root.style.colorScheme = theme === 'light-hc' ? 'light' : 'dark';
         root.style.backgroundColor = bg;
         var metaTheme = document.getElementById('meta-theme-color');
