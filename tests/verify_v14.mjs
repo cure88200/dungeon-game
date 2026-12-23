@@ -6296,9 +6296,40 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(mage58.cooldowns.quick_shift, 3, '再発動後も残りCTが 3 に設定されること');
 
   const swSrc58 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc58.includes("SW_VERSION = '1.1.7'") && swSrc58.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.7-r1 であること');
+  assert.ok(swSrc58.includes("SW_VERSION = '1.1.7'") && /const SW_CACHE_REV = '\d+';/.test(swSrc58), 'sw.js が v1.1.7 であること');
   assert.equal(RELEASE_NOTES[0].version, '1.1.7', '最新リリースノートが 1.1.7 であること');
   assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('クイックシフト') && s.includes('3ターン')));
 }
 
-console.log('✅ v1.1.7 魔術師「クイックシフト」クールタイム調整(+1)を含む全検証に完全合格しました！');
+// 59. フッター下部固定表示（ヘッダー同様・スマホ戦闘中は解除）＆ SWキャッシュ更新検証
+{
+  const appFooterMatch = css.match(/\.app-footer\s*\{[\s\S]*?\}/);
+  assert.ok(appFooterMatch, 'css/style.css に .app-footer ルールが存在すること');
+  assert.ok(
+    appFooterMatch[0].includes('position: sticky;') && appFooterMatch[0].includes('bottom: 0;'),
+    '.app-footer が画面下部に sticky 固定されること'
+  );
+  const mobileMediaIdx = css.indexOf('@media (max-width: 720px)');
+  const wideMediaIdx = css.indexOf('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)');
+  const landscapeLowIdx = css.indexOf('@media (orientation: landscape) and (min-width: 560px) and (max-height: 540px)');
+  assert.ok(mobileMediaIdx >= 0 && wideMediaIdx > mobileMediaIdx && landscapeLowIdx > wideMediaIdx);
+  const mobileCssBlock = css.slice(mobileMediaIdx, wideMediaIdx);
+  const landscapeLowCssBlock = css.slice(landscapeLowIdx);
+  assert.ok(
+    mobileCssBlock.includes('body.in-battle .app-footer') && mobileCssBlock.includes('position: static;'),
+    'スマホ縦幅(<=720px)の戦闘中では .app-footer の固定を解除すること'
+  );
+  assert.ok(
+    landscapeLowCssBlock.includes('body.in-battle .app-footer') && landscapeLowCssBlock.includes('position: static;'),
+    'スマホ横向き低画面(<=540px)の戦闘中では .app-footer の固定を解除すること'
+  );
+  const swSrc59 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(
+    swSrc59.includes("SW_VERSION = '1.1.7'") && swSrc59.includes("SW_CACHE_REV = '2'"),
+    'フッター固定化に伴いバージョン表記と更新履歴は変更せず SW_CACHE_REV = 2 のみ更新されていること'
+  );
+  assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
+  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴が追加されていないこと');
+}
+
+console.log('✅ v1.1.7 フッター固定表示(SW r2)＆クイックシフトCT+1を含む全検証に完全合格しました！');
