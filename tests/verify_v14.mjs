@@ -6444,8 +6444,28 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     false,
     'Neubrutalism スタイルが元の角丸（--radius-* / border-radius）を角落ちさせず維持していること'
   );
+  // 選択時レイアウト崩れ防止（通常/Neubrutalism共通の余白事前確保）＆ 支援対象/手番カードの outline-shadow 重なり解消検証
+  const unitCardBase = css.match(/\.unit-card\s*\{[\s\S]*?\}/);
+  const skillBtnBase = css.match(/\.skill-btn\s*\{[\s\S]*?\}/);
+  const jobCardBase = css.match(/\.job-card\s*\{[\s\S]*?\}/);
+  const diffCardBase = css.match(/\.diff-card\s*\{[\s\S]*?\}/);
+  assert.ok(
+    unitCardBase?.[0].includes('margin: 1px;') &&
+      skillBtnBase?.[0].includes('margin: 1px;') &&
+      jobCardBase?.[0].includes('margin: 1px;') &&
+      diffCardBase?.[0].includes('margin: 1px;'),
+    '選択時に枠が太くなる主要カード/ボタンが最初から1pxマージンを確保してレイアウト崩れを防いでいること'
+  );
+  assert.ok(
+    nbCssBlock.includes("[data-ui-style='neubrutalism'] .unit-card.selected-ally-target") &&
+      nbCssBlock.includes("[data-ui-style='neubrutalism'] .unit-card.active-turn") &&
+      nbCssBlock.includes('outline: none;') &&
+      nbCssBlock.includes("[data-ui-style='neubrutalism'] .timeline-wrapper") &&
+      nbCssBlock.includes("[data-ui-style='neubrutalism'] .units-grid"),
+    'Neubrutalism 時に支援対象・手番カードの outline とシャドウの重なりが解消され、親枠内余白が確保されていること'
+  );
 
-  // バージョン・更新履歴・README は据え置き（隠し機能）、SW キャッシュリビジョンのみ r4 へ更新
+  // バージョン・更新履歴・README は据え置き（隠し機能）、SW キャッシュリビジョンのみ r5 へ更新
   assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
   assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴に新規バージョンが追加されていないこと');
   assert.equal(
@@ -6455,9 +6475,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   );
   const swSrc60 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(
-    swSrc60.includes("SW_VERSION = '1.1.7'") && swSrc60.includes("SW_CACHE_REV = '4'"),
-    'sw.js が v1.1.7-r4 であること'
+    swSrc60.includes("SW_VERSION = '1.1.7'") && swSrc60.includes("SW_CACHE_REV = '5'"),
+    'sw.js が v1.1.7-r5 であること'
   );
 }
 
-console.log('✅ v1.1.7 隠しNeubrutalismスタイル(SW r4)を含む全検証に完全合格しました！');
+console.log('✅ v1.1.7 隠しNeubrutalismスタイル＆選択枠ズレ防止(SW r5)を含む全検証に完全合格しました！');

@@ -256,6 +256,7 @@ code {
   color: var(--fg-default);
   flex-shrink: 0;
   white-space: nowrap;
+  margin: 1px;
 }
 
 .conn-dot {
@@ -269,6 +270,7 @@ code {
 .conn-badge.conn-online {
   border-width: 2px;
   border-color: var(--border-emphasis);
+  margin: 0;
 }
 
 .conn-badge.conn-online .conn-dot,
@@ -764,7 +766,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 .jobs-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-  gap: 0.55rem;
+  gap: 0.6rem;
+  padding: 4px 5px 5px 4px;
   margin-bottom: 0.65rem;
 }
 
@@ -773,6 +776,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.62rem 0.72rem;
+  margin: 1px;
   text-align: left;
   color: var(--fg-default);
   font-family: var(--font-sans);
@@ -790,6 +794,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .job-card.is-selected {
   border: 2px solid var(--border-emphasis);
+  margin: 0;
   outline: 2px solid var(--border-emphasis);
   outline-offset: 1px;
   background: var(--bg-overlay);
@@ -864,7 +869,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 .difficulty-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.55rem;
+  gap: 0.6rem;
+  padding: 4px 5px 5px 4px;
   margin-bottom: 0.55rem;
 }
 
@@ -873,6 +879,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.55rem 0.72rem;
+  margin: 1px;
   text-align: left;
   color: var(--fg-default);
   font-family: var(--font-sans);
@@ -889,6 +896,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .diff-card.is-selected {
   border: 2px solid var(--border-emphasis);
+  margin: 0;
   outline: 2px solid var(--border-emphasis);
   outline-offset: 1px;
   background: var(--bg-overlay);
@@ -2022,7 +2030,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 0.52rem;
+  gap: 0.62rem;
+  padding: 5px 6px 6px 5px;
 }
 
 .units-grid.is-single-col {
@@ -2032,7 +2041,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 .units-col {
   display: flex;
   flex-direction: column;
-  gap: 0.44rem;
+  gap: 0.56rem;
   min-width: 0;
 }
 
@@ -2042,6 +2051,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.66rem 0.78rem;
+  margin: 1px;
 }
 
 .unit-card.enemy-unit:not(.dead),
@@ -2055,14 +2065,16 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   background: var(--bg-hover);
 }
 
-/* ターゲット選択中：太実線枠 */
+/* ターゲット選択中：太実線枠（1pxマージン相殺でレイアウトずれゼロ） */
 .unit-card.selected-target {
   border: 2px solid var(--border-emphasis);
+  margin: 0;
   background: var(--bg-overlay);
 }
 
 .unit-card.selected-ally-target {
   border: 2px dashed var(--border-emphasis);
+  margin: 0;
   outline: 2px solid var(--border-default);
   outline-offset: 2px;
   background: var(--bg-overlay);
@@ -2071,6 +2083,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 /* 現在行動中の手番ユニット：GitHub HC流のパキッとした二重枠リング */
 .unit-card.active-turn {
   border: 2px solid var(--border-emphasis) !important;
+  margin: 0;
   outline: 2px solid var(--border-emphasis);
   outline-offset: 2px;
 }
@@ -2078,6 +2091,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 /* 順番表示演出中：誰が行動し、誰に影響が及んでいるかを強調 */
 .unit-card.acting-spotlight {
   border: 2px solid var(--fg-emphasis) !important;
+  margin: 0;
   outline: 3px solid var(--fg-emphasis);
   outline-offset: 2px;
   background: var(--bg-overlay);
@@ -2085,11 +2099,13 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .unit-card.impact-spotlight {
   border: 2px dashed var(--fg-emphasis) !important;
+  margin: 0;
   background: var(--bg-hover);
 }
 
 .unit-card.boss-unit {
   border-width: 2px;
+  margin: 0;
 }
 
 .unit-card.dead {
@@ -2581,7 +2597,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border-radius: var(--radius-md);
   margin-bottom: 0.75rem;
   background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px var(--border-default);
   font-size: 0.86rem;
   font-weight: 700;
   flex-wrap: wrap;
@@ -2589,6 +2606,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .turn-banner.my-turn {
   border: 2px solid var(--border-emphasis);
+  box-shadow: none;
   background: var(--bg-overlay);
   color: var(--fg-emphasis);
 }
@@ -2627,7 +2645,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 .skills-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-  gap: 0.5rem;
+  gap: 0.56rem;
+  padding: 3px 5px 5px 3px;
 }
 
 .skill-btn {
@@ -2636,6 +2655,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 0.56rem 0.7rem;
+  margin: 1px;
   color: var(--fg-default);
   font-family: var(--font-sans);
   cursor: pointer;
@@ -2651,6 +2671,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .skill-btn.is-selected {
   border: 2px solid #388bfd;
+  margin: 0;
   box-shadow: 0 0 0 2px rgba(56, 139, 253, 0.35);
   background: var(--bg-hover);
 }
@@ -2760,6 +2781,10 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .skill-btn.is-consumable-item {
   border-left: 3px solid #2da44e;
+}
+
+.skill-btn.is-consumable-item.is-selected {
+  border-left-width: 4px;
 }
 
 .skill-meta-pill.is-stock {
@@ -2921,6 +2946,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 0.9rem;
+  padding: 4px 6px 6px 4px;
   margin-bottom: 1.1rem;
 }
 
@@ -3000,7 +3026,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .reward-card.chosen {
-  border: 2px solid var(--border-emphasis);
+  border-color: var(--border-emphasis);
   outline: 2px solid var(--border-emphasis);
   outline-offset: 2px;
   background: var(--bg-overlay);
@@ -4772,6 +4798,7 @@ body.reward-chat-open .command-card {
   justify-content: center;
   align-items: stretch;
   gap: 0.65rem;
+  padding: 4px 6px 6px 4px;
   margin-bottom: 0.55rem;
 }
 
@@ -4783,6 +4810,7 @@ body.reward-chat-open .command-card {
   padding: 0.72rem 1.15rem;
   font-size: 0.94rem;
   font-weight: 800;
+  border-width: 2px;
 }
 
 .btn-pre-boss-backtrack {
@@ -5361,25 +5389,39 @@ body.reward-chat-open .command-card {
 }
 
 /* ヘッダー・フッター・バッジ */
+[data-ui-style='neubrutalism'] :focus-visible {
+  outline-offset: 6px !important;
+}
+
 [data-ui-style='neubrutalism'] .app-header {
   border-bottom: 3px solid var(--nb-line);
   box-shadow: 0 3px 0 var(--nb-shadow-subtle);
+  padding-bottom: 0.62rem;
 }
 
 [data-ui-style='neubrutalism'] .app-footer {
   border-top: 3px solid var(--nb-line);
   box-shadow: 0 -3px 0 var(--nb-shadow-subtle);
+  padding-top: 0.55rem;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+[data-ui-style='neubrutalism'] .app-layout {
+  padding-right: 1.15rem;
+  padding-bottom: 1.65rem;
 }
 
 [data-ui-style='neubrutalism'] .conn-badge,
 [data-ui-style='neubrutalism'] .gem-counter {
   border: 2px solid var(--nb-line-subtle);
+  margin: 0;
   box-shadow: var(--nb-extrude-2);
   font-weight: 800;
 }
 
 [data-ui-style='neubrutalism'] .conn-badge.conn-online {
   border: 2px solid var(--nb-line);
+  margin: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
@@ -5410,7 +5452,7 @@ body.reward-chat-open .command-card {
   box-shadow: none;
 }
 
-/* カード・アコーディオン・モーダル（角丸維持＋角埋め押し出しシャドウ） */
+/* カード・アコーディオン・モーダル（角丸維持＋角埋め押し出しシャドウ＋内側余白確保） */
 [data-ui-style='neubrutalism'] .card {
   border: 2.5px solid var(--nb-shadow);
   box-shadow: var(--nb-extrude-5);
@@ -5428,12 +5470,48 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .lobby-acc-body {
   border-top: 2.5px solid var(--nb-shadow);
+  padding-right: 1.25rem;
+  padding-bottom: 1.15rem;
 }
 
 [data-ui-style='neubrutalism'] .overlay-box,
 [data-ui-style='neubrutalism'] .emoji-modal-box {
   border: 3px solid var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-7);
+}
+
+/* 内側要素のシャドウが親枠線・overflow・隣接要素と被らないよう余白を確保 */
+[data-ui-style='neubrutalism'] .jobs-grid,
+[data-ui-style='neubrutalism'] .difficulty-grid,
+[data-ui-style='neubrutalism'] .shop-items-grid,
+[data-ui-style='neubrutalism'] .upgrades-grid,
+[data-ui-style='neubrutalism'] .achievements-list,
+[data-ui-style='neubrutalism'] .reward-cards-grid,
+[data-ui-style='neubrutalism'] .pre-boss-action-bar {
+  padding: 4px 7px 7px 4px;
+  gap: 0.72rem;
+}
+
+[data-ui-style='neubrutalism'] .units-grid {
+  padding: 4px 7px 7px 4px;
+  gap: 0.72rem;
+}
+
+[data-ui-style='neubrutalism'] .units-col {
+  gap: 0.65rem;
+}
+
+[data-ui-style='neubrutalism'] .skills-grid {
+  padding: 4px 7px 7px 4px;
+  gap: 0.68rem;
+}
+
+[data-ui-style='neubrutalism'] .join-row,
+[data-ui-style='neubrutalism'] .chat-input-row,
+[data-ui-style='neubrutalism'] .stamps-grid,
+[data-ui-style='neubrutalism'] .save-actions-row,
+[data-ui-style='neubrutalism'] .command-footer-actions {
+  padding: 2px 6px 6px 2px;
 }
 
 /* タクタイル・モノトーン ボタン＆入力 */
@@ -5502,6 +5580,17 @@ body.reward-chat-open .command-card {
   box-shadow: var(--nb-extrude-inv-4);
 }
 
+[data-ui-style='neubrutalism'] .btn-pre-boss-proceed.is-voted,
+[data-ui-style='neubrutalism'] .btn-pre-boss-backtrack:hover:not(:disabled),
+[data-ui-style='neubrutalism'] .btn-pre-boss-backtrack.is-voted {
+  outline: none;
+}
+
+[data-ui-style='neubrutalism'] .btn-pre-boss-proceed.is-voted,
+[data-ui-style='neubrutalism'] .btn-pre-boss-backtrack.is-voted {
+  box-shadow: inset 0 0 0 2px var(--fg-on-emphasis), var(--nb-extrude-inv-5);
+}
+
 [data-ui-style='neubrutalism'] .text-input,
 [data-ui-style='neubrutalism'] .save-textarea {
   border: 2px solid var(--nb-line-subtle);
@@ -5514,7 +5603,7 @@ body.reward-chat-open .command-card {
   box-shadow: var(--nb-extrude-strong-4);
 }
 
-/* ロビー各カード（ジョブ・難易度・ショップ・育成・実績） */
+/* ロビー各カード（ジョブ・難易度・ショップ・育成・実績：border-width 2px 固定で選択時レイアウトずれゼロ） */
 [data-ui-style='neubrutalism'] .job-card,
 [data-ui-style='neubrutalism'] .diff-card,
 [data-ui-style='neubrutalism'] .shop-card,
@@ -5523,7 +5612,13 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .job-detail-bar,
 [data-ui-style='neubrutalism'] .difficulty-detail-bar {
   border: 2px solid var(--nb-line-subtle);
+  margin: 0;
   box-shadow: var(--nb-extrude-3);
+}
+
+[data-ui-style='neubrutalism'] .job-detail-bar,
+[data-ui-style='neubrutalism'] .difficulty-detail-bar {
+  margin-right: 4px;
 }
 
 [data-ui-style='neubrutalism'] .job-card,
@@ -5546,14 +5641,15 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .job-card.is-selected,
 [data-ui-style='neubrutalism'] .diff-card.is-selected {
-  border: 2.5px solid var(--nb-shadow-strong);
+  border: 2px solid var(--nb-shadow-strong);
+  margin: 0;
   outline: none;
-  box-shadow: var(--nb-extrude-strong-5);
+  box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
 [data-ui-style='neubrutalism'] .ach-card.completed {
-  border-color: var(--nb-shadow-strong);
-  box-shadow: var(--nb-extrude-strong-4);
+  border: 2px solid var(--nb-shadow-strong);
+  box-shadow: inset 0 0 0 1px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
 /* 戦闘HUD・タイムライン（FLIPアニメ干渉防止のため .tl-node には hover transform を掛けない） */
@@ -5563,9 +5659,30 @@ body.reward-chat-open .command-card {
   font-weight: 900;
 }
 
+[data-ui-style='neubrutalism'] .floor-number.is-boss-floor {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--fg-on-emphasis), var(--nb-extrude-inv-4);
+}
+
+[data-ui-style='neubrutalism'] .timeline-wrapper {
+  height: 82px;
+  padding: 0 0.85rem;
+}
+
+[data-ui-style='neubrutalism'] .timeline-track {
+  height: 68px;
+  padding: 3px 6px 5px 2px;
+}
+
 [data-ui-style='neubrutalism'] .tl-node {
   border-width: 2px;
   box-shadow: var(--nb-extrude-2);
+}
+
+[data-ui-style='neubrutalism'] .tl-node:not(.tl-empty):hover {
+  outline: none;
+  border-color: var(--nb-shadow-strong);
+  box-shadow: var(--nb-extrude-strong-4);
 }
 
 [data-ui-style='neubrutalism'] .tl-node.is-current {
@@ -5577,26 +5694,68 @@ body.reward-chat-open .command-card {
   box-shadow: none;
 }
 
-/* ユニットカード・HP/CTバー */
+/* ユニットカード・HP/CTバー（outline を廃止して内側二重リング＋外側シャドウに分離し、枠線とシャドウの被り＆はみ出しを完全解消） */
 [data-ui-style='neubrutalism'] .unit-card {
   border: 2px solid var(--nb-line-subtle);
+  margin: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.active-turn {
-  border: 2.5px solid var(--nb-shadow-strong);
-  box-shadow: var(--nb-extrude-strong-5);
+[data-ui-style='neubrutalism'] .unit-card.selected-target {
+  border: 2px solid var(--nb-shadow-strong);
+  margin: 0;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.selected-target,
 [data-ui-style='neubrutalism'] .unit-card.selected-ally-target {
-  border: 2.5px solid var(--nb-shadow-strong);
-  box-shadow: var(--nb-extrude-strong-5);
+  border: 2px solid var(--nb-shadow-strong);
+  margin: 0;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--bg-overlay),
+    inset 0 0 0 3.5px var(--nb-shadow-strong),
+    var(--nb-extrude-strong-4);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.active-turn {
+  border: 2px solid var(--nb-shadow-strong) !important;
+  margin: 0;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--bg-default),
+    inset 0 0 0 4px var(--nb-shadow-strong),
+    var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.acting-spotlight {
+  border: 2px solid var(--nb-shadow-strong) !important;
+  margin: 0;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--bg-overlay),
+    inset 0 0 0 4px var(--nb-shadow-strong),
+    var(--nb-extrude-strong-5);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.impact-spotlight {
+  border: 2px solid var(--nb-shadow-strong) !important;
+  margin: 0;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
+}
+
+[data-ui-style='neubrutalism'] .unit-card.invincible-unit {
+  border: 2px solid var(--nb-shadow-strong);
+  margin: 0;
+  outline: none;
+  box-shadow: inset 0 0 0 3px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
 [data-ui-style='neubrutalism'] .unit-card.boss-unit {
-  border: 3px solid var(--nb-shadow-strong);
-  box-shadow: var(--nb-extrude-strong-6);
+  border: 2px solid var(--nb-shadow-strong);
+  margin: 0;
+  box-shadow: inset 0 0 0 1.5px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
 [data-ui-style='neubrutalism'] .unit-card.dead {
@@ -5611,18 +5770,25 @@ body.reward-chat-open .command-card {
 /* ターンバナー・スキルボタン・報酬／ボス前カード */
 [data-ui-style='neubrutalism'] .turn-banner {
   border: 2px solid var(--nb-line-subtle);
+  margin-right: 5px;
   box-shadow: var(--nb-extrude-3);
 }
 
 [data-ui-style='neubrutalism'] .turn-banner.my-turn {
-  border: 2.5px solid var(--nb-shadow-strong);
-  box-shadow: var(--nb-extrude-strong-4);
+  border: 2px solid var(--nb-shadow-strong);
+  box-shadow: inset 0 0 0 1.5px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
 [data-ui-style='neubrutalism'] .skill-btn {
   border: 2px solid var(--nb-line-subtle);
+  margin: 0;
   box-shadow: var(--nb-extrude-3);
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+}
+
+[data-ui-style='neubrutalism'] .skill-btn.is-consumable-item,
+[data-ui-style='neubrutalism'] .skill-btn.is-consumable-item.is-selected {
+  border-left-width: 3px;
 }
 
 [data-ui-style='neubrutalism'] .skill-btn:hover:not(:disabled) {
@@ -5642,8 +5808,9 @@ body.reward-chat-open .command-card {
 }
 
 [data-ui-style='neubrutalism'] .skill-btn.is-selected {
-  border: 2.5px solid var(--nb-shadow-strong);
-  box-shadow: var(--nb-extrude-strong-5);
+  border: 2px solid var(--nb-shadow-strong);
+  margin: 0;
+  box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
 [data-ui-style='neubrutalism'] .skill-meta-pill {
@@ -5653,7 +5820,7 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .reward-card,
 [data-ui-style='neubrutalism'] .pre-boss-card {
-  border-width: 2.5px;
+  border-width: 2px;
   box-shadow: var(--nb-extrude-4);
   transition: transform 0.08s ease, box-shadow 0.08s ease;
 }
@@ -5661,6 +5828,7 @@ body.reward-chat-open .command-card {
 [data-ui-style='neubrutalism'] .reward-card:hover:not(:disabled),
 [data-ui-style='neubrutalism'] .pre-boss-card:hover:not(:disabled) {
   transform: translate(-1px, -1px);
+  outline: none;
   box-shadow: var(--nb-extrude-strong-6);
 }
 
@@ -5672,7 +5840,8 @@ body.reward-chat-open .command-card {
 
 [data-ui-style='neubrutalism'] .reward-card.chosen,
 [data-ui-style='neubrutalism'] .pre-boss-card.chosen {
-  box-shadow: var(--nb-extrude-strong-5);
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
 [data-ui-style='neubrutalism'] .pre-boss-gems-pill {
@@ -5702,6 +5871,15 @@ body.reward-chat-open .command-card {
 }
 
 @media (max-width: 720px) {
+  [data-ui-style='neubrutalism'] .app-layout {
+    padding-right: 0.65rem;
+  }
+
+  [data-ui-style='neubrutalism'] .units-grid,
+  [data-ui-style='neubrutalism'] .skills-grid {
+    padding: 3px 5px 5px 3px;
+  }
+
   [data-ui-style='neubrutalism'] .card,
   [data-ui-style='neubrutalism'] .unit-card,
   [data-ui-style='neubrutalism'] .skill-btn,
