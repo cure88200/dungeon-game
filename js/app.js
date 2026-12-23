@@ -17,12 +17,12 @@ import {
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
   formatFloorLabel,
-} from './data.js?v=1.1.6';
+} from './data.js?v=1.1.7';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.6';
+} from './emojis.js?v=1.1.7';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -55,7 +55,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.6';
+} from './storage.js?v=1.1.7';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -96,9 +96,9 @@ import {
   remapClientIdInRunState,
   ensureBattleStateResumable,
   resolveEnemyTimelineLetters,
-} from './battle.js?v=1.1.6';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.6';
-import { sound } from './audio.js?v=1.1.6';
+} from './battle.js?v=1.1.7';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.7';
+import { sound } from './audio.js?v=1.1.7';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();

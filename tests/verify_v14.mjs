@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.6', 'APP_VERSION が 1.1.6 であること');
-assert.ok(html.includes('v1.1.6'), 'index.html に v1.1.6 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.6'), 'CSSキャッシュバスターが v1.1.6 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.6'), 'JSキャッシュバスターが v1.1.6 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 であること');
+assert.ok(html.includes('v1.1.7'), 'index.html に v1.1.7 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.7'), 'CSSキャッシュバスターが v1.1.7 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.7'), 'JSキャッシュバスターが v1.1.7 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.6)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.7)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.6', `${file} のモジュールインポートバージョンが 1.1.6 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.7', `${file} のモジュールインポートバージョンが 1.1.7 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.6)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.7)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.6', '最新リリースノートが 1.1.6 であること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '最新リリースノートが 1.1.7 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4898,7 +4898,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.6'"), 'sw.js のバージョンが 1.1.6 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.7'"), 'sw.js のバージョンが 1.1.7 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -6208,11 +6208,97 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
       'README.md に地下ダンジョンと8フロア戻り仕様が記載されていること'
     );
     const swSrc57 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-    assert.ok(swSrc57.includes("SW_VERSION = '1.1.6'") && swSrc57.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.6-r1 であること');
-    assert.equal(RELEASE_NOTES[0].version, '1.1.6', '最新リリースノートが 1.1.6 であること');
-    assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('8フロア前') && s.includes('B1F') && s.includes('B11F')));
-    assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('地下ダンジョン') && s.includes('B1F')));
+    assert.ok(/const SW_VERSION = '\d+\.\d+\.\d+';/.test(swSrc57) && /const SW_CACHE_REV = '\d+';/.test(swSrc57), 'sw.js にバージョンとキャッシュリビジョンが定義されていること');
+    const v116Note = RELEASE_NOTES.find((r) => r.version === '1.1.6');
+    assert.ok(v116Note, 'v1.1.6 のリリースノートが存在すること');
+    assert.ok(v116Note.items.some((s) => s.includes('8フロア前') && s.includes('B1F') && s.includes('B11F')));
+    assert.ok(v116Note.items.some((s) => s.includes('地下ダンジョン') && s.includes('B1F')));
   }
 }
 
-console.log('✅ v1.1.6 地下ダンジョン表記統一＆ボス前8フロア戻り機能を含む全検証に完全合格しました！');
+// 58. v1.1.7 魔術師スキル「クイックシフト」クールタイム +1 (CT: 2 → 3) 検証
+{
+  const { SKILLS, RELEASE_NOTES } = dataMod;
+  const { createRunState, executePlayerAction, executeEnemyTurn } = battleMod;
+
+  assert.equal(SKILLS.quick_shift.cooldown, 3, 'クイックシフトのクールタイムが 2 → 3 に増加していること');
+  assert.equal(SKILLS.quick_shift.hasteAmount, 70, 'クイックシフトの行動ゲージ加速(+70)が維持されていること');
+  assert.equal(SKILLS.quick_shift.gaugeCost, 85, 'クイックシフトの消費ゲージ(85)が維持されていること');
+
+  // 2人パーティで別味方へクイックシフトを使用し、直後のCT=3から自ターン経過ごとの減衰(3→2→1→使用可能)を厳密検証
+  const mkProf58 = (clientId, name, jobId, isHost = false) => ({
+    clientId,
+    name,
+    jobId,
+    emoji: '🧙',
+    isHost,
+    upgrades: { hp: 0, atk: 0, spd: 20, luck: 0 },
+  });
+  const allUnlocks58 = new Set(dataMod.ACHIEVEMENTS.map((a) => a.unlockId).filter(Boolean));
+  const run58 = createRunState(
+    [mkProf58('M-CT', '時空魔術師', 'chronomancer', true), mkProf58('K-CT', '騎士相棒', 'aegisknight', false)],
+    allUnlocks58,
+    {},
+    'normal'
+  );
+  const mage58 = run58.players[0];
+  const ally58 = run58.players[1];
+  const enemy58 = run58.enemies[0];
+  enemy58.maxHp = enemy58.hp = 999999;
+  enemy58.baseSpd = 10;
+  for (const e of run58.enemies.slice(1)) {
+    e.alive = false;
+    e.hp = 0;
+  }
+
+  // 魔術師の手番で相棒へクイックシフト発動 -> 別キャラへ手番が移るため直後の CT は厳密に 3
+  mage58.gauge = 100;
+  ally58.gauge = 99;
+  enemy58.gauge = 0;
+  run58.activeUnitId = mage58.id;
+  assert.equal(executePlayerAction(run58, 'M-CT', 'quick_shift', ally58.id).ok, true, 'クイックシフトが発動できること');
+  assert.equal(mage58.cooldowns.quick_shift, 3, 'クイックシフト発動直後の残りCTが 3 であること');
+
+  // 味方＆敵の手番を消化しつつ、魔術師の自ターンが3回巡るまで再使用不可で、3回目に再使用可能となること
+  const stepToNextMageTurn = () => {
+    let guard = 0;
+    while (run58.activeUnitId !== mage58.id && guard < 20) {
+      guard += 1;
+      const actUnit = [...run58.players, ...run58.enemies].find((u) => u.id === run58.activeUnitId);
+      assert.ok(actUnit, '行動中ユニットが存在すること');
+      if (actUnit.side === 'player') {
+        assert.equal(executePlayerAction(run58, actUnit.clientId, 'guard', actUnit.id).ok, true);
+      } else {
+        assert.equal(executeEnemyTurn(run58).ok, true);
+      }
+    }
+    assert.equal(run58.activeUnitId, mage58.id, '魔術師の手番へ到達すること');
+  };
+
+  // 1回目の自ターン（3 -> 2）: まだ使用不可
+  stepToNextMageTurn();
+  assert.equal(mage58.cooldowns.quick_shift, 2, '1回目の自ターン開始時に残りCTが 2 へ減ること');
+  const cdFail1 = executePlayerAction(run58, 'M-CT', 'quick_shift', ally58.id);
+  assert.equal(cdFail1.ok, false, '残りCT 2 ではクイックシフトを使用できないこと');
+  assert.equal(executePlayerAction(run58, 'M-CT', 'chrono_bolt', enemy58.id).ok, true);
+
+  // 2回目の自ターン（2 -> 1）: 旧仕様ならここで使えていたが新仕様ではまだ使用不可
+  stepToNextMageTurn();
+  assert.equal(mage58.cooldowns.quick_shift, 1, '2回目の自ターン開始時に残りCTが 1 へ残ること（旧CT:2と異なり再使用不可）');
+  const cdFail2 = executePlayerAction(run58, 'M-CT', 'quick_shift', ally58.id);
+  assert.equal(cdFail2.ok, false, '残りCT 1 ではまだクイックシフトを使用できないこと');
+  assert.equal(executePlayerAction(run58, 'M-CT', 'chrono_bolt', enemy58.id).ok, true);
+
+  // 3回目の自ターン（1 -> 0 / 解除）: 再使用可能
+  stepToNextMageTurn();
+  assert.equal(mage58.cooldowns.quick_shift, undefined, '3回目の自ターン開始時にクールダウンが完了すること');
+  assert.equal(executePlayerAction(run58, 'M-CT', 'quick_shift', ally58.id).ok, true, '3回目の自ターンでクイックシフトを再発動できること');
+  assert.equal(mage58.cooldowns.quick_shift, 3, '再発動後も残りCTが 3 に設定されること');
+
+  const swSrc58 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(swSrc58.includes("SW_VERSION = '1.1.7'") && swSrc58.includes("SW_CACHE_REV = '1'"), 'sw.js が v1.1.7-r1 であること');
+  assert.equal(RELEASE_NOTES[0].version, '1.1.7', '最新リリースノートが 1.1.7 であること');
+  assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('クイックシフト') && s.includes('3ターン')));
+}
+
+console.log('✅ v1.1.7 魔術師「クイックシフト」クールタイム調整(+1)を含む全検証に完全合格しました！');

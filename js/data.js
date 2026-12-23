@@ -3,7 +3,7 @@
  */
 
 export const GAME_CONFIG = {
-  APP_VERSION: '1.1.6',
+  APP_VERSION: '1.1.7',
   BOSS_INTERVAL: 10,
   PRE_BOSS_BACKTRACK_FLOORS: 8,
   PRIEST_OVERHEAL_CAP_RATIO: 1.5,
@@ -523,7 +523,7 @@ export const SKILLS = {
     power: 0,
     hasteAmount: 70,
     targetBuff: { type: 'atk_up', name: '時空加速(ATK+30%)', value: 0.3, turns: 2 },
-    cooldown: 2,
+    cooldown: 3,
     gaugeCost: 85,
     description: '指定した味方1人の行動ゲージを +70 加速し、ATK+30%(2T)を付与する！',
     sfx: 'buff',
@@ -2931,6 +2931,13 @@ export const PRE_BOSS_CHEST_TEMPLATES = {
  * バージョン更新履歴（フッターのバージョンタップ時に表示）
  */
 export const RELEASE_NOTES = [
+  {
+    version: '1.1.7',
+    title: '魔術師「クイックシフト」のクールタイムを調整',
+    items: [
+      '魔術師のスキル「⏩ クイックシフト」のクールタイムを +1（2ターン → 3ターン）へ調整しました。',
+    ],
+  },
   {
     version: '1.1.6',
     title: '地下ダンジョン表記統一＆ボス前8フロア戻り機能を追加',
