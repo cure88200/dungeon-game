@@ -20,10 +20,10 @@ const battleMod = await import(pathToFileURL(path.join(ROOT, 'js/battle.js')).hr
 const { sound, HAPTIC_PATTERNS } = await import(pathToFileURL(path.join(ROOT, 'js/audio.js')).href);
 
 // 0. バージョン & HTML/JS ID 完全整合性
-assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 であること');
-assert.ok(html.includes('v1.1.7'), 'index.html に v1.1.7 が含まれること');
-assert.ok(html.includes('./css/style.css?v=1.1.7'), 'CSSキャッシュバスターが v1.1.7 であること');
-assert.ok(html.includes('./js/app.js?v=1.1.7'), 'JSキャッシュバスターが v1.1.7 であること');
+assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.8', 'APP_VERSION が 1.1.8 であること');
+assert.ok(html.includes('v1.1.8'), 'index.html に v1.1.8 が含まれること');
+assert.ok(html.includes('./css/style.css?v=1.1.8'), 'CSSキャッシュバスターが v1.1.8 であること');
+assert.ok(html.includes('./js/app.js?v=1.1.8'), 'JSキャッシュバスターが v1.1.8 であること');
 
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const jsReferencedIds = [...appJs.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
@@ -324,18 +324,18 @@ assert.ok(dataMod.ENEMIES.mirage.evadeRate >= 0.50, '蜃気楼の幻影は高回
   assert.equal(run.resultSummary.returnRatePct, 75);
 }
 
-// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.7)
+// 19. 全JSファイルのバージョンキャッシュ統一検証 (?v=1.1.8)
 for (const file of ['js/app.js', 'js/battle.js', 'js/storage.js']) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const modRefs = [...src.matchAll(/from\s+['"]\.\/[^'"]+\.js(?:\?v=([^'"]+))?['"]/g)];
   for (const m of modRefs) {
-    assert.equal(m[1], '1.1.7', `${file} のモジュールインポートバージョンが 1.1.7 であること (${m[0]})`);
+    assert.equal(m[1], '1.1.8', `${file} のモジュールインポートバージョンが 1.1.8 であること (${m[0]})`);
   }
 }
 
-// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.7)
+// 20. バージョンタップによる更新履歴モーダル検証 (最新履歴は 1.1.8)
 assert.ok(Array.isArray(dataMod.RELEASE_NOTES) && dataMod.RELEASE_NOTES.length >= 20, 'RELEASE_NOTES が定義されていること');
-assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '最新リリースノートが 1.1.7 であること');
+assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.8', '最新リリースノートが 1.1.8 であること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.33'), false, 'v1.0.33 では更新履歴を追加していないこと');
 assert.ok(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.26'), '折りたたみ集約の 1.0.26 履歴が存在すること');
 assert.equal(dataMod.RELEASE_NOTES.some((r) => r.version === '1.0.27'), false, '1.0.27 の個別折りたたみ履歴が残っていないこと');
@@ -4898,7 +4898,7 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
     assert.ok(css.includes('margin-top: calc(var(--pop-stack, 0) * -26px)'), 'フローティング表示が縦オフセット積み上げされること');
     assert.ok(css.includes('@media (min-width: 820px), (orientation: landscape) and (min-width: 560px)') && css.includes('grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr)'), 'ワイド・横画面＆PC向け2カラム戦闘レイアウトが定義されていること');
     assert.ok(appJs.includes('dataset.popLane') && appJs.includes("'--pop-stack'"), 'app.jsのspawnFloatingTextがレーン別縦積み上げを行うこと');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.7'"), 'sw.js のバージョンが 1.1.7 であること');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("SW_VERSION = '1.1.8'"), 'sw.js のバージョンが 1.1.8 であること');
     const v110NoteCheck = dataMod.RELEASE_NOTES.find((n) => n.version === '1.1.0');
     assert.ok(v110NoteCheck, 'v1.1.0 の更新履歴が存在すること');
     assert.equal(
@@ -6296,9 +6296,9 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   assert.equal(mage58.cooldowns.quick_shift, 3, '再発動後も残りCTが 3 に設定されること');
 
   const swSrc58 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc58.includes("SW_VERSION = '1.1.7'") && /const SW_CACHE_REV = '\d+';/.test(swSrc58), 'sw.js が v1.1.7 であること');
-  assert.equal(RELEASE_NOTES[0].version, '1.1.7', '最新リリースノートが 1.1.7 であること');
-  assert.ok(RELEASE_NOTES[0].items.some((s) => s.includes('クイックシフト') && s.includes('3ターン')));
+  assert.ok(/const SW_VERSION = '\d+\.\d+\.\d+';/.test(swSrc58) && /const SW_CACHE_REV = '\d+';/.test(swSrc58), 'sw.js にバージョンとキャッシュリビジョンが定義されていること');
+  const rn117 = RELEASE_NOTES.find((r) => r.version === '1.1.7');
+  assert.ok(rn117 && rn117.items.some((s) => s.includes('クイックシフト') && s.includes('3ターン')), 'v1.1.7 更新履歴にクイックシフト3ターン化が記録されていること');
 }
 
 // 59. フッター下部固定表示（ヘッダー同様・スマホ戦闘中は解除）＆ SWキャッシュ更新検証
@@ -6325,159 +6325,138 @@ assert.equal(/risk\s*of\s*rain|リスクオブレイン/i.test(readme), false);
   );
   const swSrc59 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(
-    swSrc59.includes("SW_VERSION = '1.1.7'") && /const SW_CACHE_REV = '\d+';/.test(swSrc59),
-    'sw.js のバージョンが 1.1.7 でキャッシュリビジョンが定義されていること'
+    /const SW_VERSION = '\d+\.\d+\.\d+';/.test(swSrc59) && /const SW_CACHE_REV = '\d+';/.test(swSrc59),
+    'sw.js のバージョンとキャッシュリビジョンが定義されていること'
   );
-  assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
-  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴が追加されていないこと');
 }
 
-// 60. 隠し機能：チャットで「Neubrutalism」送信によるUIスタイル切替（ログ非保存・バージョン＆更新履歴据え置き・SW r3）検証
+// 60. v1.1.8 本画面UI適用（モノトーン角丸＋角埋め押し出しシャドウ）・ポーション枠内グラデ＆同色枠/シャドウ・アクセントカラー統一検証
 {
-  assert.ok(
-    html.includes("localStorage.getItem('yuru_rogue_ui_style_v1')") &&
-      html.includes("root.dataset.uiStyle = 'neubrutalism'"),
-    'index.html の先行スクリプトで保存済み Neubrutalism スタイルが初期復元されること'
-  );
-  assert.ok(
-    appJs.includes("const UI_STYLE_STORAGE_KEY = 'yuru_rogue_ui_style_v1';") &&
-      appJs.includes('function applyUiStyle(') &&
-      appJs.includes('function toggleNeubrutalismStyle(') &&
-      appJs.includes('function tryHandleSecretChatCommand('),
-    'js/app.js に隠しUIスタイル切替関数が定義されていること'
-  );
-
-  // chat-form submit と sendChatOrReaction の両方でチャット配信・ログ記録より前にコマンドを捕捉すること
-  const chatFormMatch = appJs.match(/\$\('chat-form'\)\.addEventListener\('submit'[\s\S]*?\n  \}\);/);
-  assert.ok(chatFormMatch, 'chat-form submit ハンドラが見つかること');
-  const formBody = chatFormMatch[0];
-  assert.ok(
-    formBody.includes('if (tryHandleSecretChatCommand(text)) return;') &&
-      formBody.indexOf('tryHandleSecretChatCommand(text)') < formBody.indexOf('sendChatOrReaction(text)'),
-    'chat-form submit が sendChatOrReaction より前に隠しコマンドを捕捉すること'
-  );
-
-  const sendFnMatch = appJs.match(/function sendChatOrReaction\(text\)\s*\{[\s\S]*?\n\}/);
-  assert.ok(sendFnMatch, 'sendChatOrReaction 関数が見つかること');
-  const sendBody = sendFnMatch[0];
-  assert.ok(
-    sendBody.includes('if (tryHandleSecretChatCommand(text)) return;') &&
-      sendBody.indexOf('tryHandleSecretChatCommand(text)') < sendBody.indexOf('deliverChatLocally(') &&
-      sendBody.indexOf('tryHandleSecretChatCommand(text)') < sendBody.indexOf('broadcastToGuests(') &&
-      sendBody.indexOf('tryHandleSecretChatCommand(text)') < sendBody.indexOf('sendToHost('),
-    'sendChatOrReaction でもチャットログ出力・P2P送信より前に隠しコマンドを遮断すること'
-  );
-
-  // 関数単体実行シミュレーション：Neubrutalism 送信で ON/OFF 切替・localStorage 保存・通常文は素通り
-  const themeBlockMatch = appJs.match(
-    /function getThemeMetaColor[\s\S]*?function tryHandleSecretChatCommand[\s\S]*?\n\}/
-  );
-  assert.ok(themeBlockMatch, 'getThemeMetaColor〜tryHandleSecretChatCommand ブロックが抽出できること');
-  const mockStore = new Map();
-  const mockDataset = { theme: 'dark-hc' };
-  let metaColor = '#0a0c10';
-  const toasts = [];
-  const harness = new Function(
-    'mockStore',
-    'mockDataset',
-    'onMetaColor',
-    'toasts',
-    `
-    const UI_STYLE_STORAGE_KEY = 'yuru_rogue_ui_style_v1';
-    let currentTheme = 'dark-hc';
-    let currentUiStyle = 'default';
-    const document = { documentElement: { dataset: mockDataset } };
-    const localStorage = {
-      setItem: (k, v) => mockStore.set(k, v),
-      getItem: (k) => mockStore.get(k) ?? null,
-    };
-    const $ = (id) => id === 'meta-theme-color' ? { setAttribute: (_k, v) => onMetaColor(v) } : null;
-    const sound = { play: () => {}, haptic: () => {} };
-    const showToast = (t, b) => toasts.push({ t, b });
-    ${themeBlockMatch[0]}
-    return {
-      run: (txt) => tryHandleSecretChatCommand(txt),
-      getStyle: () => currentUiStyle,
-      setTheme: (th) => { currentTheme = th; mockDataset.theme = th; },
-    };
-    `
-  )(mockStore, mockDataset, (v) => { metaColor = v; }, toasts);
-
-  assert.equal(harness.run('こんにちは'), false, '通常チャット文は隠しコマンドとして消費されないこと');
-  assert.equal(harness.getStyle(), 'default');
-  assert.equal(mockDataset.uiStyle, undefined);
-
-  assert.equal(harness.run('Neubrutalism'), true, 'Neubrutalism 送信が隠しコマンドとして処理されること');
-  assert.equal(harness.getStyle(), 'neubrutalism');
-  assert.equal(mockDataset.uiStyle, 'neubrutalism');
-  assert.equal(mockStore.get('yuru_rogue_ui_style_v1'), 'neubrutalism');
-  assert.equal(metaColor, '#0a0c10');
-  assert.equal(toasts.length, 1);
-
-  harness.setTheme('light-hc');
-  assert.equal(harness.run('  neubrutalism  '), true, '大文字小文字・前後空白を問わず再送信でOFFへ戻せること');
-  assert.equal(harness.getStyle(), 'default');
-  assert.equal(mockDataset.uiStyle, undefined);
-  assert.equal(mockStore.get('yuru_rogue_ui_style_v1'), 'default');
-  assert.equal(metaColor, '#ffffff');
-  assert.equal(toasts.length, 2);
-
-  // CSS：モノトーン維持＆角とシャドウの角の間を埋める押し出しシャドウが Dark/Light 両対応で定義されていること
-  const nbCssStart = css.indexOf("[data-ui-style='neubrutalism']");
-  assert.ok(nbCssStart > 0, "css/style.css に [data-ui-style='neubrutalism'] が存在すること");
-  const nbCssBlock = css.slice(nbCssStart);
-  assert.ok(
-    nbCssBlock.includes("[data-ui-style='neubrutalism'][data-theme='light-hc']") &&
-      nbCssBlock.includes('--nb-extrude-5:') &&
-      nbCssBlock.includes('0.5px 0.5px 0 var(--nb-shadow)') &&
-      nbCssBlock.includes('5px 5px 0 var(--nb-shadow)') &&
-      nbCssBlock.includes('box-shadow: var(--nb-extrude-5);'),
-    'css/style.css に角埋め押し出しシャドウの Neubrutalism スタイルが定義されていること'
+  // 隠しコマンド・隠しUIスタイル属性が撤去され、通常画面へ本適用されていること
+  const readmeSrc = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  for (const [label, src] of [
+    ['index.html', html],
+    ['js/app.js', appJs],
+    ['css/style.css', css],
+    ['README.md', readmeSrc],
+  ]) {
+    assert.equal(
+      src.toLowerCase().includes('neubrutalism') || src.includes('ネオブルータリズム'),
+      false,
+      `${label} に隠し機能由来の具体スタイル名が残っていないこと`
+    );
+  }
+  assert.equal(
+    html.includes('yuru_rogue_ui_style_v1') || html.includes('uiStyle'),
+    false,
+    'index.html から隠しUIスタイル切替コードが撤去されていること'
   );
   assert.equal(
-    nbCssBlock.includes('--bg-canvas:') || nbCssBlock.includes('--fg-default:'),
+    appJs.includes('UI_STYLE_STORAGE_KEY') ||
+      appJs.includes('tryHandleSecretChatCommand') ||
+      appJs.includes('applyUiStyle'),
     false,
-    'Neubrutalism スタイルが基本のモノトーン配色（--bg-canvas / --fg-default 等）を上書きしていないこと'
+    'js/app.js から隠しチャットコマンドおよびUIスタイル切替コードが撤去されていること'
   );
   assert.equal(
-    nbCssBlock.includes('--radius-') || nbCssBlock.includes('border-radius: 0'),
+    css.includes('data-ui-style'),
     false,
-    'Neubrutalism スタイルが元の角丸（--radius-* / border-radius）を角落ちさせず維持していること'
-  );
-  // 選択時レイアウト崩れ防止（通常/Neubrutalism共通の余白事前確保）＆ 支援対象/手番カードの outline-shadow 重なり解消検証
-  const unitCardBase = css.match(/\.unit-card\s*\{[\s\S]*?\}/);
-  const skillBtnBase = css.match(/\.skill-btn\s*\{[\s\S]*?\}/);
-  const jobCardBase = css.match(/\.job-card\s*\{[\s\S]*?\}/);
-  const diffCardBase = css.match(/\.diff-card\s*\{[\s\S]*?\}/);
-  assert.ok(
-    unitCardBase?.[0].includes('margin: 1px;') &&
-      skillBtnBase?.[0].includes('margin: 1px;') &&
-      jobCardBase?.[0].includes('margin: 1px;') &&
-      diffCardBase?.[0].includes('margin: 1px;'),
-    '選択時に枠が太くなる主要カード/ボタンが最初から1pxマージンを確保してレイアウト崩れを防いでいること'
-  );
-  assert.ok(
-    nbCssBlock.includes("[data-ui-style='neubrutalism'] .unit-card.selected-ally-target") &&
-      nbCssBlock.includes("[data-ui-style='neubrutalism'] .unit-card.active-turn") &&
-      nbCssBlock.includes('outline: none;') &&
-      nbCssBlock.includes("[data-ui-style='neubrutalism'] .timeline-wrapper") &&
-      nbCssBlock.includes("[data-ui-style='neubrutalism'] .units-grid"),
-    'Neubrutalism 時に支援対象・手番カードの outline とシャドウの重なりが解消され、親枠内余白が確保されていること'
+    'css/style.css が data-ui-style 条件ではなく通常UIとして直接適用されていること'
   );
 
-  // バージョン・更新履歴・README は据え置き（隠し機能）、SW キャッシュリビジョンのみ r5 へ更新
-  assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.7', 'APP_VERSION が 1.1.7 据え置きであること');
-  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.7', '更新履歴に新規バージョンが追加されていないこと');
+  // Dark HC / Light HC 両テーマに統一アクセントカラーと角埋め押し出しシャドウ用トークンが定義されていること
+  const darkBlock = css.slice(css.indexOf(':root,'), css.indexOf("[data-theme='light-hc']"));
+  const lightBlock = css.slice(css.indexOf("[data-theme='light-hc']"), css.indexOf(':root {\n  font-size:'));
+  for (const token of [
+    '--nb-line:',
+    '--nb-shadow:',
+    '--nb-shadow-strong:',
+    '--accent-green:',
+    '--accent-green-solid:',
+    '--accent-green-fg:',
+    '--accent-green-grad-start:',
+    '--accent-green-grad-end:',
+    '--accent-blue:',
+    '--accent-blue-solid:',
+    '--accent-red:',
+    '--accent-red-solid:',
+    '--accent-amber:',
+    '--accent-amber-solid:',
+  ]) {
+    assert.ok(darkBlock.includes(token), `Dark HC に ${token} が定義されていること`);
+    assert.ok(lightBlock.includes(token), `Light HC に ${token} が定義されていること`);
+  }
+  assert.ok(
+    darkBlock.includes('--nb-extrude-5:') &&
+      darkBlock.includes('0.5px 0.5px 0 var(--nb-shadow)') &&
+      darkBlock.includes('--nb-extrude-green-3:') &&
+      darkBlock.includes('0.5px 0.5px 0 var(--accent-green)') &&
+      darkBlock.includes('--nb-potion-extrude: var(--nb-extrude-green-3);'),
+    '角埋め押し出しシャドウとグリーン連動シャドウが定義されていること'
+  );
+
+  // ポーション被ダメ強調：枠の内側のみのグリーン濃淡グラデ＆枠色・シャドウ色が同一の --accent-green であること
+  const potionPulseMatch = css.match(/@keyframes potionGlowPulse\s*\{[\s\S]*?\n\}/);
+  assert.ok(potionPulseMatch, '@keyframes potionGlowPulse が存在すること');
+  assert.ok(
+    potionPulseMatch[0].includes('inset 0 0') &&
+      potionPulseMatch[0].includes('var(--nb-potion-extrude)') &&
+      !potionPulseMatch[0].includes('0 0 18px') &&
+      !potionPulseMatch[0].includes('0 0 8px'),
+    'potionGlowPulse が外周ハローではなく枠内インセット発光＋グリーン押し出しシャドウのみであること'
+  );
+  const promotedStart = css.indexOf('v1.1.8 モノトーン押し出しシャドウ UI');
+  assert.ok(promotedStart > 0, 'css/style.css に v1.1.8 本適用UIセクションが存在すること');
+  const promotedBlock = css.slice(promotedStart);
+  assert.ok(
+    promotedBlock.includes('.potion-use-btn.is-glow-alert,') &&
+      promotedBlock.includes('.skill-btn.is-consumable-item.is-glow-alert') &&
+      promotedBlock.includes('border-color: var(--accent-green);') &&
+      promotedBlock.includes('linear-gradient(135deg, var(--accent-green-grad-start), var(--accent-green-grad-end))') &&
+      promotedBlock.includes('var(--nb-potion-extrude)'),
+    '被ダメ時ポーション強調が枠内グラデーション・グリーン枠・グリーンシャドウで統一されていること'
+  );
+  assert.ok(
+    promotedBlock.includes('.unit-card.selected-ally-target') &&
+      promotedBlock.includes('.unit-card.active-turn') &&
+      promotedBlock.includes('outline: none;') &&
+      promotedBlock.includes('.btn-retreat-inline') &&
+      promotedBlock.includes('var(--nb-extrude-red-3)') &&
+      promotedBlock.includes('.boss-cutin-banner') &&
+      promotedBlock.includes('var(--nb-extrude-red-7)'),
+    '支援対象・手番カードの重なり解消とアクセント連動シャドウが本画面UIに適用されていること'
+  );
+  assert.ok(
+    css.includes('.turn-banner > span:first-child') && css.includes('min-height: 1.7rem;'),
+    'ターンバナーの選択解除ボタン表示時に高さがずれないよう min-height が確保されていること'
+  );
   assert.equal(
-    dataMod.RELEASE_NOTES.some((r) => JSON.stringify(r).toLowerCase().includes('neubrutalism')),
+    promotedBlock.includes('--bg-canvas:') || promotedBlock.includes('--fg-default:'),
     false,
-    '更新履歴に隠し機能 Neubrutalism が記載されていないこと'
+    '本適用UIセクションが基本モノトーン配色（--bg-canvas / --fg-default）を上書きしていないこと'
+  );
+  assert.equal(
+    promotedBlock.includes('--radius-') || promotedBlock.includes('border-radius: 0'),
+    false,
+    '本適用UIセクションが角丸（--radius-* / border-radius）を維持していること'
+  );
+
+  // バージョン・更新履歴・SW キャッシュ更新確認（更新履歴に具体スタイル名を書かないこと）
+  assert.equal(dataMod.GAME_CONFIG.APP_VERSION, '1.1.8', 'APP_VERSION が 1.1.8 であること');
+  assert.equal(dataMod.RELEASE_NOTES[0].version, '1.1.8', '最新更新履歴が 1.1.8 であること');
+  assert.equal(
+    dataMod.RELEASE_NOTES.some((r) => {
+      const s = JSON.stringify(r);
+      return s.toLowerCase().includes('neubrutalism') || s.includes('ネオブルータリズム');
+    }),
+    false,
+    '更新履歴に具体的なスタイル名称が含まれていないこと'
   );
   const swSrc60 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(
-    swSrc60.includes("SW_VERSION = '1.1.7'") && swSrc60.includes("SW_CACHE_REV = '5'"),
-    'sw.js が v1.1.7-r5 であること'
+    swSrc60.includes("SW_VERSION = '1.1.8'") && swSrc60.includes("SW_CACHE_REV = '1'"),
+    'sw.js が v1.1.8-r1 であること'
   );
 }
 
-console.log('✅ v1.1.7 隠しNeubrutalismスタイル＆選択枠ズレ防止(SW r5)を含む全検証に完全合格しました！');
+console.log('✅ v1.1.8 モノトーン立体UI本適用・ポーション枠内強調＆アクセントカラー統一を含む全検証に完全合格しました！');

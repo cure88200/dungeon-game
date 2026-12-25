@@ -27,21 +27,265 @@
   --stripe-fg: #ffffff;
   --stripe-bg: #3b434d;
 
-  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.85);
+  /* モノトーン押し出しシャドウ用トークン（角丸維持＋角埋め） */
+  --nb-line: #f0f3f6;
+  --nb-line-subtle: #8b949e;
+  --nb-shadow: #d0d7de;
+  --nb-shadow-strong: #ffffff;
+  --nb-shadow-subtle: #8b949e;
+  --nb-shadow-inverted: #7a828e;
 
-  /* 4等級レアリティカラー（GitHub Dark High Contrast 準拠の高コントラスト識別） */
+  /* ポーションのグリーン（#22c55e / #16a34a）の彩度・明度で統一したアクセントカラー */
+  --accent-green: #22c55e;
+  --accent-green-solid: #15803d;
+  --accent-green-fg: #4ade80;
+  --accent-green-bg: rgba(34, 197, 94, 0.16);
+  --accent-green-grad-start: rgba(34, 197, 94, 0.28);
+  --accent-green-grad-end: rgba(22, 163, 74, 0.04);
+  --accent-green-glow-soft: rgba(34, 197, 94, 0.32);
+  --accent-green-glow-strong: rgba(74, 222, 128, 0.58);
+
+  --accent-blue: #257ae8;
+  --accent-blue-solid: #1a62c9;
+  --accent-blue-fg: #68abff;
+  --accent-blue-bg: rgba(37, 122, 232, 0.16);
+  --accent-blue-glow: rgba(37, 122, 232, 0.45);
+
+  --accent-red: #e03a3a;
+  --accent-red-solid: #dc2626;
+  --accent-red-hover: #b91c1c;
+  --accent-red-fg: #f87171;
+  --accent-red-bg: rgba(220, 38, 38, 0.15);
+  --accent-red-hover-bg: rgba(220, 38, 38, 0.28);
+  --accent-red-glow: rgba(224, 58, 58, 0.45);
+
+  --accent-amber: #e09a1e;
+  --accent-amber-solid: #9a5b08;
+  --accent-amber-fg: #f6c453;
+  --accent-amber-bg: rgba(224, 154, 30, 0.16);
+  --accent-amber-glow: rgba(224, 154, 30, 0.52);
+
+  /* パネルの角とシャドウの角の間を 0.5px 刻みで滑らかに埋める押し出しシャドウ */
+  --nb-extrude-2:
+    0.5px 0.5px 0 var(--nb-shadow-subtle),
+    1px 1px 0 var(--nb-shadow-subtle),
+    1.5px 1.5px 0 var(--nb-shadow-subtle),
+    2px 2px 0 var(--nb-shadow-subtle);
+  --nb-extrude-3:
+    0.5px 0.5px 0 var(--nb-shadow-subtle),
+    1px 1px 0 var(--nb-shadow-subtle),
+    1.5px 1.5px 0 var(--nb-shadow-subtle),
+    2px 2px 0 var(--nb-shadow-subtle),
+    2.5px 2.5px 0 var(--nb-shadow-subtle),
+    3px 3px 0 var(--nb-shadow-subtle);
+  --nb-extrude-4:
+    0.5px 0.5px 0 var(--nb-shadow),
+    1px 1px 0 var(--nb-shadow),
+    1.5px 1.5px 0 var(--nb-shadow),
+    2px 2px 0 var(--nb-shadow),
+    2.5px 2.5px 0 var(--nb-shadow),
+    3px 3px 0 var(--nb-shadow),
+    3.5px 3.5px 0 var(--nb-shadow),
+    4px 4px 0 var(--nb-shadow);
+  --nb-extrude-5:
+    0.5px 0.5px 0 var(--nb-shadow),
+    1px 1px 0 var(--nb-shadow),
+    1.5px 1.5px 0 var(--nb-shadow),
+    2px 2px 0 var(--nb-shadow),
+    2.5px 2.5px 0 var(--nb-shadow),
+    3px 3px 0 var(--nb-shadow),
+    3.5px 3.5px 0 var(--nb-shadow),
+    4px 4px 0 var(--nb-shadow),
+    4.5px 4.5px 0 var(--nb-shadow),
+    5px 5px 0 var(--nb-shadow);
+  --nb-extrude-6:
+    0.5px 0.5px 0 var(--nb-shadow),
+    1px 1px 0 var(--nb-shadow),
+    1.5px 1.5px 0 var(--nb-shadow),
+    2px 2px 0 var(--nb-shadow),
+    2.5px 2.5px 0 var(--nb-shadow),
+    3px 3px 0 var(--nb-shadow),
+    3.5px 3.5px 0 var(--nb-shadow),
+    4px 4px 0 var(--nb-shadow),
+    4.5px 4.5px 0 var(--nb-shadow),
+    5px 5px 0 var(--nb-shadow),
+    5.5px 5.5px 0 var(--nb-shadow),
+    6px 6px 0 var(--nb-shadow);
+
+  --nb-extrude-strong-4:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong);
+  --nb-extrude-strong-5:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong),
+    4.5px 4.5px 0 var(--nb-shadow-strong),
+    5px 5px 0 var(--nb-shadow-strong);
+  --nb-extrude-strong-6:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong),
+    4.5px 4.5px 0 var(--nb-shadow-strong),
+    5px 5px 0 var(--nb-shadow-strong),
+    5.5px 5.5px 0 var(--nb-shadow-strong),
+    6px 6px 0 var(--nb-shadow-strong);
+  --nb-extrude-strong-7:
+    0.5px 0.5px 0 var(--nb-shadow-strong),
+    1px 1px 0 var(--nb-shadow-strong),
+    1.5px 1.5px 0 var(--nb-shadow-strong),
+    2px 2px 0 var(--nb-shadow-strong),
+    2.5px 2.5px 0 var(--nb-shadow-strong),
+    3px 3px 0 var(--nb-shadow-strong),
+    3.5px 3.5px 0 var(--nb-shadow-strong),
+    4px 4px 0 var(--nb-shadow-strong),
+    4.5px 4.5px 0 var(--nb-shadow-strong),
+    5px 5px 0 var(--nb-shadow-strong),
+    5.5px 5.5px 0 var(--nb-shadow-strong),
+    6px 6px 0 var(--nb-shadow-strong),
+    6.5px 6.5px 0 var(--nb-shadow-strong),
+    7px 7px 0 var(--nb-shadow-strong);
+
+  --nb-extrude-inv-3:
+    0.5px 0.5px 0 var(--nb-shadow-inverted),
+    1px 1px 0 var(--nb-shadow-inverted),
+    1.5px 1.5px 0 var(--nb-shadow-inverted),
+    2px 2px 0 var(--nb-shadow-inverted),
+    2.5px 2.5px 0 var(--nb-shadow-inverted),
+    3px 3px 0 var(--nb-shadow-inverted);
+  --nb-extrude-inv-4:
+    0.5px 0.5px 0 var(--nb-shadow-inverted),
+    1px 1px 0 var(--nb-shadow-inverted),
+    1.5px 1.5px 0 var(--nb-shadow-inverted),
+    2px 2px 0 var(--nb-shadow-inverted),
+    2.5px 2.5px 0 var(--nb-shadow-inverted),
+    3px 3px 0 var(--nb-shadow-inverted),
+    3.5px 3.5px 0 var(--nb-shadow-inverted),
+    4px 4px 0 var(--nb-shadow-inverted);
+  --nb-extrude-inv-5:
+    0.5px 0.5px 0 var(--nb-shadow-inverted),
+    1px 1px 0 var(--nb-shadow-inverted),
+    1.5px 1.5px 0 var(--nb-shadow-inverted),
+    2px 2px 0 var(--nb-shadow-inverted),
+    2.5px 2.5px 0 var(--nb-shadow-inverted),
+    3px 3px 0 var(--nb-shadow-inverted),
+    3.5px 3.5px 0 var(--nb-shadow-inverted),
+    4px 4px 0 var(--nb-shadow-inverted),
+    4.5px 4.5px 0 var(--nb-shadow-inverted),
+    5px 5px 0 var(--nb-shadow-inverted);
+
+  /* アクセントカラー連動の押し出しシャドウ（緑・青・赤） */
+  --nb-extrude-green-2:
+    0.5px 0.5px 0 var(--accent-green),
+    1px 1px 0 var(--accent-green),
+    1.5px 1.5px 0 var(--accent-green),
+    2px 2px 0 var(--accent-green);
+  --nb-extrude-green-3:
+    0.5px 0.5px 0 var(--accent-green),
+    1px 1px 0 var(--accent-green),
+    1.5px 1.5px 0 var(--accent-green),
+    2px 2px 0 var(--accent-green),
+    2.5px 2.5px 0 var(--accent-green),
+    3px 3px 0 var(--accent-green);
+  --nb-extrude-green-4:
+    0.5px 0.5px 0 var(--accent-green),
+    1px 1px 0 var(--accent-green),
+    1.5px 1.5px 0 var(--accent-green),
+    2px 2px 0 var(--accent-green),
+    2.5px 2.5px 0 var(--accent-green),
+    3px 3px 0 var(--accent-green),
+    3.5px 3.5px 0 var(--accent-green),
+    4px 4px 0 var(--accent-green);
+  --nb-potion-extrude: var(--nb-extrude-green-3);
+
+  --nb-extrude-blue-4:
+    0.5px 0.5px 0 var(--accent-blue),
+    1px 1px 0 var(--accent-blue),
+    1.5px 1.5px 0 var(--accent-blue),
+    2px 2px 0 var(--accent-blue),
+    2.5px 2.5px 0 var(--accent-blue),
+    3px 3px 0 var(--accent-blue),
+    3.5px 3.5px 0 var(--accent-blue),
+    4px 4px 0 var(--accent-blue);
+  --nb-extrude-blue-5:
+    0.5px 0.5px 0 var(--accent-blue),
+    1px 1px 0 var(--accent-blue),
+    1.5px 1.5px 0 var(--accent-blue),
+    2px 2px 0 var(--accent-blue),
+    2.5px 2.5px 0 var(--accent-blue),
+    3px 3px 0 var(--accent-blue),
+    3.5px 3.5px 0 var(--accent-blue),
+    4px 4px 0 var(--accent-blue),
+    4.5px 4.5px 0 var(--accent-blue),
+    5px 5px 0 var(--accent-blue);
+
+  --nb-extrude-red-2:
+    0.5px 0.5px 0 var(--accent-red),
+    1px 1px 0 var(--accent-red),
+    1.5px 1.5px 0 var(--accent-red),
+    2px 2px 0 var(--accent-red);
+  --nb-extrude-red-3:
+    0.5px 0.5px 0 var(--accent-red),
+    1px 1px 0 var(--accent-red),
+    1.5px 1.5px 0 var(--accent-red),
+    2px 2px 0 var(--accent-red),
+    2.5px 2.5px 0 var(--accent-red),
+    3px 3px 0 var(--accent-red);
+  --nb-extrude-red-4:
+    0.5px 0.5px 0 var(--accent-red),
+    1px 1px 0 var(--accent-red),
+    1.5px 1.5px 0 var(--accent-red),
+    2px 2px 0 var(--accent-red),
+    2.5px 2.5px 0 var(--accent-red),
+    3px 3px 0 var(--accent-red),
+    3.5px 3.5px 0 var(--accent-red),
+    4px 4px 0 var(--accent-red);
+  --nb-extrude-red-7:
+    0.5px 0.5px 0 var(--accent-red),
+    1px 1px 0 var(--accent-red),
+    1.5px 1.5px 0 var(--accent-red),
+    2px 2px 0 var(--accent-red),
+    2.5px 2.5px 0 var(--accent-red),
+    3px 3px 0 var(--accent-red),
+    3.5px 3.5px 0 var(--accent-red),
+    4px 4px 0 var(--accent-red),
+    4.5px 4.5px 0 var(--accent-red),
+    5px 5px 0 var(--accent-red),
+    5.5px 5.5px 0 var(--accent-red),
+    6px 6px 0 var(--accent-red),
+    6.5px 6.5px 0 var(--accent-red),
+    7px 7px 0 var(--accent-red);
+
+  --shadow-overlay: var(--nb-extrude-strong-7);
+
+  /* 4等級レアリティカラー（統一アクセントトーンに連動） */
   --rarity-common-border: #8b949e;
   --rarity-common-bg: #212830;
   --rarity-common-fg: #f0f3f6;
-  --rarity-uncommon-border: #3fb950;
-  --rarity-uncommon-bg: #0f2f18;
-  --rarity-uncommon-fg: #aff5b4;
-  --rarity-rare-border: #71b7ff;
-  --rarity-rare-bg: #0c2d6b;
-  --rarity-rare-fg: #cbe6ff;
-  --rarity-legendary-border: #f0b72f;
-  --rarity-legendary-bg: #422500;
-  --rarity-legendary-fg: #fae17d;
+  --rarity-uncommon-border: var(--accent-green);
+  --rarity-uncommon-bg: #0f2f1c;
+  --rarity-uncommon-fg: #86efac;
+  --rarity-rare-border: var(--accent-blue);
+  --rarity-rare-bg: #0c2752;
+  --rarity-rare-fg: #bfdbfe;
+  --rarity-legendary-border: var(--accent-amber);
+  --rarity-legendary-bg: #3b2404;
+  --rarity-legendary-fg: #fde68a;
   --pop-stack: 0;
 }
 
@@ -66,21 +310,58 @@
   --stripe-fg: #010409;
   --stripe-bg: #9aa4b0;
 
-  --shadow-overlay: 0 8px 24px rgba(1, 4, 9, 0.35);
+  --nb-line: #010409;
+  --nb-line-subtle: #010409;
+  --nb-shadow: #010409;
+  --nb-shadow-strong: #010409;
+  --nb-shadow-subtle: #010409;
+  --nb-shadow-inverted: #66707b;
 
-  /* 4等級レアリティカラー（GitHub Light High Contrast 準拠の高コントラスト識別） */
+  /* ポーションのグリーン（#16a34a）を基準に彩度・明度を揃えた Light HC アクセントカラー */
+  --accent-green: #16a34a;
+  --accent-green-solid: #15803d;
+  --accent-green-fg: #15803d;
+  --accent-green-bg: #dcfce7;
+  --accent-green-grad-start: rgba(22, 163, 74, 0.2);
+  --accent-green-grad-end: rgba(22, 163, 74, 0.04);
+  --accent-green-glow-soft: rgba(22, 163, 74, 0.28);
+  --accent-green-glow-strong: rgba(22, 163, 74, 0.56);
+
+  --accent-blue: #1a62c9;
+  --accent-blue-solid: #1652a8;
+  --accent-blue-fg: #1652a8;
+  --accent-blue-bg: #dbeafe;
+  --accent-blue-glow: rgba(26, 98, 201, 0.36);
+
+  --accent-red: #dc2626;
+  --accent-red-solid: #b91c1c;
+  --accent-red-hover: #991b1b;
+  --accent-red-fg: #b91c1c;
+  --accent-red-bg: #fee2e2;
+  --accent-red-hover-bg: #fecaca;
+  --accent-red-glow: rgba(220, 38, 38, 0.36);
+
+  --accent-amber: #b4690e;
+  --accent-amber-solid: #854d0e;
+  --accent-amber-fg: #854d0e;
+  --accent-amber-bg: #fef3c7;
+  --accent-amber-glow: rgba(180, 105, 14, 0.42);
+
+  --shadow-overlay: var(--nb-extrude-strong-7);
+
+  /* 4等級レアリティカラー（統一アクセントトーンに連動） */
   --rarity-common-border: #57606a;
   --rarity-common-bg: #eaeef2;
   --rarity-common-fg: #24292f;
-  --rarity-uncommon-border: #055d20;
-  --rarity-uncommon-bg: #dafbe1;
-  --rarity-uncommon-fg: #055d20;
-  --rarity-rare-border: #0349b4;
-  --rarity-rare-bg: #ddf4ff;
-  --rarity-rare-fg: #0349b4;
-  --rarity-legendary-border: #744500;
-  --rarity-legendary-bg: #fff8c5;
-  --rarity-legendary-fg: #744500;
+  --rarity-uncommon-border: var(--accent-green);
+  --rarity-uncommon-bg: var(--accent-green-bg);
+  --rarity-uncommon-fg: var(--accent-green-fg);
+  --rarity-rare-border: var(--accent-blue);
+  --rarity-rare-bg: var(--accent-blue-bg);
+  --rarity-rare-fg: var(--accent-blue-fg);
+  --rarity-legendary-border: var(--accent-amber);
+  --rarity-legendary-bg: var(--accent-amber-bg);
+  --rarity-legendary-fg: var(--accent-amber-fg);
 }
 
 :root {
@@ -337,14 +618,9 @@ code {
   display: inline-block;
   padding: 0.1rem 0.48rem;
   border-radius: 999px;
-  background: #1f6feb;
+  background: var(--accent-blue-solid);
   color: #ffffff;
   font-weight: 800;
-}
-
-[data-theme='light-hc'] .app-version-badge {
-  background: #0969da;
-  color: #ffffff;
 }
 
 .app-version-btn {
@@ -1385,9 +1661,9 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-sm);
-  border: 1px solid #dc2626;
-  background: rgba(220, 38, 38, 0.14);
-  color: #f87171;
+  border: 1px solid var(--accent-red);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-fg);
   font-size: 0.78rem;
   line-height: 1;
   cursor: pointer;
@@ -1396,25 +1672,13 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 
 .upgrade-reset-btn:hover:not(:disabled),
 .upgrade-reset-btn:focus-visible:not(:disabled) {
-  background: #dc2626;
+  background: var(--accent-red-solid);
   color: #ffffff;
 }
 
 .upgrade-reset-btn:disabled {
   opacity: 0.32;
   cursor: not-allowed;
-}
-
-[data-theme='light-hc'] .upgrade-reset-btn {
-  border-color: #b91c1c;
-  background: rgba(220, 38, 38, 0.1);
-  color: #b91c1c;
-}
-
-[data-theme='light-hc'] .upgrade-reset-btn:hover:not(:disabled),
-[data-theme='light-hc'] .upgrade-reset-btn:focus-visible:not(:disabled) {
-  background: #b91c1c;
-  color: #ffffff;
 }
 
 .upgrade-actions {
@@ -1718,13 +1982,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .timeline-wrapper.is-previewing {
-  border-color: #388bfd;
-  box-shadow: inset 0 0 0 1px rgba(56, 139, 253, 0.55);
-}
-
-[data-theme='light-hc'] .timeline-wrapper.is-previewing {
-  border-color: #0969da;
-  box-shadow: inset 0 0 0 1px rgba(9, 105, 218, 0.45);
+  border-color: var(--accent-blue);
+  box-shadow: inset 0 0 0 1px var(--accent-blue-glow);
 }
 
 .timeline-label {
@@ -1739,11 +1998,7 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .timeline-wrapper.is-previewing .timeline-label {
-  color: #58a6ff;
-}
-
-[data-theme='light-hc'] .timeline-wrapper.is-previewing .timeline-label {
-  color: #0969da;
+  color: var(--accent-blue-fg);
 }
 
 .timeline-track {
@@ -1814,33 +2069,18 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .tl-node.is-shift-up {
-  border-color: #3fb950;
-  box-shadow: inset 0 0 0 1px rgba(63, 185, 80, 0.45);
+  border-color: var(--accent-green);
+  box-shadow: inset 0 0 0 1px var(--accent-green-glow-soft), var(--nb-extrude-2);
 }
 
 .tl-node.is-shift-down {
-  border-color: #f85149;
-  box-shadow: inset 0 0 0 1px rgba(248, 81, 73, 0.45);
+  border-color: var(--accent-red);
+  box-shadow: inset 0 0 0 1px var(--accent-red-glow), var(--nb-extrude-2);
 }
 
 .tl-node.is-shift-new {
-  border-color: #58a6ff;
-  box-shadow: inset 0 0 0 1px rgba(88, 166, 255, 0.55);
-}
-
-[data-theme='light-hc'] .tl-node.is-shift-up {
-  border-color: #116329;
-  box-shadow: inset 0 0 0 1px rgba(17, 99, 41, 0.35);
-}
-
-[data-theme='light-hc'] .tl-node.is-shift-down {
-  border-color: #cf222e;
-  box-shadow: inset 0 0 0 1px rgba(207, 34, 46, 0.35);
-}
-
-[data-theme='light-hc'] .tl-node.is-shift-new {
-  border-color: #0969da;
-  box-shadow: inset 0 0 0 1px rgba(9, 105, 218, 0.35);
+  border-color: var(--accent-blue);
+  box-shadow: inset 0 0 0 1px var(--accent-blue-glow), var(--nb-extrude-2);
 }
 
 .tl-node.tl-enter {
@@ -1873,30 +2113,18 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .tl-shift-badge.is-up {
-  background: #238636;
+  background: var(--accent-green-solid);
   color: #ffffff;
 }
 
 .tl-shift-badge.is-down {
-  background: #da3633;
+  background: var(--accent-red-solid);
   color: #ffffff;
 }
 
 .tl-shift-badge.is-new {
-  background: #1f6feb;
+  background: var(--accent-blue-solid);
   color: #ffffff;
-}
-
-[data-theme='light-hc'] .tl-shift-badge.is-up {
-  background: #116329;
-}
-
-[data-theme='light-hc'] .tl-shift-badge.is-down {
-  background: #cf222e;
-}
-
-[data-theme='light-hc'] .tl-shift-badge.is-new {
-  background: #0969da;
 }
 
 .tl-charge-dot {
@@ -2242,15 +2470,9 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   font-weight: 800;
   padding: 0.04rem 0.32rem;
   border-radius: var(--radius-sm);
-  border: 1px solid #f59e0b;
-  background: #451a03;
-  color: #fde68a;
-}
-
-[data-theme='light-hc'] .mini-warn-tag {
-  background: #fef3c7;
-  border-color: #b45309;
-  color: #78350f;
+  border: 1px solid var(--accent-amber);
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber-fg);
 }
 
 .unit-card.is-compact {
@@ -2360,29 +2582,21 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   left: 0;
   top: 0;
   height: 100%;
-  background: #2ea043;
+  background: var(--accent-green);
   opacity: 0.92;
   pointer-events: none;
   transition: width 0.25s ease;
 }
 
-[data-theme='light-hc'] .hp-overheal-fill {
-  background: #1a7f37;
-}
-
 .buff-chip.overheal-chip {
-  background: #1a7f37;
+  background: var(--accent-green-solid);
   color: #ffffff;
-  border-color: #2ea043;
+  border-color: var(--accent-green);
 }
 
 .unit-card.overhealed-unit .hp-val-label {
-  color: #3fb950;
+  color: var(--accent-green-fg);
   font-weight: 800;
-}
-
-[data-theme='light-hc'] .unit-card.overhealed-unit .hp-val-label {
-  color: #116329;
 }
 
 .ct-track {
@@ -2558,8 +2772,8 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .floating-pop.pop-heal {
-  border-color: #16a34a;
-  color: #16a34a;
+  border-color: var(--accent-green);
+  color: var(--accent-green-fg);
 }
 
 .speech-bubble {
@@ -2609,6 +2823,14 @@ details[open] > .lobby-acc-summary .accordion-chevron {
   box-shadow: none;
   background: var(--bg-overlay);
   color: var(--fg-emphasis);
+}
+
+.turn-banner > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-height: 1.7rem;
 }
 
 .turn-banner-sub {
@@ -2670,33 +2892,23 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .skill-btn.is-selected {
-  border: 2px solid #388bfd;
+  border: 2px solid var(--accent-blue);
   margin: 0;
-  box-shadow: 0 0 0 2px rgba(56, 139, 253, 0.35);
+  box-shadow: 0 0 0 2px var(--accent-blue-glow);
   background: var(--bg-hover);
 }
 
-[data-theme='light-hc'] .skill-btn.is-selected {
-  border-color: #0969da;
-  box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.28);
-}
-
 .skill-meta-pill.is-confirm-ready {
-  background: #1f6feb;
+  background: var(--accent-blue-solid);
   color: #ffffff;
-  border-color: #58a6ff;
-}
-
-[data-theme='light-hc'] .skill-meta-pill.is-confirm-ready {
-  background: #0969da;
-  color: #ffffff;
-  border-color: #0550ae;
+  border-color: var(--accent-blue);
 }
 
 .btn-cancel-skill-select {
-  margin-left: 0.4rem;
-  padding: 0.14rem 0.48rem;
+  margin-left: 0.25rem;
+  padding: 0.06rem 0.42rem;
   font-size: 0.72rem;
+  line-height: 1.25;
   font-weight: 700;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-default);
@@ -2756,15 +2968,9 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .skill-meta-pill.is-ready {
-  background: #238636;
+  background: var(--accent-green-solid);
   color: #ffffff;
-  border-color: #3fb950;
-}
-
-[data-theme='light-hc'] .skill-meta-pill.is-ready {
-  background: #116329;
-  color: #ffffff;
-  border-color: #055d20;
+  border-color: var(--accent-green);
 }
 
 .skill-meta-pill.is-cooldown {
@@ -2780,23 +2986,17 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .skill-btn.is-consumable-item {
-  border-left: 3px solid #2da44e;
+  border-left: 3px solid var(--accent-green);
 }
 
 .skill-btn.is-consumable-item.is-selected {
-  border-left-width: 4px;
+  border-left-width: 3px;
 }
 
 .skill-meta-pill.is-stock {
-  background: rgba(56, 139, 253, 0.18);
-  color: var(--fg-emphasis);
-  border-color: #388bfd;
-}
-
-[data-theme='light-hc'] .skill-meta-pill.is-stock {
-  background: #ddf4ff;
-  color: #0550ae;
-  border-color: #0969da;
+  background: var(--accent-blue-bg);
+  color: var(--accent-blue-fg);
+  border-color: var(--accent-blue);
 }
 
 .skill-meta-pill.is-instant {
@@ -2806,15 +3006,9 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .buff-chip.debuff-chip {
-  border-color: #f85149;
-  color: #ff7b72;
-  background: rgba(248, 81, 73, 0.12);
-}
-
-[data-theme='light-hc'] .buff-chip.debuff-chip {
-  border-color: #a0111f;
-  color: #a0111f;
-  background: #fff0ee;
+  border-color: var(--accent-red);
+  color: var(--accent-red-fg);
+  background: var(--accent-red-bg);
 }
 
 .buff-chip.doll-trait-chip {
@@ -2838,30 +3032,17 @@ details[open] > .lobby-acc-summary .accordion-chevron {
 }
 
 .btn-retreat-inline {
-  border-color: #f85149;
-  color: #ffb4ad;
-  background: rgba(248, 81, 73, 0.14);
+  border-color: var(--accent-red);
+  color: var(--accent-red-fg);
+  background: var(--accent-red-bg);
   font-weight: 800;
 }
 
 .btn-retreat-inline:hover,
 .btn-retreat-inline:focus-visible {
-  background: rgba(248, 81, 73, 0.28);
-  border-color: #ff7b72;
-  color: #ffffff;
-}
-
-[data-theme='light-hc'] .btn-retreat-inline {
-  border-color: #cf222e;
-  color: #82071e;
-  background: #ffebe9;
-}
-
-[data-theme='light-hc'] .btn-retreat-inline:hover,
-[data-theme='light-hc'] .btn-retreat-inline:focus-visible {
-  background: #ffd8d3;
-  border-color: #a40e26;
-  color: #660012;
+  background: var(--accent-red-hover-bg);
+  border-color: var(--accent-red);
+  color: var(--fg-emphasis);
 }
 
 .skill-cat-tag {
@@ -3524,15 +3705,9 @@ details[open] > .accordion-summary .accordion-chevron {
   font-weight: 800;
   padding: 0.14rem 0.54rem;
   border-radius: 999px;
-  background: #1f6feb;
+  background: var(--accent-blue-solid);
   color: #ffffff;
-  border: 1px solid #58a6ff;
-}
-
-[data-theme='light-hc'] .changelog-ver-badge {
-  background: #0969da;
-  color: #ffffff;
-  border-color: #0550ae;
+  border: 1px solid var(--accent-blue);
 }
 
 .changelog-ver-title {
@@ -3886,12 +4061,10 @@ details[open] > .accordion-summary .accordion-chevron {
 @keyframes potionGlowPulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.22), 0 0 8px rgba(34, 197, 94, 0.45);
-    border-color: #16a34a;
+    box-shadow: inset 0 0 10px var(--accent-green-glow-soft), var(--nb-potion-extrude);
   }
   50% {
-    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2), 0 0 18px rgba(34, 197, 94, 0.85);
-    border-color: #4ade80;
+    box-shadow: inset 0 0 22px var(--accent-green-glow-strong), var(--nb-potion-extrude);
   }
 }
 
@@ -3916,21 +4089,29 @@ details[open] > .accordion-summary .accordion-chevron {
 
 @keyframes turnArrivalFlash {
   0% {
-    box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.7), inset 0 0 0 2px rgba(234, 179, 8, 0.75);
+    box-shadow:
+      inset 0 0 0 2px var(--accent-amber),
+      inset 0 0 12px var(--accent-amber-glow),
+      var(--nb-extrude-strong-4);
   }
   45% {
-    box-shadow: 0 0 0 6px rgba(234, 179, 8, 0.35), inset 0 0 18px rgba(234, 179, 8, 0.35);
+    box-shadow:
+      inset 0 0 0 2.5px var(--accent-amber),
+      inset 0 0 20px var(--accent-amber-glow),
+      var(--nb-extrude-strong-4);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(234, 179, 8, 0), inset 0 0 0 0 rgba(234, 179, 8, 0);
+    box-shadow:
+      inset 0 0 0 0 transparent,
+      var(--nb-extrude-strong-4);
   }
 }
 
 .potion-use-btn.is-glow-alert,
 .skill-btn.is-consumable-item.is-glow-alert {
   animation: potionGlowPulse 1.7s ease-in-out infinite;
-  border-color: #16a34a;
-  background: rgba(34, 197, 94, 0.14);
+  border-color: var(--accent-green);
+  background: linear-gradient(135deg, var(--accent-green-grad-start), var(--accent-green-grad-end)), var(--bg-subtle);
   color: var(--fg-emphasis);
 }
 
@@ -3950,11 +4131,11 @@ details[open] > .accordion-summary .accordion-chevron {
   margin-bottom: 0;
   padding: 0.7rem 1rem;
   border-radius: var(--radius-md);
-  border: 2px solid #dc2626;
+  border: 3px solid var(--accent-red);
   background: linear-gradient(135deg, rgba(127, 29, 29, 0.94), rgba(24, 24, 27, 0.96));
   color: #fef2f2;
   text-align: center;
-  box-shadow: 0 10px 26px rgba(185, 28, 28, 0.36);
+  box-shadow: var(--nb-extrude-red-7);
   animation: bossCutinAppear 3.2s ease-out forwards;
 }
 
@@ -3990,7 +4171,7 @@ details[open] > .accordion-summary .accordion-chevron {
 
 .turn-banner.turn-arrival-flash {
   animation: turnArrivalFlash 0.95s ease-out;
-  border-color: #eab308;
+  border-color: var(--accent-amber);
 }
 
 /* 報酬選択パネルは戦闘画面内にインライン表示し、直下のチャット欄(#acc-comm)を操作可能にする */
@@ -4014,7 +4195,7 @@ details[open] > .accordion-summary .accordion-chevron {
   width: 100%;
   margin: 0 auto;
   border: 2px solid var(--fg-emphasis);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--nb-extrude-5);
 }
 
 body.reward-chat-open .command-card {
@@ -4069,14 +4250,14 @@ body.reward-chat-open .command-card {
 }
 
 .retreat-modal-box .btn-danger {
-  background: #dc2626;
-  border-color: #dc2626;
+  background: var(--accent-red-solid);
+  border-color: var(--accent-red);
   color: #ffffff;
 }
 
 .retreat-modal-box .btn-danger:hover {
-  background: #b91c1c;
-  border-color: #b91c1c;
+  background: var(--accent-red-hover);
+  border-color: var(--accent-red);
 }
 
 @media (max-width: 960px) {
@@ -4583,39 +4764,21 @@ body.reward-chat-open .command-card {
 }
 
 .btn-host-mini.is-proxy-active {
-  background: #1f6feb;
-  border-color: #58a6ff;
-  color: #ffffff;
-}
-
-[data-theme='light-hc'] .btn-host-mini.is-proxy-active {
-  background: #0969da;
-  border-color: #0550ae;
+  background: var(--accent-blue-solid);
+  border-color: var(--accent-blue);
   color: #ffffff;
 }
 
 .btn-host-mini.btn-kick-mini {
-  border-color: #f85149;
-  color: #ffb4ad;
-  background: rgba(248, 81, 73, 0.14);
+  border-color: var(--accent-red);
+  color: var(--accent-red-fg);
+  background: var(--accent-red-bg);
 }
 
 .btn-host-mini.btn-kick-mini:hover,
 .btn-host-mini.btn-kick-mini:focus-visible {
-  background: rgba(248, 81, 73, 0.28);
-  color: #ffffff;
-}
-
-[data-theme='light-hc'] .btn-host-mini.btn-kick-mini {
-  border-color: #cf222e;
-  color: #82071e;
-  background: #ffebe9;
-}
-
-[data-theme='light-hc'] .btn-host-mini.btn-kick-mini:hover,
-[data-theme='light-hc'] .btn-host-mini.btn-kick-mini:focus-visible {
-  background: #ffd8d3;
-  color: #660012;
+  background: var(--accent-red-hover-bg);
+  color: var(--fg-emphasis);
 }
 
 .proxy-tag {
@@ -4626,33 +4789,21 @@ body.reward-chat-open .command-card {
   font-family: var(--font-mono);
   font-size: 0.66rem;
   font-weight: 800;
-  background: #9a6700;
+  background: var(--accent-amber-solid);
   color: #ffffff;
-  border: 1px solid #d29922;
-}
-
-[data-theme='light-hc'] .proxy-tag {
-  background: #744500;
-  color: #ffffff;
-  border-color: #9a6700;
+  border: 1px solid var(--accent-amber);
 }
 
 .btn-resume-control {
   margin-left: auto;
   padding: 0.22rem 0.65rem;
   border-radius: 999px;
-  border: 1.5px solid #3fb950;
-  background: #238636;
+  border: 1.5px solid var(--accent-green);
+  background: var(--accent-green-solid);
   color: #ffffff;
   font-size: 0.74rem;
   font-weight: 800;
   cursor: pointer;
-}
-
-[data-theme='light-hc'] .btn-resume-control {
-  background: #116329;
-  border-color: #055d20;
-  color: #ffffff;
 }
 
 .overlay-pill-wrap {
@@ -4732,26 +4883,14 @@ body.reward-chat-open .command-card {
 }
 
 .pre-boss-price-tag.is-free {
-  background: #14532d;
-  border-color: #22c55e;
-  color: #f0fdf4;
-}
-
-[data-theme='light-hc'] .pre-boss-price-tag.is-free {
-  background: #166534;
-  border-color: #14532d;
+  background: var(--accent-green-solid);
+  border-color: var(--accent-green);
   color: #ffffff;
 }
 
 .pre-boss-price-tag.is-short {
-  background: #450a0a;
-  border-color: #ef4444;
-  color: #fecaca;
-}
-
-[data-theme='light-hc'] .pre-boss-price-tag.is-short {
-  background: #b91c1c;
-  border-color: #7f1d1d;
+  background: var(--accent-red-solid);
+  border-color: var(--accent-red);
   color: #ffffff;
 }
 
@@ -5240,327 +5379,185 @@ body.reward-chat-open .command-card {
 }
 
 /* =========================================================
-   実験的隠しUIスタイル: Monochrome Neubrutalism (Dark HC / Light HC モノトーン＆角丸維持)
-   チャットで "Neubrutalism" 送信時に data-ui-style="neubrutalism" で切替
+   v1.1.8 モノトーン押し出しシャドウ UI（Dark HC / Light HC 角丸維持＋角埋め）
    - 既存のモノトーン配色（GitHub High Contrast）と角丸を維持
    - パネルの角とシャドウの角の間を 0.5px 刻みの押し出しシャドウで滑らかに埋める
+   - ポーション被ダメ強調は枠内グラデーション＆枠色・シャドウ色をグリーンで統一
    ========================================================= */
-[data-ui-style='neubrutalism'] {
-  --nb-line: #f0f3f6;
-  --nb-line-subtle: #8b949e;
-  --nb-shadow: #d0d7de;
-  --nb-shadow-strong: #ffffff;
-  --nb-shadow-subtle: #8b949e;
-  --nb-shadow-inverted: #7a828e;
-
-  --nb-extrude-2:
-    0.5px 0.5px 0 var(--nb-shadow-subtle),
-    1px 1px 0 var(--nb-shadow-subtle),
-    1.5px 1.5px 0 var(--nb-shadow-subtle),
-    2px 2px 0 var(--nb-shadow-subtle);
-  --nb-extrude-3:
-    0.5px 0.5px 0 var(--nb-shadow-subtle),
-    1px 1px 0 var(--nb-shadow-subtle),
-    1.5px 1.5px 0 var(--nb-shadow-subtle),
-    2px 2px 0 var(--nb-shadow-subtle),
-    2.5px 2.5px 0 var(--nb-shadow-subtle),
-    3px 3px 0 var(--nb-shadow-subtle);
-  --nb-extrude-4:
-    0.5px 0.5px 0 var(--nb-shadow),
-    1px 1px 0 var(--nb-shadow),
-    1.5px 1.5px 0 var(--nb-shadow),
-    2px 2px 0 var(--nb-shadow),
-    2.5px 2.5px 0 var(--nb-shadow),
-    3px 3px 0 var(--nb-shadow),
-    3.5px 3.5px 0 var(--nb-shadow),
-    4px 4px 0 var(--nb-shadow);
-  --nb-extrude-5:
-    0.5px 0.5px 0 var(--nb-shadow),
-    1px 1px 0 var(--nb-shadow),
-    1.5px 1.5px 0 var(--nb-shadow),
-    2px 2px 0 var(--nb-shadow),
-    2.5px 2.5px 0 var(--nb-shadow),
-    3px 3px 0 var(--nb-shadow),
-    3.5px 3.5px 0 var(--nb-shadow),
-    4px 4px 0 var(--nb-shadow),
-    4.5px 4.5px 0 var(--nb-shadow),
-    5px 5px 0 var(--nb-shadow);
-  --nb-extrude-6:
-    0.5px 0.5px 0 var(--nb-shadow),
-    1px 1px 0 var(--nb-shadow),
-    1.5px 1.5px 0 var(--nb-shadow),
-    2px 2px 0 var(--nb-shadow),
-    2.5px 2.5px 0 var(--nb-shadow),
-    3px 3px 0 var(--nb-shadow),
-    3.5px 3.5px 0 var(--nb-shadow),
-    4px 4px 0 var(--nb-shadow),
-    4.5px 4.5px 0 var(--nb-shadow),
-    5px 5px 0 var(--nb-shadow),
-    5.5px 5.5px 0 var(--nb-shadow),
-    6px 6px 0 var(--nb-shadow);
-
-  --nb-extrude-strong-4:
-    0.5px 0.5px 0 var(--nb-shadow-strong),
-    1px 1px 0 var(--nb-shadow-strong),
-    1.5px 1.5px 0 var(--nb-shadow-strong),
-    2px 2px 0 var(--nb-shadow-strong),
-    2.5px 2.5px 0 var(--nb-shadow-strong),
-    3px 3px 0 var(--nb-shadow-strong),
-    3.5px 3.5px 0 var(--nb-shadow-strong),
-    4px 4px 0 var(--nb-shadow-strong);
-  --nb-extrude-strong-5:
-    0.5px 0.5px 0 var(--nb-shadow-strong),
-    1px 1px 0 var(--nb-shadow-strong),
-    1.5px 1.5px 0 var(--nb-shadow-strong),
-    2px 2px 0 var(--nb-shadow-strong),
-    2.5px 2.5px 0 var(--nb-shadow-strong),
-    3px 3px 0 var(--nb-shadow-strong),
-    3.5px 3.5px 0 var(--nb-shadow-strong),
-    4px 4px 0 var(--nb-shadow-strong),
-    4.5px 4.5px 0 var(--nb-shadow-strong),
-    5px 5px 0 var(--nb-shadow-strong);
-  --nb-extrude-strong-6:
-    0.5px 0.5px 0 var(--nb-shadow-strong),
-    1px 1px 0 var(--nb-shadow-strong),
-    1.5px 1.5px 0 var(--nb-shadow-strong),
-    2px 2px 0 var(--nb-shadow-strong),
-    2.5px 2.5px 0 var(--nb-shadow-strong),
-    3px 3px 0 var(--nb-shadow-strong),
-    3.5px 3.5px 0 var(--nb-shadow-strong),
-    4px 4px 0 var(--nb-shadow-strong),
-    4.5px 4.5px 0 var(--nb-shadow-strong),
-    5px 5px 0 var(--nb-shadow-strong),
-    5.5px 5.5px 0 var(--nb-shadow-strong),
-    6px 6px 0 var(--nb-shadow-strong);
-  --nb-extrude-strong-7:
-    0.5px 0.5px 0 var(--nb-shadow-strong),
-    1px 1px 0 var(--nb-shadow-strong),
-    1.5px 1.5px 0 var(--nb-shadow-strong),
-    2px 2px 0 var(--nb-shadow-strong),
-    2.5px 2.5px 0 var(--nb-shadow-strong),
-    3px 3px 0 var(--nb-shadow-strong),
-    3.5px 3.5px 0 var(--nb-shadow-strong),
-    4px 4px 0 var(--nb-shadow-strong),
-    4.5px 4.5px 0 var(--nb-shadow-strong),
-    5px 5px 0 var(--nb-shadow-strong),
-    5.5px 5.5px 0 var(--nb-shadow-strong),
-    6px 6px 0 var(--nb-shadow-strong),
-    6.5px 6.5px 0 var(--nb-shadow-strong),
-    7px 7px 0 var(--nb-shadow-strong);
-
-  --nb-extrude-inv-3:
-    0.5px 0.5px 0 var(--nb-shadow-inverted),
-    1px 1px 0 var(--nb-shadow-inverted),
-    1.5px 1.5px 0 var(--nb-shadow-inverted),
-    2px 2px 0 var(--nb-shadow-inverted),
-    2.5px 2.5px 0 var(--nb-shadow-inverted),
-    3px 3px 0 var(--nb-shadow-inverted);
-  --nb-extrude-inv-4:
-    0.5px 0.5px 0 var(--nb-shadow-inverted),
-    1px 1px 0 var(--nb-shadow-inverted),
-    1.5px 1.5px 0 var(--nb-shadow-inverted),
-    2px 2px 0 var(--nb-shadow-inverted),
-    2.5px 2.5px 0 var(--nb-shadow-inverted),
-    3px 3px 0 var(--nb-shadow-inverted),
-    3.5px 3.5px 0 var(--nb-shadow-inverted),
-    4px 4px 0 var(--nb-shadow-inverted);
-  --nb-extrude-inv-5:
-    0.5px 0.5px 0 var(--nb-shadow-inverted),
-    1px 1px 0 var(--nb-shadow-inverted),
-    1.5px 1.5px 0 var(--nb-shadow-inverted),
-    2px 2px 0 var(--nb-shadow-inverted),
-    2.5px 2.5px 0 var(--nb-shadow-inverted),
-    3px 3px 0 var(--nb-shadow-inverted),
-    3.5px 3.5px 0 var(--nb-shadow-inverted),
-    4px 4px 0 var(--nb-shadow-inverted),
-    4.5px 4.5px 0 var(--nb-shadow-inverted),
-    5px 5px 0 var(--nb-shadow-inverted);
-
-  --shadow-overlay: var(--nb-extrude-strong-7);
-}
-
-[data-ui-style='neubrutalism'][data-theme='light-hc'] {
-  --nb-line: #010409;
-  --nb-line-subtle: #010409;
-  --nb-shadow: #010409;
-  --nb-shadow-strong: #010409;
-  --nb-shadow-subtle: #010409;
-  --nb-shadow-inverted: #66707b;
-}
 
 /* ヘッダー・フッター・バッジ */
-[data-ui-style='neubrutalism'] :focus-visible {
-  outline-offset: 6px !important;
+:focus-visible {
+  outline-offset: 4px !important;
 }
 
-[data-ui-style='neubrutalism'] .app-header {
+.app-header {
   border-bottom: 3px solid var(--nb-line);
   box-shadow: 0 3px 0 var(--nb-shadow-subtle);
   padding-bottom: 0.62rem;
 }
 
-[data-ui-style='neubrutalism'] .app-footer {
+.app-footer {
   border-top: 3px solid var(--nb-line);
   box-shadow: 0 -3px 0 var(--nb-shadow-subtle);
   padding-top: 0.55rem;
   padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
 }
 
-[data-ui-style='neubrutalism'] .app-layout {
+.app-layout {
   padding-right: 1.15rem;
   padding-bottom: 1.65rem;
 }
 
-[data-ui-style='neubrutalism'] .conn-badge,
-[data-ui-style='neubrutalism'] .gem-counter {
+.conn-badge,
+.gem-counter {
   border: 2px solid var(--nb-line-subtle);
   margin: 0;
   box-shadow: var(--nb-extrude-2);
   font-weight: 800;
 }
 
-[data-ui-style='neubrutalism'] .conn-badge.conn-online {
+.conn-badge.conn-online {
   border: 2px solid var(--nb-line);
   margin: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
-[data-ui-style='neubrutalism'] .header-mode-btn.is-alt-mode {
+.header-mode-btn.is-alt-mode {
   background: var(--fg-emphasis);
   color: var(--fg-on-emphasis);
   border-color: var(--fg-emphasis);
   box-shadow: var(--nb-extrude-inv-3);
 }
 
-[data-ui-style='neubrutalism'] .app-version-btn,
-[data-ui-style='neubrutalism'] .app-pwa-install-btn {
+.app-version-btn,
+.app-pwa-install-btn {
   border: 2px solid var(--nb-line-subtle);
   box-shadow: var(--nb-extrude-3);
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease;
 }
 
-[data-ui-style='neubrutalism'] .app-version-btn:hover,
-[data-ui-style='neubrutalism'] .app-pwa-install-btn:hover {
+.app-version-btn:hover,
+.app-pwa-install-btn:hover {
   transform: translate(-1px, -1px);
   border-color: var(--nb-line);
   box-shadow: var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .app-version-btn:active,
-[data-ui-style='neubrutalism'] .app-pwa-install-btn:active {
+.app-version-btn:active,
+.app-pwa-install-btn:active {
   transform: translate(3px, 3px);
   box-shadow: none;
 }
 
 /* カード・アコーディオン・モーダル（角丸維持＋角埋め押し出しシャドウ＋内側余白確保） */
-[data-ui-style='neubrutalism'] .card {
+.card {
   border: 2.5px solid var(--nb-shadow);
   box-shadow: var(--nb-extrude-5);
 }
 
-[data-ui-style='neubrutalism'] .lobby-acc-summary {
+.lobby-acc-summary {
   font-weight: 800;
 }
 
-[data-ui-style='neubrutalism'] .acc-label {
+.acc-label {
   border: 2px solid var(--nb-line-subtle);
   box-shadow: var(--nb-extrude-2);
   font-weight: 900;
 }
 
-[data-ui-style='neubrutalism'] .lobby-acc-body {
+.lobby-acc-body {
   border-top: 2.5px solid var(--nb-shadow);
   padding-right: 1.25rem;
   padding-bottom: 1.15rem;
 }
 
-[data-ui-style='neubrutalism'] .overlay-box,
-[data-ui-style='neubrutalism'] .emoji-modal-box {
+.overlay-box,
+.emoji-modal-box {
   border: 3px solid var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-7);
 }
 
 /* 内側要素のシャドウが親枠線・overflow・隣接要素と被らないよう余白を確保 */
-[data-ui-style='neubrutalism'] .jobs-grid,
-[data-ui-style='neubrutalism'] .difficulty-grid,
-[data-ui-style='neubrutalism'] .shop-items-grid,
-[data-ui-style='neubrutalism'] .upgrades-grid,
-[data-ui-style='neubrutalism'] .achievements-list,
-[data-ui-style='neubrutalism'] .reward-cards-grid,
-[data-ui-style='neubrutalism'] .pre-boss-action-bar {
+.jobs-grid,
+.difficulty-grid,
+.shop-items-grid,
+.upgrades-grid,
+.achievements-list,
+.reward-cards-grid,
+.pre-boss-action-bar {
   padding: 4px 7px 7px 4px;
   gap: 0.72rem;
 }
 
-[data-ui-style='neubrutalism'] .units-grid {
+.units-grid {
   padding: 4px 7px 7px 4px;
   gap: 0.72rem;
 }
 
-[data-ui-style='neubrutalism'] .units-col {
+.units-col {
   gap: 0.65rem;
 }
 
-[data-ui-style='neubrutalism'] .skills-grid {
+.skills-grid {
   padding: 4px 7px 7px 4px;
   gap: 0.68rem;
 }
 
-[data-ui-style='neubrutalism'] .join-row,
-[data-ui-style='neubrutalism'] .chat-input-row,
-[data-ui-style='neubrutalism'] .stamps-grid,
-[data-ui-style='neubrutalism'] .save-actions-row,
-[data-ui-style='neubrutalism'] .command-footer-actions {
+.join-row,
+.chat-input-row,
+.stamps-grid,
+.save-actions-row,
+.command-footer-actions {
   padding: 2px 6px 6px 2px;
 }
 
 /* タクタイル・モノトーン ボタン＆入力 */
-[data-ui-style='neubrutalism'] .btn,
-[data-ui-style='neubrutalism'] .icon-btn,
-[data-ui-style='neubrutalism'] .stamp-btn {
+.btn,
+.icon-btn,
+.stamp-btn {
   border: 2px solid var(--nb-line-subtle);
   box-shadow: var(--nb-extrude-3);
   font-weight: 800;
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, color 0.08s ease, border-color 0.08s ease;
 }
 
-[data-ui-style='neubrutalism'] .join-row .btn,
-[data-ui-style='neubrutalism'] .chat-input-row .btn {
+.join-row .btn,
+.chat-input-row .btn {
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-[data-ui-style='neubrutalism'] .btn:hover:not(:disabled),
-[data-ui-style='neubrutalism'] .icon-btn:hover:not(:disabled),
-[data-ui-style='neubrutalism'] .stamp-btn:hover:not(:disabled) {
+.btn:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
+.stamp-btn:hover:not(:disabled) {
   transform: translate(-1px, -1px);
   border-color: var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-4);
   outline: none;
 }
 
-[data-ui-style='neubrutalism'] .btn:active:not(:disabled),
-[data-ui-style='neubrutalism'] .icon-btn:active:not(:disabled),
-[data-ui-style='neubrutalism'] .stamp-btn:active:not(:disabled) {
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.stamp-btn:active:not(:disabled) {
   transform: translate(3px, 3px);
   box-shadow: none;
 }
 
-[data-ui-style='neubrutalism'] .btn:disabled {
+.btn:disabled {
   box-shadow: none;
   transform: none;
 }
 
-[data-ui-style='neubrutalism'] .btn-primary,
-[data-ui-style='neubrutalism'] .btn-accent {
+.btn-primary,
+.btn-accent {
   background: var(--fg-emphasis);
   color: var(--fg-on-emphasis);
   border: 2px solid var(--fg-emphasis);
   box-shadow: var(--nb-extrude-inv-4);
 }
 
-[data-ui-style='neubrutalism'] .btn-primary:hover:not(:disabled),
-[data-ui-style='neubrutalism'] .btn-accent:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled),
+.btn-accent:hover:not(:disabled) {
   background: var(--fg-emphasis);
   color: var(--fg-on-emphasis);
   border-color: var(--fg-emphasis);
@@ -5568,147 +5565,184 @@ body.reward-chat-open .command-card {
   outline: none;
 }
 
-[data-ui-style='neubrutalism'] .btn-danger {
+.btn-danger {
   border: 2px dashed var(--nb-line);
   box-shadow: var(--nb-extrude-3);
 }
 
-[data-ui-style='neubrutalism'] .btn-danger:hover:not(:disabled) {
+.btn-danger:hover:not(:disabled) {
   background: var(--fg-emphasis);
   color: var(--fg-on-emphasis);
   border: 2px solid var(--fg-emphasis);
   box-shadow: var(--nb-extrude-inv-4);
 }
 
-[data-ui-style='neubrutalism'] .btn-pre-boss-proceed.is-voted,
-[data-ui-style='neubrutalism'] .btn-pre-boss-backtrack:hover:not(:disabled),
-[data-ui-style='neubrutalism'] .btn-pre-boss-backtrack.is-voted {
+.btn-retreat-inline {
+  border: 2px solid var(--accent-red);
+  color: var(--accent-red-fg);
+  background: var(--accent-red-bg);
+  box-shadow: var(--nb-extrude-red-3);
+}
+
+.btn-retreat-inline:hover:not(:disabled),
+.btn-retreat-inline:focus-visible:not(:disabled) {
+  background: var(--accent-red-hover-bg);
+  border-color: var(--accent-red);
+  color: var(--fg-emphasis);
+  box-shadow: var(--nb-extrude-red-4);
+}
+
+.btn-retreat-inline:active:not(:disabled) {
+  box-shadow: none;
+}
+
+.retreat-modal-box .btn-danger {
+  background: var(--accent-red-solid);
+  border: 2px solid var(--accent-red);
+  color: #ffffff;
+  box-shadow: var(--nb-extrude-red-3);
+}
+
+.retreat-modal-box .btn-danger:hover:not(:disabled) {
+  background: var(--accent-red-hover);
+  border: 2px solid var(--accent-red);
+  color: #ffffff;
+  box-shadow: var(--nb-extrude-red-4);
+}
+
+.retreat-modal-box .btn-danger:active:not(:disabled) {
+  box-shadow: none;
+}
+
+.btn-pre-boss-proceed.is-voted,
+.btn-pre-boss-backtrack:hover:not(:disabled),
+.btn-pre-boss-backtrack.is-voted {
   outline: none;
 }
 
-[data-ui-style='neubrutalism'] .btn-pre-boss-proceed.is-voted,
-[data-ui-style='neubrutalism'] .btn-pre-boss-backtrack.is-voted {
+.btn-pre-boss-proceed.is-voted,
+.btn-pre-boss-backtrack.is-voted {
   box-shadow: inset 0 0 0 2px var(--fg-on-emphasis), var(--nb-extrude-inv-5);
 }
 
-[data-ui-style='neubrutalism'] .text-input,
-[data-ui-style='neubrutalism'] .save-textarea {
+.text-input,
+.save-textarea {
   border: 2px solid var(--nb-line-subtle);
   box-shadow: var(--nb-extrude-2);
 }
 
-[data-ui-style='neubrutalism'] .text-input:focus,
-[data-ui-style='neubrutalism'] .save-textarea:focus {
+.text-input:focus,
+.save-textarea:focus {
   border-color: var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-4);
 }
 
 /* ロビー各カード（ジョブ・難易度・ショップ・育成・実績：border-width 2px 固定で選択時レイアウトずれゼロ） */
-[data-ui-style='neubrutalism'] .job-card,
-[data-ui-style='neubrutalism'] .diff-card,
-[data-ui-style='neubrutalism'] .shop-card,
-[data-ui-style='neubrutalism'] .upgrade-card,
-[data-ui-style='neubrutalism'] .ach-card,
-[data-ui-style='neubrutalism'] .job-detail-bar,
-[data-ui-style='neubrutalism'] .difficulty-detail-bar {
+.job-card,
+.diff-card,
+.shop-card,
+.upgrade-card,
+.ach-card,
+.job-detail-bar,
+.difficulty-detail-bar {
   border: 2px solid var(--nb-line-subtle);
   margin: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
-[data-ui-style='neubrutalism'] .job-detail-bar,
-[data-ui-style='neubrutalism'] .difficulty-detail-bar {
+.job-detail-bar,
+.difficulty-detail-bar {
   margin-right: 4px;
 }
 
-[data-ui-style='neubrutalism'] .job-card,
-[data-ui-style='neubrutalism'] .diff-card {
+.job-card,
+.diff-card {
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
 }
 
-[data-ui-style='neubrutalism'] .job-card:hover:not(:disabled),
-[data-ui-style='neubrutalism'] .diff-card:hover:not(:disabled) {
+.job-card:hover:not(:disabled),
+.diff-card:hover:not(:disabled) {
   transform: translate(-1px, -1px);
   border-color: var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .job-card:active:not(:disabled),
-[data-ui-style='neubrutalism'] .diff-card:active:not(:disabled) {
+.job-card:active:not(:disabled),
+.diff-card:active:not(:disabled) {
   transform: translate(3px, 3px);
   box-shadow: none;
 }
 
-[data-ui-style='neubrutalism'] .job-card.is-selected,
-[data-ui-style='neubrutalism'] .diff-card.is-selected {
+.job-card.is-selected,
+.diff-card.is-selected {
   border: 2px solid var(--nb-shadow-strong);
   margin: 0;
   outline: none;
   box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .ach-card.completed {
+.ach-card.completed {
   border: 2px solid var(--nb-shadow-strong);
   box-shadow: inset 0 0 0 1px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
 /* 戦闘HUD・タイムライン（FLIPアニメ干渉防止のため .tl-node には hover transform を掛けない） */
-[data-ui-style='neubrutalism'] .floor-number {
+.floor-number {
   border: 2px solid var(--nb-line);
   box-shadow: var(--nb-extrude-3);
   font-weight: 900;
 }
 
-[data-ui-style='neubrutalism'] .floor-number.is-boss-floor {
+.floor-number.is-boss-floor {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--fg-on-emphasis), var(--nb-extrude-inv-4);
 }
 
-[data-ui-style='neubrutalism'] .timeline-wrapper {
+.timeline-wrapper {
   height: 82px;
   padding: 0 0.85rem;
 }
 
-[data-ui-style='neubrutalism'] .timeline-track {
+.timeline-track {
   height: 68px;
   padding: 3px 6px 5px 2px;
 }
 
-[data-ui-style='neubrutalism'] .tl-node {
+.tl-node {
   border-width: 2px;
   box-shadow: var(--nb-extrude-2);
 }
 
-[data-ui-style='neubrutalism'] .tl-node:not(.tl-empty):hover {
+.tl-node:not(.tl-empty):hover {
   outline: none;
   border-color: var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .tl-node.is-current {
+.tl-node.is-current {
   border: 2px solid var(--fg-emphasis);
   box-shadow: var(--nb-extrude-inv-3);
 }
 
-[data-ui-style='neubrutalism'] .tl-node.tl-empty {
+.tl-node.tl-empty {
   box-shadow: none;
 }
 
 /* ユニットカード・HP/CTバー（outline を廃止して内側二重リング＋外側シャドウに分離し、枠線とシャドウの被り＆はみ出しを完全解消） */
-[data-ui-style='neubrutalism'] .unit-card {
+.unit-card {
   border: 2px solid var(--nb-line-subtle);
   margin: 0;
   box-shadow: var(--nb-extrude-3);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.selected-target {
+.unit-card.selected-target {
   border: 2px solid var(--nb-shadow-strong);
   margin: 0;
   outline: none;
   box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.selected-ally-target {
+.unit-card.selected-ally-target {
   border: 2px solid var(--nb-shadow-strong);
   margin: 0;
   outline: none;
@@ -5718,7 +5752,7 @@ body.reward-chat-open .command-card {
     var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.active-turn {
+.unit-card.active-turn {
   border: 2px solid var(--nb-shadow-strong) !important;
   margin: 0;
   outline: none;
@@ -5728,7 +5762,7 @@ body.reward-chat-open .command-card {
     var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.acting-spotlight {
+.unit-card.acting-spotlight {
   border: 2px solid var(--nb-shadow-strong) !important;
   margin: 0;
   outline: none;
@@ -5738,159 +5772,261 @@ body.reward-chat-open .command-card {
     var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.impact-spotlight {
+.unit-card.impact-spotlight {
   border: 2px solid var(--nb-shadow-strong) !important;
   margin: 0;
   outline: none;
   box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.invincible-unit {
+.unit-card.invincible-unit {
   border: 2px solid var(--nb-shadow-strong);
   margin: 0;
   outline: none;
   box-shadow: inset 0 0 0 3px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.boss-unit {
+.unit-card.boss-unit {
   border: 2px solid var(--nb-shadow-strong);
   margin: 0;
   box-shadow: inset 0 0 0 1.5px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .unit-card.dead {
+.unit-card.dead {
   box-shadow: none;
 }
 
-[data-ui-style='neubrutalism'] .bar-track {
+.bar-track {
   height: 12px;
   border: 2px solid var(--nb-line-subtle);
 }
 
-/* ターンバナー・スキルボタン・報酬／ボス前カード */
-[data-ui-style='neubrutalism'] .turn-banner {
+/* ターンバナー・スキルボタン・ポーション強調・報酬／ボス前カード */
+.turn-banner {
   border: 2px solid var(--nb-line-subtle);
   margin-right: 5px;
   box-shadow: var(--nb-extrude-3);
 }
 
-[data-ui-style='neubrutalism'] .turn-banner.my-turn {
+.turn-banner.my-turn {
   border: 2px solid var(--nb-shadow-strong);
   box-shadow: inset 0 0 0 1.5px var(--nb-shadow-strong), var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .skill-btn {
+.skill-btn {
   border: 2px solid var(--nb-line-subtle);
   margin: 0;
   box-shadow: var(--nb-extrude-3);
   transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
 }
 
-[data-ui-style='neubrutalism'] .skill-btn.is-consumable-item,
-[data-ui-style='neubrutalism'] .skill-btn.is-consumable-item.is-selected {
+.skill-btn.is-consumable-item,
+.skill-btn.is-consumable-item.is-selected {
   border-left-width: 3px;
+  border-left-color: var(--accent-green);
 }
 
-[data-ui-style='neubrutalism'] .skill-btn:hover:not(:disabled) {
+.skill-btn:hover:not(:disabled) {
   transform: translate(-1px, -1px);
   border-color: var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-4);
 }
 
-[data-ui-style='neubrutalism'] .skill-btn:active:not(:disabled) {
+.skill-btn:active:not(:disabled) {
   transform: translate(3px, 3px);
   box-shadow: none;
 }
 
-[data-ui-style='neubrutalism'] .skill-btn:disabled {
+.skill-btn:disabled {
   box-shadow: none;
   transform: none;
 }
 
-[data-ui-style='neubrutalism'] .skill-btn.is-selected {
+.skill-btn.is-selected {
   border: 2px solid var(--nb-shadow-strong);
   margin: 0;
   box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .skill-meta-pill {
+/* 被ダメ時ポーション強調：枠の内側のみのグリーン濃淡グラデ＆枠色・シャドウ色を同一グリーンで統一 */
+.potion-use-btn.is-glow-alert,
+.skill-btn.is-consumable-item.is-glow-alert {
+  border-color: var(--accent-green);
+  border-left-color: var(--accent-green);
+  background: linear-gradient(135deg, var(--accent-green-grad-start), var(--accent-green-grad-end)), var(--bg-subtle);
+  color: var(--fg-emphasis);
+  box-shadow: inset 0 0 10px var(--accent-green-glow-soft), var(--nb-potion-extrude);
+  animation: potionGlowPulse 1.7s ease-in-out infinite;
+}
+
+.potion-use-btn.is-glow-alert:hover:not(:disabled),
+.skill-btn.is-consumable-item.is-glow-alert:hover:not(:disabled) {
+  --nb-potion-extrude: var(--nb-extrude-green-4);
+  border-color: var(--accent-green);
+  border-left-color: var(--accent-green);
+  background: linear-gradient(135deg, var(--accent-green-grad-start), var(--accent-green-grad-end)), var(--bg-hover);
+}
+
+.potion-use-btn.is-glow-alert:active:not(:disabled),
+.skill-btn.is-consumable-item.is-glow-alert:active:not(:disabled) {
+  animation: none;
+  border-color: var(--accent-green);
+  border-left-color: var(--accent-green);
+  box-shadow: inset 0 0 14px var(--accent-green-glow-strong);
+}
+
+.skill-btn.is-consumable-item.is-glow-alert.is-selected {
+  animation: none;
+  border-color: var(--accent-green);
+  border-left-color: var(--accent-green);
+  background: linear-gradient(135deg, var(--accent-green-grad-start), var(--accent-green-grad-end)), var(--bg-hover);
+  box-shadow:
+    inset 0 0 0 2px var(--accent-green),
+    inset 0 0 18px var(--accent-green-glow-strong),
+    var(--nb-extrude-green-4);
+}
+
+.potion-use-btn.is-glow-alert:disabled,
+.skill-btn.is-consumable-item.is-glow-alert:disabled {
+  animation: none;
+  box-shadow: none;
+}
+
+.skill-meta-pill {
   border-width: 1.5px;
   font-weight: 800;
 }
 
-[data-ui-style='neubrutalism'] .reward-card,
-[data-ui-style='neubrutalism'] .pre-boss-card {
+.reward-card,
+.pre-boss-card {
   border-width: 2px;
   box-shadow: var(--nb-extrude-4);
   transition: transform 0.08s ease, box-shadow 0.08s ease;
 }
 
-[data-ui-style='neubrutalism'] .reward-card:hover:not(:disabled),
-[data-ui-style='neubrutalism'] .pre-boss-card:hover:not(:disabled) {
+.reward-card.rarity-uncommon {
+  border-color: var(--rarity-uncommon-border);
+  box-shadow: inset 4px 0 0 var(--rarity-uncommon-border), var(--nb-extrude-4);
+}
+
+.reward-card.rarity-rare {
+  border-color: var(--rarity-rare-border);
+  box-shadow: inset 5px 0 0 var(--rarity-rare-border), var(--nb-extrude-4);
+}
+
+.reward-card.rarity-legendary {
+  border-width: 2px;
+  border-color: var(--rarity-legendary-border);
+  box-shadow: inset 6px 0 0 var(--rarity-legendary-border), var(--nb-extrude-4);
+}
+
+.reward-card:hover:not(:disabled),
+.pre-boss-card:hover:not(:disabled) {
   transform: translate(-1px, -1px);
   outline: none;
   box-shadow: var(--nb-extrude-strong-6);
 }
 
-[data-ui-style='neubrutalism'] .reward-card:active:not(:disabled),
-[data-ui-style='neubrutalism'] .pre-boss-card:active:not(:disabled) {
+.reward-card.rarity-uncommon:hover:not(:disabled) {
+  box-shadow: inset 4px 0 0 var(--rarity-uncommon-border), var(--nb-extrude-strong-6);
+}
+
+.reward-card.rarity-rare:hover:not(:disabled) {
+  box-shadow: inset 5px 0 0 var(--rarity-rare-border), var(--nb-extrude-strong-6);
+}
+
+.reward-card.rarity-legendary:hover:not(:disabled) {
+  box-shadow: inset 6px 0 0 var(--rarity-legendary-border), var(--nb-extrude-strong-6);
+}
+
+.reward-card:active:not(:disabled),
+.pre-boss-card:active:not(:disabled) {
   transform: translate(3px, 3px);
   box-shadow: none;
 }
 
-[data-ui-style='neubrutalism'] .reward-card.chosen,
-[data-ui-style='neubrutalism'] .pre-boss-card.chosen {
+.reward-card.chosen,
+.pre-boss-card.chosen {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--nb-shadow-strong), var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .pre-boss-gems-pill {
+.pre-boss-gems-pill {
   border: 2px solid var(--nb-line);
   box-shadow: var(--nb-extrude-3);
 }
 
 /* チャット・トースト・ボスカットイン */
-[data-ui-style='neubrutalism'] .comm-feed {
+.comm-feed {
   border: 2px solid var(--nb-line-subtle);
 }
 
-[data-ui-style='neubrutalism'] .toast {
+.toast {
   border: 2.5px solid var(--nb-shadow-strong);
   box-shadow: var(--nb-extrude-strong-5);
 }
 
-[data-ui-style='neubrutalism'] .toast.toast-unlock {
+.toast.toast-unlock {
   border: 2.5px solid var(--fg-emphasis);
   box-shadow: var(--nb-extrude-inv-5);
   outline: none;
 }
 
-[data-ui-style='neubrutalism'] .boss-cutin-banner {
-  border-width: 3px;
-  box-shadow: var(--nb-extrude-strong-7);
+.boss-cutin-banner {
+  border: 3px solid var(--accent-red);
+  box-shadow: var(--nb-extrude-red-7);
 }
 
 @media (max-width: 720px) {
-  [data-ui-style='neubrutalism'] .app-layout {
+  :root,
+  [data-theme='dark-hc'],
+  [data-theme='light-hc'] {
+    --nb-potion-extrude: var(--nb-extrude-green-2);
+  }
+
+  .app-header {
+    padding-bottom: 0.34rem;
+  }
+
+  .app-layout {
     padding-right: 0.65rem;
   }
 
-  [data-ui-style='neubrutalism'] .units-grid,
-  [data-ui-style='neubrutalism'] .skills-grid {
+  .timeline-wrapper {
+    height: 56px;
+    padding: 0 0.4rem;
+  }
+
+  .timeline-track {
+    height: 48px;
+    padding: 2px 5px 4px 2px;
+  }
+
+  .units-grid,
+  .skills-grid {
     padding: 3px 5px 5px 3px;
   }
 
-  [data-ui-style='neubrutalism'] .card,
-  [data-ui-style='neubrutalism'] .unit-card,
-  [data-ui-style='neubrutalism'] .skill-btn,
-  [data-ui-style='neubrutalism'] .reward-card,
-  [data-ui-style='neubrutalism'] .pre-boss-card {
+  .card,
+  .unit-card,
+  .skill-btn,
+  .reward-card,
+  .pre-boss-card {
     box-shadow: var(--nb-extrude-3);
   }
 
-  [data-ui-style='neubrutalism'] .btn,
-  [data-ui-style='neubrutalism'] .icon-btn,
-  [data-ui-style='neubrutalism'] .stamp-btn {
+  .btn,
+  .icon-btn,
+  .stamp-btn {
     box-shadow: var(--nb-extrude-2);
+  }
+
+  .btn-retreat-inline {
+    box-shadow: var(--nb-extrude-red-2);
+  }
+
+  .potion-use-btn.is-glow-alert,
+  .skill-btn.is-consumable-item.is-glow-alert {
+    box-shadow: inset 0 0 10px var(--accent-green-glow-soft), var(--nb-potion-extrude);
   }
 }

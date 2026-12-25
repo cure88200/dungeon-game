@@ -17,12 +17,12 @@ import {
   CONSUMABLE_ITEMS,
   RELEASE_NOTES,
   formatFloorLabel,
-} from './data.js?v=1.1.7';
+} from './data.js?v=1.1.8';
 import {
   EMOJI_CATEGORIES,
   ALL_PRESET_EMOJIS,
   extractSingleEmoji,
-} from './emojis.js?v=1.1.7';
+} from './emojis.js?v=1.1.8';
 import {
   getSessionClientId,
   getPersistentClientId,
@@ -55,7 +55,7 @@ import {
   saveActiveRunSnapshot,
   loadActiveRunSnapshot,
   clearActiveRunSnapshot,
-} from './storage.js?v=1.1.7';
+} from './storage.js?v=1.1.8';
 import {
   BATTLE_SPEED_MODES,
   ACTION_DISPLAY_MODES,
@@ -96,9 +96,9 @@ import {
   remapClientIdInRunState,
   ensureBattleStateResumable,
   resolveEnemyTimelineLetters,
-} from './battle.js?v=1.1.7';
-import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.7';
-import { sound } from './audio.js?v=1.1.7';
+} from './battle.js?v=1.1.8';
+import { NetworkManager, normalizeRoomCode } from './network.js?v=1.1.8';
+import { sound } from './audio.js?v=1.1.8';
 
 // ==================== アプリケーション状態管理 ====================
 const clientId = getSessionClientId();
@@ -238,21 +238,9 @@ const net = new NetworkManager({
 
 // ==================== テーマ管理 (GitHub High Contrast: Dark / Light) ====================
 const THEME_STORAGE_KEY = 'yuru_rogue_hc_theme_v1';
-const UI_STYLE_STORAGE_KEY = 'yuru_rogue_ui_style_v1';
 let currentTheme =
   localStorage.getItem(THEME_STORAGE_KEY) === 'light-hc' ? 'light-hc' : 'dark-hc';
-let currentUiStyle =
-  localStorage.getItem(UI_STYLE_STORAGE_KEY) === 'neubrutalism' ? 'neubrutalism' : 'default';
 document.documentElement.dataset.theme = currentTheme;
-if (currentUiStyle === 'neubrutalism') {
-  document.documentElement.dataset.uiStyle = 'neubrutalism';
-} else {
-  delete document.documentElement.dataset.uiStyle;
-}
-
-function getThemeMetaColor(theme) {
-  return theme === 'light-hc' ? '#ffffff' : '#0a0c10';
-}
 
 function applyTheme(theme) {
   currentTheme = theme === 'light-hc' ? 'light-hc' : 'dark-hc';
@@ -261,54 +249,13 @@ function applyTheme(theme) {
   document.documentElement.style.backgroundColor = '';
   const metaTheme = $('meta-theme-color');
   if (metaTheme) {
-    metaTheme.setAttribute('content', getThemeMetaColor(currentTheme, currentUiStyle));
+    metaTheme.setAttribute('content', currentTheme === 'light-hc' ? '#ffffff' : '#0a0c10');
   }
   localStorage.setItem(THEME_STORAGE_KEY, currentTheme);
   const btn = $('btn-theme-toggle');
   if (btn) {
     btn.textContent = currentTheme === 'dark-hc' ? 'Dark' : 'Light';
   }
-}
-
-function applyUiStyle(style) {
-  currentUiStyle = style === 'neubrutalism' ? 'neubrutalism' : 'default';
-  if (currentUiStyle === 'neubrutalism') {
-    document.documentElement.dataset.uiStyle = 'neubrutalism';
-  } else {
-    delete document.documentElement.dataset.uiStyle;
-  }
-  try {
-    localStorage.setItem(UI_STYLE_STORAGE_KEY, currentUiStyle);
-  } catch (_) {}
-  const metaTheme = $('meta-theme-color');
-  if (metaTheme) {
-    metaTheme.setAttribute('content', getThemeMetaColor(currentTheme, currentUiStyle));
-  }
-}
-
-function toggleNeubrutalismStyle() {
-  const nextStyle = currentUiStyle === 'neubrutalism' ? 'default' : 'neubrutalism';
-  applyUiStyle(nextStyle);
-  sound.play('click');
-  sound.haptic('tap');
-  if (nextStyle === 'neubrutalism') {
-    showToast(
-      '🎨 UIスタイル切替',
-      'Neubrutalism スタイルを適用しました（もう一度入力で通常へ戻せます）'
-    );
-  } else {
-    showToast('🎨 UIスタイル切替', '通常スタイル（High Contrast）へ戻しました');
-  }
-  return nextStyle;
-}
-
-function tryHandleSecretChatCommand(rawText) {
-  const normalized = String(rawText || '').trim().toLowerCase();
-  if (normalized === 'neubrutalism') {
-    toggleNeubrutalismStyle();
-    return true;
-  }
-  return false;
 }
 
 // ==================== PWA（Service Worker 登録 ＆ インストール導線 ＆ リンク起動） ====================
@@ -1615,7 +1562,6 @@ function bindUIEvents() {
     const text = input.value.trim();
     if (!text) return;
     input.value = '';
-    if (tryHandleSecretChatCommand(text)) return;
     sendChatOrReaction(text);
   });
 }
@@ -4310,7 +4256,6 @@ function renderQuickReactions() {
 }
 
 function sendChatOrReaction(text) {
-  if (tryHandleSecretChatCommand(text)) return;
   sound.haptic('tap');
   const chatObj = {
     clientId,

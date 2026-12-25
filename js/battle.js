@@ -20,9 +20,9 @@ import {
   BASIC_ATTACK_SKILL_IDS,
   BIRTHSTONE_RING_IDS,
   formatFloorLabel,
-} from './data.js?v=1.1.7';
-import { computePlayerBaseStats } from './storage.js?v=1.1.7';
-import { extractSingleEmoji } from './emojis.js?v=1.1.7';
+} from './data.js?v=1.1.8';
+import { computePlayerBaseStats } from './storage.js?v=1.1.8';
+import { extractSingleEmoji } from './emojis.js?v=1.1.8';
 
 /**
  * 命中率と回避率から最終命中確率を算出する（回避100%無敵防止のため最低10%命中を保証）

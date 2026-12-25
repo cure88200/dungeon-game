@@ -19,15 +19,9 @@
       try {
         var saved = localStorage.getItem('yuru_rogue_hc_theme_v1');
         var theme = saved === 'light-hc' ? 'light-hc' : 'dark-hc';
-        var uiStyle = localStorage.getItem('yuru_rogue_ui_style_v1') === 'neubrutalism' ? 'neubrutalism' : 'default';
         var bg = theme === 'light-hc' ? '#ffffff' : '#0a0c10';
         var root = document.documentElement;
         root.dataset.theme = theme;
-        if (uiStyle === 'neubrutalism') {
-          root.dataset.uiStyle = 'neubrutalism';
-        } else {
-          delete root.dataset.uiStyle;
-        }
         root.style.colorScheme = theme === 'light-hc' ? 'light' : 'dark';
         root.style.backgroundColor = bg;
         var metaTheme = document.getElementById('meta-theme-color');
@@ -37,7 +31,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./css/style.css?v=1.1.7" />
+  <link rel="stylesheet" href="./css/style.css?v=1.1.8" />
   <!-- PeerJS (クライアント完結型 WebRTC P2Pライブラリ・SRI整合性検証付き) -->
   <script
     src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -809,7 +803,7 @@
       title="タップして更新履歴を表示"
       aria-label="バージョン情報と更新内容を表示"
     >
-      <span id="app-version-label" class="app-version-badge">v1.1.7</span>
+      <span id="app-version-label" class="app-version-badge">v1.1.8</span>
     </button>
     <button
       id="btn-pwa-install"
@@ -1175,6 +1169,6 @@
   <!-- トースト通知領域 -->
   <div id="toast-container" class="toast-container" role="status" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=1.1.7"></script>
+  <script type="module" src="./js/app.js?v=1.1.8"></script>
 </body>
 </html>
